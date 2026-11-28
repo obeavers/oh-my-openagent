@@ -6,7 +6,7 @@
 					{
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/dist/cli.js\" hook session-start",
-						"timeout": 35,
+						"timeout": 150,
 						"statusMessage": "(OmO 5.1.84) Preparing Atomic Session"
 					}
 				]
@@ -18,7 +18,7 @@
 					{
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/dist/cli.js\" hook user-prompt-submit",
-						"timeout": 35,
+						"timeout": 150,
 						"statusMessage": "(OmO 5.1.84) Preparing Atomic Context"
 					}
 				]
@@ -30,7 +30,7 @@
 					{
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/dist/cli.js\" hook pre-tool-use",
-						"timeout": 10,
+						"timeout": 150,
 						"statusMessage": "(OmO 5.1.84) Checking Atomic Tool Start"
 					}
 				]
@@ -42,7 +42,7 @@
 					{
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/dist/cli.js\" hook post-tool-use",
-						"timeout": 10,
+						"timeout": 150,
 						"statusMessage": "(OmO 5.1.84) Checking Atomic Tool Result"
 					}
 				]
@@ -54,7 +54,7 @@
 					{
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/dist/cli.js\" hook stop",
-						"timeout": 10,
+						"timeout": 150,
 						"statusMessage": "(OmO 5.1.84) Checking Atomic Turn Finish"
 					}
 				]

@@ -139,7 +139,9 @@ teams, and a refused command never changes `team.json`.
 
 **MultiAgentV2 teams:**
 1. If a member needs an isolated worktree, run `worktree-add` BEFORE spawning it - flat
-   `spawn_agent` has no cwd argument, so the path must ride in the bootstrap message.
+   `spawn_agent` has no cwd argument, so the Git path must ride in the bootstrap message.
+   Atomic isolation on V2 returns `unsupported_capability`. Use `--provider git` for a Git
+   worktree; a bootstrap `cd` does not change the native hook cwd.
 2. Spawn each member with flat `spawn_agent` using only the V2 schema fields:
    `task_name` is that member's `--task-name`, `message` is the bootstrap printed by
    `add-member` / `member-prompt`, and `fork_turns` is `"none"` (members read
@@ -155,8 +157,9 @@ teams, and a refused command never changes `team.json`.
    deep links (V2 exposes no thread title or `codex://` link surface to you).
 
 **Codex App teams:**
-1. Create a durable thread per member with `codex_app.create_thread` - ALWAYS this tool for
-   every member - titled `[team name] <member name>`, using THAT member's own name, so no two
+1. For Atomic isolation, use the managed launch below instead of creating or binding a thread
+   yourself. Otherwise create a durable thread with `codex_app.create_thread`, titled
+   `[team name] <member name>`, using THAT member's own name, so no two
    threads share a title. `add-member` prints the exact title to use. If the tool accepts a
    working directory / cwd argument, set it to that member's worktree; otherwise the member's
    manual tells it to `cd` there first. Use `codex_app.set_thread_title` if the title did not
@@ -224,9 +227,28 @@ members are still mid-slice just produces half-built work you will have to redo.
 
 ## Worktrees - isolate members who would touch the same files
 
+### Atomic sandboxes on the managed Codex App route
+
+When user configuration enables Atomic, `worktree-add --team <id> --id <member> --intent
+<started-intent>` launches one managed turn through the local Codex app-server. It sets the
+native cwd to the verified sandbox, binds the returned thread itself, and archives the thread
+after that turn. Do not run `bind-thread` or open a second thread for this sandbox. An external
+Atomic Codex hook in the effective session inventory, including a copied repository hook,
+makes Atomic isolation unavailable. A missing or untrusted OmO hook also blocks launch.
+
+Keep the canonical view clean before allocation. Keep team runtime files outside Atomic's
+tracked scope using your existing ignore configuration. Never use the sandbox's copied Git
+metadata. Review the member's recorded view and satisfy the assigned intent and independent
+review requirements before `integrate --team <id> --id <member>`. Integration uses Atomic
+review and insertion, not `git merge`. A team status update does not settle recording. An
+unsettled or unpromoted sandbox can retain work: do not force-delete the directory or team.
+After promotion, use `worktree-remove` to request verified cleanup.
+
+### Git worktrees
+
 The moment two members' slices would edit the same files, give each its own git worktree so they
 cannot clobber each other. Decide this whenever you see the collision - at team creation OR mid-run,
-not only up front. For each colliding member run `worktree-add --team <id> --id <member>`: it creates
+not only up front. For each colliding member run `worktree-add --team <id> --id <member> --provider git`: it creates
 the worktree off the base branch on a derived branch, flips the team into worktree mode, records it in
 `team.json`, and prints the `cd` path to hand that member. The member works and commits only inside
 its own worktree. Use the bundled ultrawork directive’s Task resources and todo rules at member/worktree creation; read those sections if absent from context. To land the work, `integrate --team <id>` merges every member branch into your
