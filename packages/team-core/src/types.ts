@@ -170,7 +170,6 @@ const RuntimeStateMemberSchema = z
     worktreePath: z.string().optional(),
     atomic_workspace: AtomicWorkspaceDescriptorSchema.optional(),
     lastInjectedTurnMarker: z.string().optional(),
-    atomic_workspace: AtomicWorkspaceDescriptorSchema.optional(),
     pendingInjectedMessageIds: z.array(z.string()).default([]),
   })
   .strict()
