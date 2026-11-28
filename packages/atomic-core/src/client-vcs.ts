@@ -20,7 +20,7 @@ const READ = { sideEffectsPossible: false }
 export type AtomicVcsOperations = {
   status(call: AtomicCallOptions): Promise<AtomicStatus>
   diff(call: AtomicCallOptions): Promise<AtomicDiff>
-  log(call: AtomicCallOptions & { readonly limit?: number }): Promise<readonly AtomicLogEntry[]>
+  log(call: AtomicCallOptions & { readonly limit?: number; readonly view?: string; readonly all?: boolean }): Promise<readonly AtomicLogEntry[]>
   change(call: AtomicCallOptions & { readonly hash: string }): Promise<AtomicChange>
   viewList(call: AtomicCallOptions): Promise<AtomicViewList>
   triageReview(call: AtomicCallOptions & { readonly view?: string; readonly into?: string }): Promise<AtomicTriageReview>
@@ -38,7 +38,9 @@ export function createVcsOperations(run: AtomicRunner): AtomicVcsOperations {
     },
     async log(call) {
       const count = call.limit === undefined ? [] : [`--count=${call.limit}`]
-      const stdout = await run({ operation: "log", args: ["log", "--format", "json", ...count], mutation: false }, call)
+      const view = call.view === undefined ? [] : [`--view=${call.view}`]
+      const args = ["log", "--format", "json", ...count, ...view, ...(call.all ? ["--all"] : [])]
+      const stdout = await run({ operation: "log", args, mutation: false }, call)
       return parseJsonContract(AtomicLogSchema, stdout, { operation: "log", ...READ })
     },
     async change(call) {

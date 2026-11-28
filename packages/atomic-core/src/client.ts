@@ -4,6 +4,7 @@ import { type AtomicQueryOperations, createQueryOperations } from "./client-quer
 import { type AtomicCallOptions, createAtomicRunner } from "./client-runner"
 import { type AtomicVaultOperations, createVaultOperations } from "./client-vault"
 import { type AtomicVcsOperations, createVcsOperations } from "./client-vcs"
+import { type AtomicWorkspaceCommands, createWorkspaceCommands, workspaceCommands } from "./client-workspace"
 import { type AtomicCompatibility, type AtomicVersion, classifyAtomicVersion, parseAtomicVersion } from "./contracts"
 import { AtomicError } from "./errors"
 import type { AtomicSpawn } from "./process"
@@ -19,6 +20,7 @@ export type AtomicClient = AtomicVcsOperations &
   AtomicVaultOperations &
   AtomicIntentOperations &
   AtomicAgentOperations & {
+    readonly [workspaceCommands]: AtomicWorkspaceCommands
     readonly executable: string
     readonly version: AtomicVersion
     readonly compatibility: Exclude<AtomicCompatibility, "unsupported">
@@ -58,5 +60,6 @@ export function createAtomicClient(options: AtomicProcessBinding & { readonly ve
     ...createVaultOperations(run),
     ...createIntentOperations(run),
     ...createAgentOperations(run),
+    [workspaceCommands]: createWorkspaceCommands(run),
   }
 }

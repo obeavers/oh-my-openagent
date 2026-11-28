@@ -16,6 +16,7 @@
     "test": "bun test src/"
   },
   "dependencies": {
+    "@oh-my-opencode/isolation-core": "workspace:*",
     "@oh-my-opencode/omo-config-core": "workspace:*",
     "zod": "^4.6.6"
   },
