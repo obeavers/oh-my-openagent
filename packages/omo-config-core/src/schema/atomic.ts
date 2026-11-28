@@ -40,6 +40,25 @@ const OmoAtomicDisplacementShape = {
   git_master: z.boolean(),
 }
 
+const OmoAtomicIsolationShape = {
+  enabled: z.boolean(),
+  teams: z.boolean(),
+  tasks: z.boolean(),
+  timeout_ms: z.number().int().min(1000).max(600_000),
+  lease_seconds: z.number().int().min(60).max(86_400),
+  promotion: z.enum(["manual", "on_success"]),
+}
+
+const OmoAtomicIsolationLayerSchema = z.strictObject(OmoAtomicIsolationShape).partial()
+const OmoAtomicIsolationSchema = z.strictObject({
+  enabled: OmoAtomicIsolationShape.enabled.default(true),
+  teams: OmoAtomicIsolationShape.teams.default(true),
+  tasks: OmoAtomicIsolationShape.tasks.default(true),
+  timeout_ms: OmoAtomicIsolationShape.timeout_ms.default(120_000),
+  lease_seconds: OmoAtomicIsolationShape.lease_seconds.default(86_400),
+  promotion: OmoAtomicIsolationShape.promotion.default("manual"),
+})
+
 const OmoAtomicDisplacementLayerSchema = z.object(OmoAtomicDisplacementShape).partial().strict()
 const OmoAtomicDisplacementSchema = z.object({
   memory_recall: OmoAtomicDisplacementShape.memory_recall.default(true),
@@ -78,6 +97,7 @@ export const OmoAtomicSettingsLayerSchema = z
     binary_path: AtomicBinaryPathSchema,
     context: OmoAtomicContextSettingsLayerSchema,
     recording: OmoAtomicRecordingSettingsLayerSchema,
+    isolation: OmoAtomicIsolationLayerSchema,
     displacement: OmoAtomicDisplacementLayerSchema,
   })
   .partial()
@@ -89,6 +109,7 @@ export const OmoAtomicSettingsSchema = z
     binary_path: AtomicBinaryPathSchema.optional(),
     context: OmoAtomicContextSettingsSchema.default(() => OmoAtomicContextSettingsSchema.parse({})),
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
+    isolation: OmoAtomicIsolationSchema.default(() => OmoAtomicIsolationSchema.parse({})),
     displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({})),
   })
   .strict()

@@ -78,6 +78,7 @@ export type TaskSnapshot = {
   readonly error_message?: string
   readonly run_stats?: TaskRunStats
   readonly isolation?: IsolationDetails
+  readonly workspace_id?: string
   readonly lost?: LostBreadcrumbs
 }
 

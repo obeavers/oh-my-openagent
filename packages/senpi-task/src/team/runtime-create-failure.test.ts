@@ -3,6 +3,8 @@ import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { loadRuntimeState } from "@oh-my-opencode/team-core/team-state-store"
+import { workspaceFixture } from "../../../atomic-core/src/workspace-test-fixture"
+import type { ManagerStartSpec } from "../manager"
 
 import { normalizeSenpiTeamSpec } from "./normalize"
 import { SenpiTeamRuntimeError, createTeam } from "./runtime"
@@ -34,6 +36,53 @@ function threeMemberSpec() {
 }
 
 describe("createTeam failures", () => {
+  test("drains an in-flight Atomic member allocation before rolling back a failed sibling", async () => {
+    // given
+    const stateDir = stateDirConfig(tempProjectDir())
+    const settings = taskSettings({ max_parallel_members: 2 })
+    const atomic = await workspaceFixture()
+    const release = Promise.withResolvers<void>()
+    const journal: string[] = []
+    const manager = new class extends FakeTeamManager {
+      async atomicTeamIsolation() { return true }
+      override async start(spec: ManagerStartSpec) {
+        if (spec.team_member_name === "beta") {
+          queueMicrotask(() => release.resolve())
+          throw new Error("member admission failed")
+        }
+        await release.promise
+        const { descriptor } = await atomic.prepare()
+        await spec.recordAtomicWorkspace?.(descriptor)
+        journal.push("workspace persisted")
+        return super.start(spec)
+      }
+      override async cancelTask(taskId: string, reason?: string) {
+        journal.push("rollback")
+        return super.cancelTask(taskId, reason)
+      }
+    }()
+    const spec = normalizeSenpiTeamSpec({
+      members: [
+        { name: "alpha", category: "quick", worktreePath: join(atomic.temp, "alpha") },
+        { name: "beta", category: "quick", worktreePath: join(atomic.temp, "beta") },
+      ],
+    }, "atomic-squad")
+    // when
+    try {
+      await expect(createTeam(spec, "project", {
+        manager, stateDir, taskSettings: settings, leadSessionId: "lead", spawnDepth: 1,
+      })).rejects.toMatchObject({ code: "member_start_rejected" })
+      // then
+      expect(journal).toEqual(["workspace persisted", "rollback"])
+      const runId = manager.started[0]?.team_run_id ?? ""
+      const saved = await loadRuntimeState(runId, toTeamCoreConfig(settings, teamStorageBaseDir(stateDir)))
+      expect(saved.members.find((member) => member.name === "alpha")?.atomic_workspace?.workspace_id).toBe(atomic.ids()[0])
+      expect(saved.members.every((member) => member.worktreePath === undefined)).toBe(true)
+    } finally {
+      release.resolve()
+      await atomic.dispose()
+    }
+  })
   test("#given a spec exceeding max_members #when created #then it is rejected before any spawn", async () => {
     // given
     const stateDir = stateDirConfig(tempProjectDir())

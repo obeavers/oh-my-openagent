@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
 import { buildCompletionDetails, completionMessageLines } from "../completion"
+import { workspaceFixture } from "../../../atomic-core/src/workspace-test-fixture"
+import { createIsolationRuntime } from "../isolation"
+import { ownsAtomicTaskWorkspace } from "../isolation/workspace-lifecycle-owner"
 import type { DagNodeId, DagRunId } from "../dag/types"
 import { recordDetails } from "../tools/task/result-details"
 import {
@@ -25,6 +28,96 @@ async function startAndSettle(manager: ReturnType<typeof makeIsolationManager>["
 }
 
 describe("isolated child spawn", () => {
+  test("keeps both Atomic team member lifecycles active under one lead", async () => {
+    // given
+    const fixture = tempGitRepo()
+    const atomic = await workspaceFixture()
+    const lead = "lead-session"
+    try {
+      const { manager, store } = makeIsolationManager({
+        fixture, runner: new WritingRunner(), cwd: atomic.repository,
+        atomicWorkspace: {
+          service: atomic.service,
+          settings: { enabled: true, tasks: true, teams: true, lease_seconds: 3600, timeout_ms: 30_000, promotion: "manual" },
+          resolveSource: async () => ({ cwd: atomic.repository, intent: atomic.intent }),
+          recorder: () => () => undefined,
+        },
+      })
+      // when
+      const started = await Promise.all(["member-a", "member-b"].map((name) =>
+        startAndSettle(manager, isolatedSpec({
+          name, parent_session_id: lead, atomicTeamWorkspace: true, team_role: "member",
+        }))))
+      const status = await atomic.client.lifecycleStatus({ cwd: atomic.repository })
+      // then
+      const descriptors = started.map(({ task_id }) => {
+        const descriptor = store.load(task_id)?.workspace?.descriptor
+        if (descriptor === undefined) throw new Error("Missing allocated member workspace")
+        return descriptor
+      })
+      expect(new Set(descriptors.map((descriptor) => descriptor.session_id)).size).toBe(2)
+      expect(new Set(descriptors.map((descriptor) => descriptor.lifecycle_run_id)).size).toBe(2)
+      for (const descriptor of descriptors) {
+        expect(descriptor.session_id).not.toBe(lead)
+        expect(ownsAtomicTaskWorkspace(lead, descriptor.session_id)).toBe(true)
+        expect(ownsAtomicTaskWorkspace("another-lead", descriptor.session_id)).toBe(false)
+        expect(status.lifecycles).toContainEqual(expect.objectContaining({
+          run_id: descriptor.lifecycle_run_id, owner_session_id: descriptor.session_id,
+        }))
+      }
+    } finally {
+      await atomic.dispose()
+    }
+  })
+  test.each([
+    { apply: true, outcome: "completed", expected: "promoted" },
+    { apply: false, outcome: "completed", expected: "stopped" },
+    { apply: true, outcome: "cancelled", expected: "stopped" },
+  ] as const)("#given Atomic isolation and apply=$apply #when a task ends $outcome #then its workspace is $expected without Git isolation", async ({ apply, outcome, expected }) => {
+    // given
+    const fixture = tempGitRepo()
+    const atomic = await workspaceFixture()
+    try {
+      const cwd = join(atomic.repository, "nested")
+      mkdirSync(cwd)
+      const runner = new WritingRunner()
+      const legacy = createIsolationRuntime({ homeDir: fixture.homeDir })
+      const calls: string[] = []
+      const { manager, store } = makeIsolationManager({
+        fixture, runner, cwd,
+        isolation: {
+          ...legacy,
+          async captureBaseline(...args) { calls.push("baseline"); return legacy.captureBaseline(...args) },
+          async ensure(...args) { calls.push("ensure"); return legacy.ensure(...args) },
+          async captureDelta(...args) { calls.push("delta"); return legacy.captureDelta(...args) },
+          async merge(...args) { calls.push("merge"); return legacy.merge(...args) },
+        },
+        atomicWorkspace: {
+          service: atomic.service,
+          settings: { enabled: true, tasks: true, teams: true, lease_seconds: 3600, timeout_ms: 30_000, promotion: "on_success" },
+          resolveSource: async () => ({ cwd, intent: atomic.intent }),
+          recorder: () => () => undefined,
+        },
+      })
+      const started = await startAndSettle(manager, isolatedSpec({ apply }))
+      const descriptor = store.load(started.task_id)?.workspace?.descriptor
+      if (descriptor === undefined) throw new Error("Missing persisted workspace")
+      await atomic.writeChange(descriptor.workspace_id)
+      const wait = manager.waitFor(started.task_id)
+      // when
+      runner.settle(started.task_id, outcome === "completed" ? { status: outcome, finalResponse: "done" } : { status: outcome })
+      const terminal = await wait
+      // then
+      expect(calls).toEqual([])
+      expect(terminal.isolation).toBeUndefined()
+      expect(terminal.workspace?.descriptor.phase).toBe(expected)
+      expect(runner.startedSpecs[0]?.cwd).toBe(join(descriptor.sandbox_dir, "nested"))
+      expect(existsSync(join(descriptor.sandbox_dir, "turn.txt"))).toBe(true)
+      expect(existsSync(join(atomic.repository, "turn.txt"))).toBe(expected === "promoted")
+    } finally {
+      await atomic.dispose()
+    }
+  })
   test("#given an isolated child that writes a file #when it completes #then the write lands in the parent checkout and the clone is gone", async () => {
     const fixture = tempGitRepo()
     const runner = new WritingRunner([{ path: "a.txt", content: "from the child\n" }])

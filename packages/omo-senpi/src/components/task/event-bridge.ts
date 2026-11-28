@@ -231,6 +231,7 @@ export function wireEventBridge(
             }),
           )
         : new Set([parentSessionId])
+    const failures = new Set<string>()
     for (const sessionId of parentSessionIds) {
       const continuing =
         reason === "new" || reason === "quit"
@@ -252,6 +253,7 @@ export function wireEventBridge(
           ? { parentSessionId: sessionId, reason }
           : { parentSessionId: sessionId, reason, ownTaskId },
       )
+      for (const failure of summary.failures) failures.add(failure.task_id)
       const notify = (notice: string, level: "info" | "warning"): void => {
         if (liveContext.mode === "print" || liveContext.mode === "json") process.stderr.write(`${notice}\n`)
         else liveContext.ui?.notify(notice, level)
@@ -281,6 +283,7 @@ export function wireEventBridge(
           "warning",
         )
     }
+    await engine.shutdownAtomicWorkspaces?.(failures)
   })
 
   pi.on("model_select", (_payload, eventCtx) => {

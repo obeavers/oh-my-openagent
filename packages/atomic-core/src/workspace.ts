@@ -4,6 +4,7 @@ import type { AtomicRecordingLock } from "./recording"
 import { createAtomicMutationLock } from "./mutation-lock"
 import { promoteWorkspace } from "./promotion"
 import type { AtomicReadyProbe } from "./probe"
+import { adoptWorkspace, type AtomicWorkspaceAdoption } from "./workspace-adoption"
 import { allocateWorkspace, type AtomicWorkspaceRequest } from "./workspace-allocation"
 import { workspaceLeases } from "./workspace-leases"
 import { endWorkspaceLifecycle, workspaceLifecycle } from "./workspace-lifecycle"
@@ -66,11 +67,13 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
   const leases = workspaceLeases({ client, store, warn: options.warn, run: (operation) => track(() => locked(operation)) })
 
   async function stop(id: string, settle: () => Promise<void>) {
-    leases.cancel(id)
     // Adapters attest their child is stopped and have drained the recorder before this returns.
     await settle()
     const descriptor = await locked(async () => {
       const item = await store.load(id)
+      if (item.pending_adoption !== undefined) {
+        throw workspaceError("operation_indeterminate", "stop", "Recover the interrupted workspace adoption first.")
+      }
       if (item.lifecycle_ended) return item
       if (!["allocating", "created", "running", "retained"].includes(item.phase)) {
         throw workspaceError("invalid_input", "stop", "Workspace cannot be stopped from its current phase.")
@@ -91,6 +94,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
       }
       const stopped = { ...current, phase: "stopped", lifecycle_ended: true, owner: { host: current.owner.host } } as const
       const marker = current.owner.child === undefined ? current.owner_marker_hash : await markWorkspace(stopped)
+      leases.cancel(id)
       active.delete(id)
       return store.save({ ...stopped, owner_marker_hash: marker })
     })
@@ -144,11 +148,25 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
         return result
       }))
     },
+    adopt(id: string, request: AtomicWorkspaceAdoption) {
+      admission()
+      return track(() => locked(async () => {
+        const result = await adoptWorkspace({ client, store, ownerProbe, admitWriter: async () => {
+          healthy()
+          await verifyNoInterruptedInsert()
+        } }, id, request)
+        if (result.kind === "resumed") {
+          active.add(id)
+          leases.schedule(id, result.descriptor.lease_seconds)
+        }
+        return result
+      }))
+    },
     setChild(id: string, child: NonNullable<IsolationOwner["child"]>) {
       admission()
       return track(() => locked(async () => {
         const previous = await store.load(id)
-        if (previous.phase !== "running" || previous.owner.host.pid !== process.pid) {
+        if (previous.pending_adoption !== undefined || previous.phase !== "running" || previous.owner.host.pid !== process.pid) {
           throw workspaceError("ownership_mismatch", "child owner", "Only the active owner can attach a child.")
         }
         const descriptor = { ...previous, owner: { ...previous.owner, child } }

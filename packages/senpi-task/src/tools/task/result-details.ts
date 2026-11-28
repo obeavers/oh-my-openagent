@@ -20,6 +20,7 @@ export function recordSummary(record: TaskRecord, includeLifecycle?: boolean) {
     ...(record.effective_model === undefined ? {} : { effective_model: record.effective_model }),
     failure_kind: record.failure_kind,
     failure_reason: record.failure_reason,
+    ...(record.workspace === undefined ? {} : { workspace_id: record.workspace.descriptor.workspace_id }),
     ...(includeLifecycle && {
       description: record.description,
       agent_type: record.agent_type,
@@ -70,6 +71,7 @@ export function startedDetails(
     run_in_background: params.run_in_background === true,
     queue_position: started.queue_position,
     ...(started.isolation === undefined ? {} : { isolation: started.isolation }),
+    ...(started.workspace_id === undefined ? {} : { workspace_id: started.workspace_id }),
     ...(skills === undefined ? {} : { skills }),
   }
 }

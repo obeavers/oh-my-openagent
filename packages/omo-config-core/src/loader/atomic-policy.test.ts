@@ -121,6 +121,7 @@ describe("loadOmoConfig atomic authorization", () => {
       binary_path: "/opt/atomic/bin/atomic",
       context: { enabled: true, limit: 5, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
       recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
+      isolation: { enabled: true, teams: true, tasks: true, timeout_ms: 120_000, lease_seconds: 86_400, promotion: "manual" },
       displacement: { memory_recall: true, memory_tool: true, git_master: false },
     })
   })
@@ -189,6 +190,19 @@ describe("loadOmoConfig atomic authorization", () => {
         issuePaths: ["profiles.work.[native].atomic.displacement"],
       }),
     ])
+  })
+
+  test("#given a project profile tries to enable promotion #when loaded #then the user alone controls isolation", () => {
+    // given
+    const fixture = makeFixture(
+      { atomic: { enabled: true, isolation: { tasks: false } } },
+      { profiles: { work: { "[native]": { atomic: { isolation: { tasks: true, promotion: "on_success" } } } } } },
+    )
+    // when
+    const result = load(fixture, { harness: "senpi", profile: "work" })
+    // then
+    expect(result.config.atomic?.isolation).toMatchObject({ tasks: false, promotion: "manual" })
+    expect(result.diagnostics.map((diagnostic) => diagnostic.issuePaths)).toEqual(["profiles.work.[native].atomic.isolation"].map((path) => [path]))
   })
 
   test("#given project profile and harness blocks enabling atomic #when loading that harness and profile #then they grant no authority", () => {
@@ -284,7 +298,7 @@ describe("loadOmoConfig atomic authorization", () => {
     // given
     const fixture = makeFixture({
       "[opencode]": {
-        atomic: { enabled: true, context: { limit: 99, budget_chars: 512 }, isolation: { enabled: true } },
+        atomic: { enabled: true, context: { limit: 99, budget_chars: 512 }, experimental: { enabled: true } },
       },
     })
 
@@ -297,7 +311,7 @@ describe("loadOmoConfig atomic authorization", () => {
       expect.objectContaining({
         kind: "unknown-keys",
         path: fixture.userFile,
-        issuePaths: ["[opencode].atomic.isolation"],
+        issuePaths: ["[opencode].atomic.experimental"],
       }),
       expect.objectContaining({
         kind: "invalid-value",

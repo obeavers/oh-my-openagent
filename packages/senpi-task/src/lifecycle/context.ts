@@ -66,6 +66,7 @@ export type LifecycleContext = {
   readonly hostEndpoint: HostEndpointPort
   readonly hostCloseTimeoutMs: number
   readonly isolation: IsolationRuntime | undefined
+  readonly atomicWorkspace?: LifecycleDeps["atomicWorkspace"]
   readonly isolationProbe: OwnerProbe | undefined
 }
 
@@ -120,6 +121,7 @@ export function resolveContext(deps: LifecycleDeps): LifecycleContext {
     hostEndpoint: deps.hostEndpoint,
     hostCloseTimeoutMs: deps.hostCloseTimeoutMs ?? DEFAULT_HOST_CLOSE_TIMEOUT_MS,
     isolation: deps.isolation,
+    ...(deps.atomicWorkspace === undefined ? {} : { atomicWorkspace: deps.atomicWorkspace }),
     isolationProbe: deps.isolationProbe,
   }
 }

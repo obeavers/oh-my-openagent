@@ -1,4 +1,4 @@
-import type { CreateAgentSessionOptions, ToolDefinition } from "@code-yeongyu/senpi"
+import type { CreateAgentSessionOptions, ExtensionFactory, ToolDefinition } from "@code-yeongyu/senpi"
 
 import type { ResolvedModelRecord } from "../state"
 import type { KernelToolBindingRegistry } from "../kernel-tools/bindings"
@@ -145,6 +145,7 @@ export type ChildSpec = {
 export type { CreateChildSession } from "./in-process/create-child-session"
 
 export type InProcessRunnerOptions = {
+  readonly extensionFor?: (taskId: string) => ExtensionFactory | undefined
   // The parent extension's registered ToolDefinitions (same-process, same execute closures). The
   // task/team family and any UI-rendering-only names are excluded before reaching a child.
   readonly sharedParentTools?: readonly ToolDefinition[]
@@ -168,9 +169,11 @@ export class InProcessRunner {
   readonly #createSession: CreateChildSession
   readonly #kernelToolBindings: KernelToolBindingRegistry | undefined
   readonly #dialogs: ChildDialogForwarder | undefined
+  readonly #extensionFor: InProcessRunnerOptions["extensionFor"]
 
   constructor(options: InProcessRunnerOptions = {}) {
     this.#dialogs = options.dialogs
+    this.#extensionFor = options.extensionFor
     this.#sharedParentTools = options.sharedParentTools ?? []
     this.#uiOnlyToolNames = [...(options.uiOnlyToolNames ?? [])]
     this.#depthPolicy = options.depthPolicy ?? { maxDepth: DEFAULT_MAX_CHILD_DEPTH }
@@ -205,6 +208,7 @@ export class InProcessRunner {
       const { SessionManager } = await loadSenpiBarrel()
       const options = buildChildSessionOptions({
         spec,
+        extension: this.#extensionFor?.(spec.taskId),
         sessionManager: SessionManager.create(
           spec.cwd,
           requireChildSessionDir(spec),
@@ -313,6 +317,7 @@ export class InProcessRunner {
       const { kernelTools: _discardedGrant, ...plain } = spec
       const options = buildChildSessionOptions({
         spec: { ...plain, memberScopedTools },
+        extension: this.#extensionFor?.(spec.taskId),
         sessionManager: SessionManager.open(sessionPath, requireChildSessionDir(spec), spec.cwd),
         sharedParentTools: this.#sharedParentTools,
         uiOnlyToolNames: this.#uiOnlyToolNames,

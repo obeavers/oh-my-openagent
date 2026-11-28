@@ -116,7 +116,7 @@ function ownedRecord(
 // record, so anything escaping it is logged and the terminal still lands.
 function settleIsolationFor(ports: OutcomeTrackerPorts, owned: TaskRecord, merge: boolean): Promise<void> | undefined {
   const settle = ports.settleIsolation
-  if (settle === undefined || owned.isolation === undefined) return undefined
+  if (settle === undefined || (owned.isolation === undefined && owned.workspace === undefined)) return undefined
   return settle(owned.task_id, merge).catch((error: unknown) => {
     log("senpi-task isolation settle failed", { taskId: owned.task_id, error: String(error) })
   })
