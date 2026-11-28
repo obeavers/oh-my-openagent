@@ -3,11 +3,41 @@ import { realpath } from "node:fs/promises"
 import { join } from "node:path"
 import * as z from "zod"
 import type { AtomicClient } from "./client"
-import type { AtomicWorkspaceDescriptor } from "./workspace-descriptor"
-import { digest, directory, workspaceError } from "./workspace-paths"
-import { readWorkspaceFile } from "./workspace-store"
+import { workspaceId, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
+import { absent, digest, directory, workspaceError, workspaceRoots } from "./workspace-paths"
+import { openWorkspaceStore, readWorkspaceFile } from "./workspace-store"
 
 const SandboxMarker = z.object({ canonical: z.string(), view: z.string() })
+
+export async function resolveAtomicWorkspaceCheckout(
+  input: { readonly client: AtomicClient; readonly home: string; readonly checkout: string },
+): Promise<string | undefined> {
+  const checkout = await realpath(input.checkout)
+  let raw: string
+  try {
+    raw = await readWorkspaceFile(join(checkout, ".atomic-sandbox"))
+  } catch (error) {
+    if (absent(error)) return undefined
+    throw error
+  }
+  const marker = SandboxMarker.safeParse(JSON.parse(raw))
+  if (!marker.success || !workspaceId.safeParse(marker.data.view).success) return undefined
+  const repository = await realpath(marker.data.canonical)
+  const home = await realpath(input.home)
+  if (checkout !== join(home, ".omo", "atomic", "wt", digest(repository), marker.data.view, "tree")) {
+    throw workspaceError("ownership_mismatch", "recording checkout", "The sandbox is not in its owned root.")
+  }
+  const store = await openWorkspaceStore(await workspaceRoots({ home, repository }))
+  const descriptor = await store.load(marker.data.view)
+  if (descriptor.phase !== "running" || descriptor.pending_adoption !== undefined) {
+    throw workspaceError("ownership_mismatch", "recording checkout", "The workspace is not running.")
+  }
+  await verifiedSandbox(input.client, descriptor)
+  if (await workspaceMarkerHash(descriptor) !== descriptor.owner_marker_hash) {
+    throw workspaceError("ownership_mismatch", "recording checkout", "The owner marker does not match the descriptor.")
+  }
+  return repository
+}
 
 export async function markWorkspace(descriptor: AtomicWorkspaceDescriptor) {
   await writeOwnerMarker(descriptor.base_dir, descriptor.workspace_id, descriptor.owner)
@@ -25,6 +55,13 @@ export async function workspaceOwner(descriptor: AtomicWorkspaceDescriptor, prob
     throw workspaceError("ownership_mismatch", "owner marker", "Marker does not match the descriptor.")
   }
   return readOwnerLiveness(descriptor.base_dir, probe)
+}
+
+export async function workspaceMarkerHash(descriptor: AtomicWorkspaceDescriptor): Promise<string> {
+  if (!await directory(descriptor.base_dir)) {
+    throw workspaceError("ownership_mismatch", "owner marker", "Missing workspace owner directory.")
+  }
+  return digest(await readWorkspaceFile(join(descriptor.base_dir, OWNER_FILE)))
 }
 
 export async function verifiedSandbox(

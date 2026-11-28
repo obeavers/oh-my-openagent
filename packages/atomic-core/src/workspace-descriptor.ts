@@ -4,6 +4,8 @@ export const workspaceId = z.string().regex(/^atomic-[0-9a-f]{32}$/)
 export const atomicHash = z.string().regex(/^[A-Z2-7]{52}$/)
 const name = z.string().min(1).max(256).regex(/^[^\u0000-\u001f\u007f]+$/)
 const pid = z.number().int().positive()
+const markerHash = z.string().regex(/^[0-9a-f]{64}$/)
+const executor = z.enum(["pi", "opencode", "codex"])
 
 export const AtomicWorkspaceDescriptorSchema = z.strictObject({
   schema_version: z.literal(1),
@@ -23,9 +25,15 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
       z.strictObject({ kind: z.literal("host-session"), socket: name, session_path: name }),
     ]).optional(),
   }),
-  owner_marker_hash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  owner_marker_hash: markerHash.optional(),
+  pending_adoption: z.strictObject({
+    host_pid: pid,
+    marker_hash: markerHash,
+    session_id: name,
+    executor,
+  }).optional(),
   session_id: name,
-  executor: z.enum(["pi", "opencode", "codex"]),
+  executor,
   work_item: name,
   lease_seconds: z.number().int().positive(),
   lifecycle_run_id: z.uuid().optional(),

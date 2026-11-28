@@ -151,6 +151,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
   return {
     open,
     enqueue,
+    flush: (session: RecordingKey) => lanes.get(session.sessionId)?.worker,
     drain,
     failure: (repository: string) => unhealthy.get(repository),
     correlation: (key: RecordingKey) => {
