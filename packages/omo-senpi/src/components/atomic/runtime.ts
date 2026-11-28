@@ -1,0 +1,150 @@
+import { existsSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import {
+  AtomicError,
+  createAtomicContextService,
+  createAtomicOperations,
+  OMO_ATOMIC_SKILL_PATH,
+  probeAtomic,
+  spawnAtomicProcess,
+  type AtomicContextReference,
+} from "@oh-my-opencode/atomic-core"
+import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
+import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
+import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
+import { composeAtomicPrompt } from "./prompt"
+import { atomicRecordingOwner, registerPiRecording } from "./recording"
+import { atomicAssignmentEntry, readAtomicSession } from "./session"
+import { registerAtomicTools } from "./tools"
+
+const ENV_KEYS = [
+  "HOME", "USERPROFILE", "PATH", "Path", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP",
+  "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+] as const
+const SKILL_NAME = "omo-atomic"
+const packagedSkill = fileURLToPath(new URL("./atomic/omo-atomic/SKILL.md", import.meta.url))
+
+export async function registerAtomicRuntime(
+  pi: SenpiExtensionAPI,
+  ctx: ComponentContext,
+  binding: { readonly cwd: string; readonly settings: OmoAtomicSettings },
+): Promise<void> {
+  const { cwd, settings } = binding
+  const environment: Record<string, string> = {}
+  for (const key of ENV_KEYS) {
+    const value = process.env[key]
+    if (value !== undefined) environment[key] = value
+  }
+  const ready = await probeAtomic({
+    cwd, policy: { settings, authorized: true }, environment, platform: process.platform, spawn: spawnAtomicProcess,
+  })
+  if (ready.kind !== "ready") {
+    if (ready.kind === "unavailable") ctx.logger.warn("Atomic adapter unavailable", { code: ready.error.code })
+    return
+  }
+  const { client, repositoryRoot } = ready
+  const service = createAtomicContextService({
+    client, policy: settings.context, warn: ({ code }) => ctx.logger.warn("Atomic vault context unavailable", { code }),
+  })
+  const sessions = new Map<string, ReturnType<typeof createAtomicOperations>>()
+  const preview = new Map<string, { readonly expiresAt: number; readonly value: AtomicContextReference }>()
+  const context = {
+    ...service,
+    invalidate(repository: string) {
+      preview.clear()
+      service.invalidate(repository)
+    },
+  }
+  const lifetime = new AbortController()
+
+  async function resolve(eventCtx: unknown, signal?: AbortSignal) {
+    const surface = readAtomicSession(eventCtx)
+    if (surface === undefined || surface.cwd !== cwd) {
+      throw new AtomicError("ownership_mismatch", { operation: "session binding", sideEffectsPossible: false })
+    }
+    const status = await client.status({ cwd, signal })
+    if (status.repository_root !== repositoryRoot) {
+      throw new AtomicError("ownership_mismatch", { operation: "repository binding", sideEffectsPossible: false })
+    }
+    let operations = sessions.get(surface.id)
+    if (operations === undefined) {
+      const assignedIntentId = surface.assignedIntent()
+      operations = createAtomicOperations({ client, context, sessionId: surface.id, assignedIntentId })
+      sessions.set(surface.id, operations)
+    }
+    return {
+      operations,
+      scope: { cwd, repository: repositoryRoot, view: status.view, needsReindex: status.needs_reindex },
+    }
+  }
+
+  registerAtomicTools(pi, {
+    resolve,
+    mutationRefusal: !ready.capabilities.mutations
+      ? process.platform === "win32" ? "unsupported_platform" : "version_unsupported"
+      : ready.identity === "missing" ? "identity_missing" : undefined,
+    saveAssignment: (intentId) => pi.appendEntry?.(atomicAssignmentEntry, intentId),
+  })
+  if (ready.capabilities.mutations && ready.identity === "present") ctx.atomicDisplacement = settings.displacement
+  const path = existsSync(packagedSkill) ? packagedSkill : OMO_ATOMIC_SKILL_PATH
+  pi.on("resources_discover", () => {
+    const skill = resolveContributedSkill({ cwd, pi, name: SKILL_NAME, env: process.env, path: () => path })
+    return skill.kind === "contributed" ? { skillPaths: [skill.path] } : undefined
+  })
+
+  if (settings.recording.enabled && ready.capabilities.recording && ready.identity === "present") {
+    ctx.finishAtomicShutdown = registerPiRecording(pi, {
+      client, context, checkout: repositoryRoot, timeoutMs: settings.recording.timeout_ms, logger: ctx.logger,
+      resolveOwner: (surface) => atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions),
+    })
+  }
+
+  const warned = new Set<string>()
+  pi.on("before_agent_start", async (event, eventCtx) => {
+    if (typeof event !== "object" || event === null || !("systemPrompt" in event) || typeof event.systemPrompt !== "string") {
+      return undefined
+    }
+    const surface = readAtomicSession(eventCtx)
+    if (surface === undefined || surface.cwd !== cwd || !settings.context.enabled) return undefined
+    const previous = event.systemPrompt
+    const render = (reference: AtomicContextReference | undefined) => {
+      const systemPrompt = composeAtomicPrompt(previous, reference)
+      return systemPrompt === previous ? undefined : { systemPrompt }
+    }
+    if ("preview" in event && event.preview === true) {
+      const cached = preview.get(surface.id)
+      return render(cached !== undefined && cached.expiresAt > Date.now() ? cached.value : undefined)
+    }
+    if (!("trigger" in event) || event.trigger !== "prompt" || !("prompt" in event) || typeof event.prompt !== "string") {
+      return render(undefined)
+    }
+    try {
+      const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(settings.context.timeout_ms)])
+      const { operations, scope } = await resolve(eventCtx, signal)
+      const reference = await context.inject({
+        scope, signal, sessionId: surface.id, query: event.prompt.slice(0, 4096), intentId: operations.assignedIntent(),
+      })
+      if (reference === undefined) {
+        preview.delete(surface.id)
+        return render(undefined)
+      }
+      preview.set(surface.id, { value: reference, expiresAt: Date.now() + settings.context.cache_ttl_ms })
+      return render(reference)
+    } catch (error) {
+      if (!(error instanceof AtomicError)) throw error
+      if (!warned.has(error.code)) {
+        warned.add(error.code)
+        ctx.logger.warn("Atomic prompt context skipped", { code: error.code })
+      }
+      return render(undefined)
+    }
+  }, { previewSafe: true, runs: "brain" })
+  pi.on("session_shutdown", (_event, eventCtx) => {
+    lifetime.abort()
+    const surface = readAtomicSession(eventCtx)
+    if (surface === undefined) return
+    context.forgetSession(surface.id)
+    sessions.delete(surface.id)
+    preview.delete(surface.id)
+  })
+}

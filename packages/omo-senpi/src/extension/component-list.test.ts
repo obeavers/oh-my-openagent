@@ -13,6 +13,20 @@ const taskComponent: OmoSenpiComponent = {
 }
 
 describe("createOmoSenpiComponents", () => {
+  test("#given the registration array #when Atomic is present #then it establishes displacement before its consumers", () => {
+    // given
+    const names = createOmoSenpiComponents(taskComponent).map(({ name }) => name)
+
+    // when
+    const atomic = names.indexOf("atomic")
+
+    // then
+    expect(atomic).toBeGreaterThan(names.indexOf("config-startup"))
+    for (const consumer of ["git-master-attribution", "task", "memory"]) {
+      expect(atomic).toBeLessThan(names.indexOf(consumer))
+    }
+  })
+
   test("#given the production registration array #when x-search is looked up #then it is present exactly once", () => {
     // given
     const names = createOmoSenpiComponents(taskComponent).map(({ name }) => name)

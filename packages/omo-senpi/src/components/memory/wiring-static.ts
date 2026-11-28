@@ -139,7 +139,8 @@ export function registerMemoryStatic(input: {
     onRepin: (sessionId, reason) => options.logger?.info("omo-senpi memory projection repinned", { sessionId, reason }),
     resolveCompileWarnTokens: () => loadCommandSettings().settings.compile_warn_tokens,
     resolveProjectionLimits: (identity) => projectionLimits(loadCommandSettings().settings, identity),
-    resolveNudgeTurns: (repo, sessionId, identity) => nudgeWiring.nudgeTurns(repo, sessionId, identity),
+    resolveNudgeTurns: async (repo, sessionId, identity) =>
+      ctx.atomicDisplacement?.memory_recall === true ? undefined : nudgeWiring.nudgeTurns(repo, sessionId, identity),
     onNoticeInputFailed: (notice, sessionId, error) => {
       options.logger?.warn("omo-senpi memory notice input failed; this turn has no such notice", {
         notice,
@@ -161,12 +162,12 @@ export function registerMemoryStatic(input: {
   // Recall owns a SEPARATE before_agent_start handler registered AFTER the projection handler:
   // senpi merges one message per handler in registration order, so the hint lands last and the
   // prompt handler stays the only writer of systemPrompt.
-  if (hasMemoryCapabilities(pi)) recallWiring.register(pi)
+  if (hasMemoryCapabilities(pi)) recallWiring.register(pi, ctx.atomicDisplacement?.memory_recall !== true)
   // Kibitzer hooks come LAST: their before_agent_start handler only captures the prompt for the
   // resident sidecar and never contributes a message, so registering it after the projection
   // handler keeps handler results ordered projection-first, the same invariant the recall
   // registration above documents. Its agent_settled handler is bookkeeping, never a wake.
-  if (hasMemoryCapabilities(pi)) input.kibitzer.registerHooks(pi)
+  if (hasMemoryCapabilities(pi) && ctx.atomicDisplacement?.memory_recall !== true) input.kibitzer.registerHooks(pi)
   pi.on("session_start", (_payload, eventCtx) => {
     if (eventCtx !== undefined) lastEventCtx.current = eventCtx
   })
@@ -212,7 +213,7 @@ export function registerMemoryStatic(input: {
     { hookLabel: "onSettled" },
   )
   registerMemoryWriteListener(pi, options, onMemoryWrite)
-  registerMemoryToolSurface(
+  if (ctx.atomicDisplacement?.memory_tool !== true) registerMemoryToolSurface(
     pi,
     () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
     {

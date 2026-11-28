@@ -5,6 +5,7 @@
   "private": true,
   "description": "Senpi harness adapter for oh-my-openagent.",
   "imports": {
+    "#omo-atomic-runtime": "./src/components/atomic/runtime.ts",
     "#omo-desktop-toolkit-runtime": "./src/components/desktop-toolkit/runtime.ts",
     "#omo-telemetry-posthog-runtime": "./src/components/telemetry/posthog-runtime.ts",
     "#omo-telemetry-otlp-runtime": "./src/components/telemetry/otlp-runtime.ts",
@@ -61,6 +62,7 @@
     "@code-yeongyu/lsp-daemon": "file:../lsp-daemon",
     "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.11.23",
     "@oh-my-opencode/ast-grep-mcp": "workspace:*",
+    "@oh-my-opencode/atomic-core": "workspace:*",
     "@oh-my-opencode/boulder-state": "workspace:*",
     "@oh-my-opencode/comment-checker-core": "workspace:*",
     "@oh-my-opencode/delegate-core": "workspace:*",

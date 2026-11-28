@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { GIT_SKILL_NAME } from "@oh-my-opencode/skills-loader-core/builtin-skills/skills/git-skill-metadata"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { readDisabledSkills, readDiscoverCwd } from "./contributed-skill"
@@ -51,7 +52,7 @@ export function createBundledSkillsComponent(options: BundledSkillsComponentOpti
         for (const name of readdirSync(skillsDir).sort()) {
           const skillFile = join(skillsDir, name, "SKILL.md")
           if (!existsSync(skillFile)) continue
-          if (disabled.has(name)) {
+          if (disabled.has(name) || (name === GIT_SKILL_NAME && ctx.atomicDisplacement?.git_master === true)) {
             hidden.push(name)
             continue
           }

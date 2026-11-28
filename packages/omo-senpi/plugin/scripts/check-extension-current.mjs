@@ -5,6 +5,8 @@ import { dirname, join } from "node:path"
 
 import { artifactsMatch } from "./build-artifact.mjs"
 import {
+  ATOMIC_RUNTIME_NAME,
+  ATOMIC_SKILL_ASSET_PATH,
   buildExtension,
   COMPUTER_PRELUDE_ASSET_NAME,
   COMPUTER_RUN_WASM_NAME,
@@ -71,6 +73,14 @@ export async function checkExtensionCurrent(options = {}) {
     return { ok: false, reason: "missing-output", output: rollbackRuntimeOutput }
   const currentMain = await readBuiltEntry(output)
   if (currentMain === undefined) return { ok: false, reason: "missing-output", output }
+  const atomicRuntime = join(dirname(output), ATOMIC_RUNTIME_NAME)
+  const currentAtomicRuntime = await readBuiltEntry(atomicRuntime)
+  if (currentAtomicRuntime === undefined) return { ok: false, reason: "missing-output", output: atomicRuntime }
+  const atomicSkill = join(dirname(output), ATOMIC_SKILL_ASSET_PATH)
+  const currentSkill = await readFile(atomicSkill).catch(() => undefined)
+  if (currentSkill === undefined) return { ok: false, reason: "missing-output", output: atomicSkill }
+  const sourceSkill = await readFile(join(extensionBuildPaths.repoRoot, "packages/atomic-core/assets/omo-atomic/SKILL.md"))
+  if (!currentSkill.equals(sourceSkill)) return { ok: false, reason: "stale-output", output: atomicSkill }
   const currentTask = await readBuiltEntry(taskOutput)
   if (currentTask === undefined) return { ok: false, reason: "missing-output", output: taskOutput }
   const currentMember = await readBuiltEntry(memberOutput)
@@ -192,6 +202,7 @@ export async function checkExtensionCurrent(options = {}) {
       [currentBunshinTs, expected.bunshinTsOutputPath, bunshinTsOutput],
       [currentOmoSdk, expected.omoSdkOutputPath, omoSdkOutput],
       [currentMain, expected.outputPath, output],
+      [currentAtomicRuntime, join(tempRoot, ATOMIC_RUNTIME_NAME), atomicRuntime],
       [currentTask, expected.taskOutputPath, taskOutput],
       [currentMember, expected.memberOutputPath, memberOutput],
       [currentSupervisor, expected.supervisorOutputPath, supervisorOutput],

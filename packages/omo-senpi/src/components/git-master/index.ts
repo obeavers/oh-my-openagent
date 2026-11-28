@@ -80,6 +80,7 @@ export function createGitMasterAttributionComponent(
         return undefined
       })
       pi.on("tool_result", (payload: unknown): { content: ReadonlyArray<Record<string, unknown>> } | undefined => {
+        if (ctx.atomicDisplacement?.git_master === true) return undefined
         const event = asGitMasterReadResultEvent(payload)
         if (event === undefined) return undefined
         const settings = loadSettings(pi.cwd ?? process.cwd())

@@ -38,7 +38,7 @@ export interface RecallDrainOptions {
 }
 
 export interface RecallDrain {
-  register(pi: MemoryExtensionAPI): void
+  register(pi: MemoryExtensionAPI, enabled?: boolean): void
 }
 
 // A memory worker child must never receive recall hints: it reasons ABOUT memory, and an injected
@@ -117,7 +117,7 @@ export function createRecallDrain(options: RecallDrainOptions): RecallDrain {
   }
 
   return {
-    register(pi): void {
+    register(pi, enabled = true): void {
       pi.registerEntryRenderer(RECALL_CUSTOM_TYPE, renderRecallEntry)
       pi.registerEntryRenderer(NUDGED_ENTRY_TYPE, renderKibitzerNudgedEntry)
       pi.registerEntryRenderer(GATE_ENTRY_TYPE, renderKibitzerGateEntry)
@@ -126,6 +126,7 @@ export function createRecallDrain(options: RecallDrainOptions): RecallDrain {
       pi.registerEntryRenderer("omo-memorian:recall", renderRecallEntry)
       pi.registerEntryRenderer("omo-memorian:nudged", renderKibitzerNudgedEntry)
       pi.registerEntryRenderer("omo-memorian:gate", renderKibitzerGateEntry)
+      if (!enabled) return
       pi.on(
         "before_agent_start",
         async (payload, eventCtx) => {
