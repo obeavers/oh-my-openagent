@@ -6,10 +6,12 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 
 ## Boundaries
 
-- Depends on `omo-config-core` and `zod` only. Never imports a harness adapter, never reads
+- Depends on `omo-config-core`, `zod`, and the shared owner-marker and process identity modules
+  in `isolation-core`. Never imports a harness adapter, never reads
   `process.env`, and never uses `Bun.*` process or file APIs (Node APIs only, so Node bundles work).
-- Never runs `atomic init`, `identity new`, `agent enable`, `record`, `add`, index upgrades, view
-  switching or remote pushes. No `run(args)` escape hatch is exported.
+- Never runs `atomic init`, `identity new`, `agent enable`, `record`, `add`, index upgrades,
+  canonical view switching or remote pushes. The only view switch is a verified owned sandbox's
+  release during teardown. No `run(args)` escape hatch is exported.
 
 ## Modules
 
@@ -24,6 +26,8 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 | `probe.ts` | `probeAtomic`: `disabled`, `unauthorized`, `ready` or `unavailable` with a typed error |
 | `context.ts` | Validated reference retrieval, session diagnostics and repository-wide cache invalidation |
 | `recording*.ts` | Owner selection, native-hook admission, serialized dispatch through the adapter's checkout lock, and shutdown handoff |
+| `workspace*.ts` | Private descriptors, operation journal, ownership verification, managed lifecycle and conservative cleanup |
+| `mutation-lock.ts`, `promotion.ts` | Canonical repository exclusion and the triage-gated insertion transaction |
 | `operation-input.ts`, `operations.ts`, `intent-workflow.ts` | Strict semantic tool inputs and vault workflows |
 | `assets/omo-atomic/SKILL.md` | Original opt-in guide, exported via `OMO_ATOMIC_SKILL_PATH`; not in the shared skill inventory |
 
@@ -43,8 +47,7 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 - Adapters latch recording ownership against the session's cwd, and identify native hook
   events using durable turn and tool IDs. They persist the bounded drain handoff and never
   replay an in-flight hook without reconciling the graph.
-- Lifecycle begin/renew/end, sandbox creation, view deletion and `insert` arrive with the workspace
-  modules after Gate B.
+- See [Atomic workspaces](WORKSPACES.md) for the repository lock order, recovery rules and teardown preconditions.
 
 ## Fixtures
 
