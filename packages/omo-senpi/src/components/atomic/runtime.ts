@@ -20,6 +20,7 @@ import { atomicRecordingOwner, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicTools } from "./tools"
 import { registerAtomicWorkspaces } from "./workspaces"
+import { workspaceRecordingReceipt } from "./workspace-recording-receipt"
 
 const ENV_KEYS = [
   "HOME", "USERPROFILE", "PATH", "Path", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP",
@@ -103,7 +104,8 @@ export async function registerAtomicRuntime(
       return owner
     }
     const home = homedir()
-    const canonical = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
+    const childWorkspace = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
+    const canonical = childWorkspace?.repository_root
     const serviceOptions = {
       authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
       home,
@@ -121,6 +123,7 @@ export async function registerAtomicRuntime(
       client, context, checkout: canonical ?? repositoryRoot, timeoutMs: settings.recording.timeout_ms, logger: ctx.logger,
       resolveOwner, acquireLock: lockService.acquireRecordingLock,
       ...(canonical === undefined ? {} : { awaitShutdown: true }),
+      ...(childWorkspace === undefined ? {} : { receipt: workspaceRecordingReceipt(client, childWorkspace) }),
     })
   }
 

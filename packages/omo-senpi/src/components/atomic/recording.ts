@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import type { workspaceRecordingReceipt } from "./workspace-recording-receipt"
 import { mkdir, writeFile } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import {
@@ -81,6 +82,7 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
   readonly resolveOwner: (surface: Surface) => AtomicRecordingSession["owner"]
   readonly acquireLock?: AtomicRecordingLock
   readonly awaitShutdown?: boolean
+  readonly receipt?: ReturnType<typeof workspaceRecordingReceipt>
 }): () => Promise<void> | undefined {
   const coordinator = createAtomicRecordingCoordinator({
     client: options.client,
@@ -99,10 +101,21 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
 
   function enqueue(verb: AtomicHookVerb<"pi">, surface: Surface, data: object, toolCallId?: string): void {
     if (session?.sessionId !== surface.id || session.cwd !== surface.cwd) return
+    options.receipt?.invalidate()
     coordinator.enqueue(session, {
       agent: "pi", verb, turnId, toolCallId,
       payload: { session_id: surface.id, cwd: surface.cwd, timestamp: new Date().toISOString(), ...data },
     })
+  }
+
+  async function flushSession(current: AtomicRecordingSession) {
+    const drained = await coordinator.flush(current)
+    if (!drained || options.receipt === undefined) return
+    try {
+      await options.receipt.issue(current.sessionId)
+    } catch (error) {
+      options.logger.warn("Atomic member recording receipt unavailable", { error: String(error) })
+    }
   }
 
   pi.on("session_start", (event, ctx) => {
@@ -176,11 +189,15 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
     enqueue("stop", surface, { turn_number: turnNumber, model: surface.model, provider: surface.provider })
     turnId = undefined
     toolStarts.clear()
-    if (options.awaitShutdown === true && session !== undefined) return coordinator.flush(session)
+    if (options.awaitShutdown === true && session !== undefined) return flushSession(session)
   }, { hookLabel: "atomic.recording", settleDelivery: true })
   pi.on("session_shutdown", (_event, ctx) => {
     const surface = readAtomicSession(ctx)
     if (surface !== undefined) enqueue("session-end", surface, { reason: "shutdown" })
+    if (options.receipt !== undefined && session !== undefined) {
+      closing = flushSession(session)
+      return closing
+    }
     closing = coordinator.drain(DRAIN_MS).then(async (pending) => {
       if (surface !== undefined) await persistPending(surface.agentDir, pending)
     }).catch(() => options.logger.warn("Atomic recording shutdown persistence failed"))

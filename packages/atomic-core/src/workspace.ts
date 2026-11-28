@@ -67,7 +67,6 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
   const leases = workspaceLeases({ client, store, warn: options.warn, run: (operation) => track(() => locked(operation)) })
 
   async function stop(id: string, settle: () => Promise<void>) {
-    leases.cancel(id)
     // Adapters attest their child is stopped and have drained the recorder before this returns.
     await settle()
     const descriptor = await locked(async () => {
@@ -95,6 +94,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
       }
       const stopped = { ...current, phase: "stopped", lifecycle_ended: true, owner: { host: current.owner.host } } as const
       const marker = current.owner.child === undefined ? current.owner_marker_hash : await markWorkspace(stopped)
+      leases.cancel(id)
       active.delete(id)
       return store.save({ ...stopped, owner_marker_hash: marker })
     })

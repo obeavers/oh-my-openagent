@@ -11,7 +11,7 @@ const SandboxMarker = z.object({ canonical: z.string(), view: z.string() })
 
 export async function resolveAtomicWorkspaceCheckout(
   input: { readonly client: AtomicClient; readonly home: string; readonly checkout: string },
-): Promise<string | undefined> {
+): Promise<AtomicWorkspaceDescriptor | undefined> {
   const checkout = await realpath(input.checkout)
   let raw: string
   try {
@@ -36,7 +36,7 @@ export async function resolveAtomicWorkspaceCheckout(
   if (await workspaceMarkerHash(descriptor) !== descriptor.owner_marker_hash) {
     throw workspaceError("ownership_mismatch", "recording checkout", "The owner marker does not match the descriptor.")
   }
-  return repository
+  return descriptor
 }
 
 export async function markWorkspace(descriptor: AtomicWorkspaceDescriptor) {

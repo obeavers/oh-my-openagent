@@ -63,6 +63,7 @@ import type { ChildPausePort, ChildCreationPort } from "../../../../senpi-task/s
 import type { TaskPauseMethods } from "../../../../senpi-task/src/manager/run-pause"
 import { createEngineRunPause } from "./engine-run-pause"
 import { nativeChildPausePort } from "../../../../senpi-task/src/pause/native-child-pause"
+import { verifyStoppedMemberRecording } from "@oh-my-opencode/senpi-task"
 
 export { admitAdapter } from "./engine-admission"
 
@@ -350,6 +351,12 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
               manager.getResidentHandle(record.task_id) !== undefined ||
               (record.runner_kind === "host-session" && record.status === "running")) {
             throw new Error("The Atomic workspace child has not been confirmed stopped.")
+          }
+          if (record.team_role === "member") {
+            if (record.residency_state !== "disposed" || deps.atomicWorkspace === undefined) {
+              throw new Error("Atomic member remains resumable or has no stopped-session recording receipt.")
+            }
+            await verifyStoppedMemberRecording(deps.atomicWorkspace, record)
           }
         })
         for (const result of results) {

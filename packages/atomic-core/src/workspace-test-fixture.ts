@@ -141,7 +141,7 @@ export async function workspaceFixture() {
     ownerProbe: { pidAlive: () => faults.owner },
   })
   return {
-    temp, home, repository, intent, faults, service, branches, insertCount: () => inserts,
+    temp, home, repository, intent, faults, service, client, branches, insertCount: () => inserts,
     ids: () => [...branches.keys()].filter((name) => name !== "dev"),
     prepare: (sessionId = "lead") => service.prepare({
       cwd: repository, sourceView: "dev", targetView: "dev", sessionId, executor: "pi", workItem: intent, leaseSeconds: 3600,

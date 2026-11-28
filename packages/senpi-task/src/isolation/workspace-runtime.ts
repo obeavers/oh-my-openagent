@@ -1,4 +1,5 @@
 import type { AtomicWorkspaceDescriptor, AtomicWorkspaceService } from "@oh-my-opencode/atomic-core"
+import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import type { ExtensionFactory } from "@code-yeongyu/senpi"
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import { log } from "@oh-my-opencode/utils"
@@ -8,11 +9,36 @@ import type { ManagerStartSpec } from "../manager/types"
 import { isSpawnSpecV1, type TaskRecord } from "../state"
 import type { AtomicTaskWorkspace } from "./workspace-spec"
 
+export async function verifyStoppedMemberRecording(
+  atomic: AtomicTaskWorkspacePort,
+  record: TaskRecord,
+): Promise<void> {
+  const id = record.workspace?.descriptor.workspace_id
+  if (id === undefined || atomic.verifyMemberRecording === undefined) {
+    throw new Error("Atomic member settlement requires a recording receipt verifier.")
+  }
+  const current = await atomic.service.load(id)
+  if (current.lifecycle_ended) return
+  const child = current.owner.child
+  if (child === undefined) throw new Error("Atomic workspace member has no stamped child owner.")
+  if (child.kind === "process" && await processOwnerProbe.pidAlive(child.pid, null) !== "dead") {
+    throw new Error("Atomic workspace member process has not been confirmed stopped.")
+  }
+  await atomic.verifyMemberRecording(current, record.child_session_id, async (recorderPid) => {
+    if (child.kind === "process" && recorderPid !== child.pid && await processOwnerProbe.pidAlive(recorderPid, null) !== "dead") {
+      throw new Error("Atomic workspace member recorder process has not been confirmed stopped.")
+    }
+  })
+}
+
 export type AtomicTaskWorkspacePort = {
   readonly service: AtomicWorkspaceService
   readonly settings: OmoAtomicSettings["isolation"]
   readonly resolveSource: (cwd: string, sessionId: string) => Promise<{ readonly cwd: string; readonly intent: string }>
   readonly recorder: (descriptor: AtomicWorkspaceDescriptor) => ExtensionFactory
+  readonly verifyMemberRecording?: (
+    descriptor: AtomicWorkspaceDescriptor, childSessionId: string | undefined, verifyRecorderStopped: (pid: number) => Promise<void>,
+  ) => Promise<unknown>
 }
 
 type WorkspacePorts = IsolationWiringPorts & {
@@ -97,7 +123,10 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
       if (atomic === undefined || (record?.team_role === "member" && !teamEnding)) return
       const id = workspace.descriptor.workspace_id
       await stamps.get(taskId)
-      const descriptor = await atomic.service.stop(id, stopChild)
+      const descriptor = await atomic.service.stop(id, async () => {
+        await stopChild()
+        if (record?.team_role === "member") await verifyStoppedMemberRecording(atomic, record)
+      })
       save(taskId, descriptor)
       if (success && workspace.apply && workspace.promotion === "on_success") {
         const promotion = await atomic.service.promote(id)

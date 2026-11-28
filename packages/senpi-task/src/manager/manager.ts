@@ -849,7 +849,9 @@ class TaskManagerImpl implements TaskManager {
       // handle whose abort was skipped keeps its slot until its settled outcome releases it.
       if (options?.abort !== "skip" || !this.#live.has(outcome.task_id)) this.#concurrency.releaseTask(outcome.task_id)
       this.#settleWaiters(outcome.task_id)
-      if (record?.workspace !== undefined && options?.abort !== "skip") {
+      if (record?.workspace !== undefined && record.team_role === "member" && options?.abort !== "skip") {
+        await this.endTeamWorkspace(outcome.task_id)
+      } else if (record?.workspace !== undefined && options?.abort !== "skip") {
         await this.#isolation.settle(outcome.task_id, false, async () => undefined, true)
       }
     }
@@ -865,8 +867,15 @@ class TaskManagerImpl implements TaskManager {
 
   async endTeamWorkspace(taskId: string): Promise<void> {
     if (this.#tryLoad(taskId)?.workspace === undefined) return
-    await this.#isolation.settle(taskId, false, () =>
-      (this.#options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(taskId, "cancel"), true)
+    await this.#isolation.settle(taskId, false, async () => {
+      const destruction = this.#options.destruction
+      if (destruction === undefined) throw new Error("Member destruction is unavailable.")
+      await destruction.destroyResidentTask(taskId, "cancel")
+      const current = this.#tryLoad(taskId)
+      if (current?.residency_state !== "disposed" || this.getResidentHandle(taskId) !== undefined) {
+        throw new Error("Atomic workspace member has not been confirmed stopped.")
+      }
+    }, true)
   }
 
   get(taskId: string): TaskRecord | undefined {

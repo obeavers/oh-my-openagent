@@ -7,6 +7,7 @@ import type { AtomicTaskWorkspacePort } from "@oh-my-opencode/senpi-task"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { readAtomicSession } from "./session"
 import { registerPiRecording } from "./recording"
+import { workspaceRecordingReceipt } from "./workspace-recording-receipt"
 import type { AtomicContextService, AtomicRecordingSession } from "@oh-my-opencode/atomic-core"
 
 type WorkspaceOptions = Parameters<typeof createAtomicWorkspaceService>[0]
@@ -66,6 +67,8 @@ export async function registerAtomicWorkspaces(pi: SenpiExtensionAPI, ctx: Compo
   return {
     service,
     settings: options.settings,
+    verifyMemberRecording: (descriptor, childSessionId, verifyRecorderStopped) =>
+      workspaceRecordingReceipt(client, descriptor).verify(childSessionId, verifyRecorderStopped),
     recorder: (descriptor) => (child) => {
       registerPiRecording(child, {
         client, context: options.context, logger: ctx.logger, checkout: repositoryRoot,
