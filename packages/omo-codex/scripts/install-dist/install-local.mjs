@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:d86190f600f2eef2c2c540486f1737ecfa8640d7e27db4508fc9067287db1a6c:612489279a5e9c94fb4e296392b9529b61dea9952a368ba193954aab04d01ef8
+// omo-codex-install:9672698fd27f92630bcfd322465b98be69819b4921dc1125564be5ccf58307c1:2dcd42ef8b16da7b4889d7b4e4023e052232b08fb73ef039d902a6d46edcf076
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19454,6 +19454,10 @@ var init_package = __esm(() => {
       "./telemetry": {
         types: "./src/telemetry/index.ts",
         import: "./src/telemetry/index.ts"
+      },
+      "./atomic": {
+        types: "./src/atomic.ts",
+        import: "./src/atomic.ts"
       },
       "./install": {
         types: "./src/install/index.ts",
