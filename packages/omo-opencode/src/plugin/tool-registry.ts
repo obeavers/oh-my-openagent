@@ -38,6 +38,7 @@ export function createToolRegistry(args: {
     | "skillMcpManager"
     | "modelFallbackControllerAccessor"
     | "monitorManager"
+    | "atomicTeamWorkspaces"
   >
   skillContext: SkillContext
   availableCategories: AvailableCategory[]
@@ -69,11 +70,11 @@ export function createToolRegistry(args: {
       factories,
     }),
     ...(interactiveBashEnabled ? { interactive_bash: factories.interactive_bash } : {}),
-    ...createTeamModeToolsRecord({ pluginConfig, ctx, managers, factories }),
+    ...createTeamModeToolsRecord({ pluginConfig, ctx, managers, factories, atomicRuntime: args.atomicRuntime }),
     ...createMonitorToolsRecord({ pluginConfig, ctx, managers, factories }),
     ...createTaskToolsRecord({ taskSystemEnabled, pluginConfig, ctx, factories }),
     ...createHashlineToolsRecord({ pluginConfig, ctx, factories }),
-    ...(args.atomicRuntime === undefined ? {} : createAtomicToolsRecord(args.atomicRuntime)),
+    ...(args.atomicRuntime === undefined ? {} : createAtomicToolsRecord(args.atomicRuntime, pluginConfig.team_mode?.enabled)),
   }
 
   const allToolNames = Object.keys(allTools)

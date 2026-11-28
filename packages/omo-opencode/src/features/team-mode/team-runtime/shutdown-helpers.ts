@@ -1,7 +1,29 @@
 import { randomUUID } from "node:crypto"
-import { rm } from "node:fs/promises"
+import { realpath, rm } from "node:fs/promises"
+import { homedir } from "node:os"
+import { isAbsolute, join, relative, sep } from "node:path"
+import type { AtomicWorkspaceDescriptor } from "@oh-my-opencode/atomic-core"
 
 import type { Message, RuntimeState } from "../types"
+import type { TeamAtomicWorkspaces } from "./atomic-member-workspace"
+
+export type RetainedTeamWorkspace = { readonly id: string; readonly reason: string }
+
+export async function cleanupAtomicMemberWorkspace(
+  member: { readonly atomic_workspace: AtomicWorkspaceDescriptor; readonly sessionId?: string; readonly neverLaunched?: boolean },
+  atomic?: TeamAtomicWorkspaces,
+): Promise<RetainedTeamWorkspace | undefined> {
+  const id = member.atomic_workspace.workspace_id
+  if (!atomic) return { id, reason: "atomic_workspace_provider_unavailable" }
+  try {
+    await atomic.stop(id, member)
+    const service = await atomic.service()
+    const result = await service.cleanup(id)
+    if (result.kind === "retained") return { id, reason: result.reason }
+  } catch (error) {
+    return { id, reason: error instanceof Error ? error.message : String(error) }
+  }
+}
 
 export const DELETABLE_MEMBER_STATUSES = new Set<RuntimeState["members"][number]["status"]>([
   "completed",
@@ -70,6 +92,19 @@ export async function removeWorktrees(memberPaths: Array<string | undefined>): P
 
   for (const memberPath of new Set(memberPaths)) {
     if (!memberPath) continue
+    const canonicalHome = await realpath(homedir())
+    const atomicRoot = join(canonicalHome, ".omo", "atomic")
+    const destination = await realpath(memberPath).catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return memberPath
+      throw error
+    })
+    const within = (root: string, path: string) => {
+      const rel = relative(root, path)
+      return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`)
+    }
+    if (within(atomicRoot, destination) || within(destination, atomicRoot)) {
+      throw new Error("Legacy member cleanup cannot remove an Atomic workspace or its parent.")
+    }
     await rm(memberPath, { recursive: true, force: true })
     removedWorktrees.push(memberPath)
   }

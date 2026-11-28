@@ -5,6 +5,7 @@ import type { TeamModeConfig } from "../../../config/schema/team-mode"
 import type { OpencodeClient } from "../../../tools/delegate-task/types"
 import type { BackgroundManager } from "../../background-agent/manager"
 import type { TmuxSessionManager } from "../../tmux-subagent/manager"
+import type { TeamAtomicWorkspaces } from "../team-runtime/atomic-member-workspace"
 import { approveShutdown, deleteTeam, rejectShutdown, requestShutdownOfMember } from "../team-runtime/shutdown"
 import { listActiveTeams, loadRuntimeState } from "@oh-my-opencode/team-core/team-state-store/store"
 import { resolveParticipant, type TeamLifecycleToolContext, type TeamRuntimeStoreDeps } from "./lifecycle-participant"
@@ -40,6 +41,7 @@ export function createTeamDeleteTool(
   backgroundManager: BackgroundManager,
   tmuxMgr?: TmuxSessionManager,
   deps: TeamShutdownToolDeps = defaultTeamShutdownToolDeps,
+  atomic?: TeamAtomicWorkspaces,
 ): ToolDefinition {
   void client
 
@@ -66,7 +68,9 @@ export function createTeamDeleteTool(
         teamRunId: args.teamRunId,
         teamName: runtimeState.teamName,
         deleted: true,
-        ...(await deps.deleteTeam(args.teamRunId, config, tmuxMgr, backgroundManager, { force: args.force })),
+        ...(await deps.deleteTeam(args.teamRunId, config, tmuxMgr, backgroundManager, {
+          force: args.force, ...(atomic ? { atomic } : {}),
+        })),
       })
     },
   })

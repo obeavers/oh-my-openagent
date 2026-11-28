@@ -3,6 +3,9 @@ import type { OhMyOpenCodeConfig } from "../config"
 import type { Managers } from "../create-managers"
 import type { PluginContext } from "./types"
 import type { ToolRegistryFactories } from "./tool-registry-factories"
+import type { OpenCodeAtomicRuntime } from "../features/atomic/runtime"
+import type { TeamAtomicWorkspaces } from "../features/team-mode/team-runtime/atomic-member-workspace"
+import { createAtomicWorkspaceTool } from "../features/atomic/workspace-tool"
 
 export function getSisyphusJuniorModelOverride(agentOverride?: { model?: string }): string | undefined {
   return agentOverride?.model
@@ -11,13 +14,22 @@ export function getSisyphusJuniorModelOverride(agentOverride?: { model?: string 
 export function createTeamModeToolsRecord(args: {
   readonly pluginConfig: OhMyOpenCodeConfig
   readonly ctx: PluginContext
-  readonly managers: Pick<Managers, "backgroundManager" | "tmuxSessionManager">
+  readonly managers: Pick<Managers, "backgroundManager" | "tmuxSessionManager" | "atomicTeamWorkspaces">
   readonly factories: ToolRegistryFactories
+  readonly atomicRuntime?: OpenCodeAtomicRuntime
 }): Record<string, ToolDefinition> {
   const { pluginConfig, ctx, managers, factories } = args
   if (!pluginConfig.team_mode?.enabled) return {}
+  const runtime = args.atomicRuntime?.kind === "active" ? args.atomicRuntime : undefined
+  const atomic = managers.atomicTeamWorkspaces
+  const createDeps: [deps?: undefined, workspace?: TeamAtomicWorkspaces] =
+    runtime?.teamIsolation && atomic ? [undefined, atomic] : []
+  const deleteDeps: [deps?: undefined, workspace?: TeamAtomicWorkspaces] = atomic ? [undefined, atomic] : []
 
   return {
+    ...(runtime?.workspaceActive && atomic ? {
+      atomic_workspace: createAtomicWorkspaceTool({ runtime, atomic, config: pluginConfig.team_mode, background: managers.backgroundManager }),
+    } : {}),
     team_create: factories.createTeamCreateTool(
       pluginConfig.team_mode,
       ctx.client,
@@ -29,12 +41,14 @@ export function createTeamModeToolsRecord(args: {
         agentOverrides: pluginConfig.agents,
         claudeCodeAgentsEnabled: pluginConfig.claude_code?.agents ?? true,
       },
+      ...createDeps,
     ),
     team_delete: factories.createTeamDeleteTool(
       pluginConfig.team_mode,
       ctx.client,
       managers.backgroundManager,
       managers.tmuxSessionManager,
+      ...deleteDeps,
     ),
     team_shutdown_request: factories.createTeamShutdownRequestTool(pluginConfig.team_mode, ctx.client),
     team_approve_shutdown: factories.createTeamApproveShutdownTool(pluginConfig.team_mode, ctx.client),
