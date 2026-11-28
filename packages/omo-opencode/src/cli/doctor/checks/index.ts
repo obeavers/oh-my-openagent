@@ -2,6 +2,7 @@ import type { CheckDefinition } from "../framework/types"
 import { CHECK_IDS, CHECK_NAMES } from "../framework/constants"
 import { checkSystem, gatherSystemInfo } from "./system"
 import { checkConfig } from "./config"
+import { checkAtomic } from "./atomic"
 import { checkBrowserProvider } from "./browser-provider"
 import { checkDeprecatedReasoningKeys } from "./deprecated-reasoning-keys"
 import { checkTools, gatherToolsSummary } from "./tools"
@@ -22,6 +23,7 @@ export { gatherEditionDistTags, resolveLatestVersion }
 
 export function getAllCheckDefinitions(): CheckDefinition[] {
   return [
+    { id: "atomic", name: "Atomic", check: checkAtomic },
     { id: "browser-provider", name: "Browser Provider", check: checkBrowserProvider },
     {
       id: CHECK_IDS.SYSTEM,
