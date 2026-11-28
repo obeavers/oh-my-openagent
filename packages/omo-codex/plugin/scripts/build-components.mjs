@@ -84,7 +84,13 @@ async function hasBuildScript(relativePath) {
 async function bundleCli(workspace) {
 	const entry = join(root, workspace, "src", "cli.ts");
 	const output = join(root, workspace, "dist", "cli.js");
-	await runCaptured("bun", ["build", entry, "--target", "node", "--format", "esm", "--outfile", output], root, `Bundling ${workspace}/dist/cli.js`);
+	const label = `Bundling ${workspace}/dist/cli.js`;
+	if (workspace === "components/atomic") {
+		// The workspace service also has Bun consumers; remove their FFI paths from the Node artifact.
+		await runCaptured("bun", ["build", entry, "--target", "node", "--format", "esm", "--outfile", output, "--define", "process.versions.bun=undefined", "--minify-syntax"], root, label);
+	} else {
+		await runCaptured("bun", ["build", entry, "--target", "node", "--format", "esm", "--outfile", output], root, label);
+	}
 	await normalizeBuiltinImports(output);
 }
 
