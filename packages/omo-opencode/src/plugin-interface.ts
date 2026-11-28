@@ -1,5 +1,6 @@
 import type { PluginContext, PluginInterface, ToolsRecord } from "./plugin/types"
 import type { OhMyOpenCodeConfig } from "./config"
+import type { OpenCodeAtomicHooks } from "./features/atomic/hooks"
 
 import { applyAgentVariant } from "./shared/agent-variant"
 import { createChatParamsHandler } from "./plugin/chat-params"
@@ -35,6 +36,7 @@ export function createPluginInterface(args: {
   managers: Managers
   hooks: CreatedHooks
   tools: ToolsRecord
+  atomicHooks?: OpenCodeAtomicHooks
 }): PluginInterface {
   const { ctx, pluginConfig, firstMessageVariantGate, managers, hooks, tools } = args
   const toolSnippets = Object.fromEntries(
@@ -48,6 +50,10 @@ export function createPluginInterface(args: {
     managers,
     hooks,
   })
+  const chatMessage = createChatMessageHandler({ ctx, pluginConfig, firstMessageVariantGate, hooks })
+  const toolBefore = createToolExecuteBeforeHandler({ ctx, hooks, backgroundManager: managers.backgroundManager })
+  const toolAfter = createToolExecuteAfterHandler({ ctx, hooks })
+  const { atomicHooks } = args
 
   return {
     tool: tools,
@@ -80,15 +86,14 @@ export function createPluginInterface(args: {
       notify: (message) => showSkillSecurityNotice(ctx, message),
     }),
 
-    "chat.message": createChatMessageHandler({
-      ctx,
-      pluginConfig,
-      firstMessageVariantGate,
-      hooks,
-    }),
+    "chat.message": atomicHooks === undefined ? chatMessage : async (input, output) => {
+      await atomicHooks.onPrompt(input, output)
+      await chatMessage(input, output)
+    },
 
     "experimental.chat.messages.transform": createMessagesTransformHandler({
       hooks,
+      atomicContext: atomicHooks?.contextTransform,
     }),
 
     "experimental.chat.system.transform": createSystemTransformHandler(
@@ -133,6 +138,7 @@ export function createPluginInterface(args: {
     },
 
     event: async (input) => {
+      atomicHooks?.onEvent(input.event)
       sessionToolPermissions.observe(input)
       await handleEvent(input)
     },
@@ -145,15 +151,14 @@ export function createPluginInterface(args: {
       },
     }),
 
-    "tool.execute.before": createToolExecuteBeforeHandler({
-      ctx,
-      hooks,
-      backgroundManager: managers.backgroundManager,
-    }),
+    "tool.execute.before": atomicHooks === undefined ? toolBefore : async (input, output) => {
+      await toolBefore(input, output)
+      await atomicHooks.beforeTool(input, output)
+    },
 
-    "tool.execute.after": createToolExecuteAfterHandler({
-      ctx,
-      hooks,
-    }),
+    "tool.execute.after": atomicHooks === undefined ? toolAfter : async (input, output) => {
+      await atomicHooks.afterTool(input, output)
+      await toolAfter(input, output)
+    },
   }
 }

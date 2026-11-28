@@ -27,6 +27,8 @@ export const HookNameSchema = z.enum([
   "monitor-status-injector",
   "goal",
   "category-skill-reminder",
+  "atomic-recording",
+  "atomic-context",
 
   "compaction-context-injector",
   "compaction-todo-preserver",
