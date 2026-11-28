@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path"
 import { buildCompletionDetails, completionMessageLines } from "../completion"
 import { workspaceFixture } from "../../../atomic-core/src/workspace-test-fixture"
 import { createIsolationRuntime } from "../isolation"
+import { ownsAtomicTaskWorkspace } from "../isolation/workspace-lifecycle-owner"
 import type { DagNodeId, DagRunId } from "../dag/types"
 import { recordDetails } from "../tools/task/result-details"
 import {
@@ -27,6 +28,47 @@ async function startAndSettle(manager: ReturnType<typeof makeIsolationManager>["
 }
 
 describe("isolated child spawn", () => {
+  test("keeps both Atomic team member lifecycles active under one lead", async () => {
+    // given
+    const fixture = tempGitRepo()
+    const atomic = await workspaceFixture()
+    const lead = "lead-session"
+    try {
+      const { manager, store } = makeIsolationManager({
+        fixture, runner: new WritingRunner(), cwd: atomic.repository,
+        atomicWorkspace: {
+          service: atomic.service,
+          settings: { enabled: true, tasks: true, teams: true, lease_seconds: 3600, timeout_ms: 30_000, promotion: "manual" },
+          resolveSource: async () => ({ cwd: atomic.repository, intent: atomic.intent }),
+          recorder: () => () => undefined,
+        },
+      })
+      // when
+      const started = await Promise.all(["member-a", "member-b"].map((name) =>
+        startAndSettle(manager, isolatedSpec({
+          name, parent_session_id: lead, atomicTeamWorkspace: true, team_role: "member",
+        }))))
+      const status = await atomic.client.lifecycleStatus({ cwd: atomic.repository })
+      // then
+      const descriptors = started.map(({ task_id }) => {
+        const descriptor = store.load(task_id)?.workspace?.descriptor
+        if (descriptor === undefined) throw new Error("Missing allocated member workspace")
+        return descriptor
+      })
+      expect(new Set(descriptors.map((descriptor) => descriptor.session_id)).size).toBe(2)
+      expect(new Set(descriptors.map((descriptor) => descriptor.lifecycle_run_id)).size).toBe(2)
+      for (const descriptor of descriptors) {
+        expect(descriptor.session_id).not.toBe(lead)
+        expect(ownsAtomicTaskWorkspace(lead, descriptor.session_id)).toBe(true)
+        expect(ownsAtomicTaskWorkspace("another-lead", descriptor.session_id)).toBe(false)
+        expect(status.lifecycles).toContainEqual(expect.objectContaining({
+          run_id: descriptor.lifecycle_run_id, owner_session_id: descriptor.session_id,
+        }))
+      }
+    } finally {
+      await atomic.dispose()
+    }
+  })
   test.each([
     { apply: true, outcome: "completed", expected: "promoted" },
     { apply: false, outcome: "completed", expected: "stopped" },

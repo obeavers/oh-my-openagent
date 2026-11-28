@@ -8,6 +8,7 @@ import { createIsolationWiring, type IsolationWiringPorts } from "../manager/iso
 import type { ManagerStartSpec } from "../manager/types"
 import { isSpawnSpecV1, type TaskRecord } from "../state"
 import type { AtomicTaskWorkspace } from "./workspace-spec"
+import { atomicAllocationOwner } from "./workspace-lifecycle-owner"
 
 export async function verifyStoppedMemberRecording(
   atomic: AtomicTaskWorkspacePort,
@@ -79,7 +80,7 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
         }
         const source = await atomic.resolveSource(cwd, spec.parent_session_id)
         const { cwd: childCwd, descriptor } = await atomic.service.prepare({
-          cwd: source.cwd, sessionId: spec.parent_session_id,
+          cwd: source.cwd, sessionId: atomicAllocationOwner(spec.parent_session_id),
           executor: "pi", workItem: source.intent, leaseSeconds: atomic.settings.lease_seconds,
         })
         const workspace: AtomicTaskWorkspace = {
@@ -138,8 +139,11 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
       if (workspace === undefined) return record
       if (atomic === undefined || record.spawn_spec === undefined || !isSpawnSpecV1(record.spawn_spec)) return undefined
       const { descriptor } = workspace
+      const sessionId = descriptor.session_id === record.parent_session_id
+        ? atomicAllocationOwner(record.parent_session_id, descriptor.workspace_id.slice("atomic-".length))
+        : descriptor.session_id
       const result = await atomic.service.adopt(descriptor.workspace_id, {
-        owner: { host: { pid: ports.hostPid } }, sessionId: descriptor.session_id, executor: descriptor.executor,
+        owner: { host: { pid: ports.hostPid } }, sessionId, executor: descriptor.executor,
       })
       save(record.task_id, result.descriptor)
       if (result.kind === "settle_only") return undefined

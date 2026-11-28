@@ -3,7 +3,7 @@ import { relative, resolve, sep } from "node:path"
 import { Type } from "@sinclair/typebox"
 import { Value } from "@sinclair/typebox/value"
 import { AtomicError, createAtomicWorkspaceService } from "@oh-my-opencode/atomic-core"
-import type { AtomicTaskWorkspacePort } from "@oh-my-opencode/senpi-task"
+import { ownsAtomicTaskWorkspace, type AtomicTaskWorkspacePort } from "@oh-my-opencode/senpi-task"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { readAtomicSession } from "./session"
 import { registerPiRecording } from "./recording"
@@ -50,7 +50,7 @@ export async function registerAtomicWorkspaces(pi: SenpiExtensionAPI, ctx: Compo
           throw new AtomicError("invalid_input", { operation: "workspace", sideEffectsPossible: false })
         }
         const item = await service.load(input.workspace_id)
-        if (item.session_id !== surface.id) {
+        if (!ownsAtomicTaskWorkspace(surface.id, item.session_id)) {
           throw new AtomicError("ownership_mismatch", { operation: "workspace", sideEffectsPossible: false })
         }
         const details = input.operation === "inspect" ? item
