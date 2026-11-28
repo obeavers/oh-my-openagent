@@ -31,6 +31,22 @@ const OmoAtomicRecordingShape = {
   timeout_ms: z.number().int().min(1000).max(120_000),
 }
 
+const OmoAtomicDisplacementShape = {
+  /** Suppress legacy memory recall while Atomic is active (default: true). */
+  memory_recall: z.boolean(),
+  /** Omit the legacy memory tool while Atomic is active (default: true). */
+  memory_tool: z.boolean(),
+  /** Suppress git-master guidance and attribution while Atomic is active (default: false). */
+  git_master: z.boolean(),
+}
+
+const OmoAtomicDisplacementLayerSchema = z.object(OmoAtomicDisplacementShape).partial().strict()
+const OmoAtomicDisplacementSchema = z.object({
+  memory_recall: OmoAtomicDisplacementShape.memory_recall.default(true),
+  memory_tool: OmoAtomicDisplacementShape.memory_tool.default(true),
+  git_master: OmoAtomicDisplacementShape.git_master.default(false),
+}).strict()
+
 export const OmoAtomicContextSettingsLayerSchema = z.object(OmoAtomicContextShape).partial().strict()
 
 export const OmoAtomicContextSettingsSchema = z
@@ -62,6 +78,7 @@ export const OmoAtomicSettingsLayerSchema = z
     binary_path: AtomicBinaryPathSchema,
     context: OmoAtomicContextSettingsLayerSchema,
     recording: OmoAtomicRecordingSettingsLayerSchema,
+    displacement: OmoAtomicDisplacementLayerSchema,
   })
   .partial()
   .strict()
@@ -72,6 +89,7 @@ export const OmoAtomicSettingsSchema = z
     binary_path: AtomicBinaryPathSchema.optional(),
     context: OmoAtomicContextSettingsSchema.default(() => OmoAtomicContextSettingsSchema.parse({})),
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
+    displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({})),
   })
   .strict()
 

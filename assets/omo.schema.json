@@ -2865,6 +2865,29 @@
             }
           },
           "additionalProperties": false
+        },
+        "displacement": {
+          "default": {
+            "memory_recall": true,
+            "memory_tool": true,
+            "git_master": false
+          },
+          "type": "object",
+          "properties": {
+            "memory_recall": {
+              "default": true,
+              "type": "boolean"
+            },
+            "memory_tool": {
+              "default": true,
+              "type": "boolean"
+            },
+            "git_master": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -5475,6 +5498,21 @@
                   "type": "integer",
                   "minimum": 1000,
                   "maximum": 120000
+                }
+              },
+              "additionalProperties": false
+            },
+            "displacement": {
+              "type": "object",
+              "properties": {
+                "memory_recall": {
+                  "type": "boolean"
+                },
+                "memory_tool": {
+                  "type": "boolean"
+                },
+                "git_master": {
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false
@@ -8091,6 +8129,21 @@
                 }
               },
               "additionalProperties": false
+            },
+            "displacement": {
+              "type": "object",
+              "properties": {
+                "memory_recall": {
+                  "type": "boolean"
+                },
+                "memory_tool": {
+                  "type": "boolean"
+                },
+                "git_master": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false
@@ -10701,6 +10754,21 @@
                   "type": "integer",
                   "minimum": 1000,
                   "maximum": 120000
+                }
+              },
+              "additionalProperties": false
+            },
+            "displacement": {
+              "type": "object",
+              "properties": {
+                "memory_recall": {
+                  "type": "boolean"
+                },
+                "memory_tool": {
+                  "type": "boolean"
+                },
+                "git_master": {
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false
@@ -13323,6 +13391,21 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "displacement": {
+                "type": "object",
+                "properties": {
+                  "memory_recall": {
+                    "type": "boolean"
+                  },
+                  "memory_tool": {
+                    "type": "boolean"
+                  },
+                  "git_master": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "additionalProperties": false
@@ -15933,6 +16016,21 @@
                         "type": "integer",
                         "minimum": 1000,
                         "maximum": 120000
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "displacement": {
+                    "type": "object",
+                    "properties": {
+                      "memory_recall": {
+                        "type": "boolean"
+                      },
+                      "memory_tool": {
+                        "type": "boolean"
+                      },
+                      "git_master": {
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -18549,6 +18647,21 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "displacement": {
+                    "type": "object",
+                    "properties": {
+                      "memory_recall": {
+                        "type": "boolean"
+                      },
+                      "memory_tool": {
+                        "type": "boolean"
+                      },
+                      "git_master": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -21159,6 +21272,21 @@
                         "type": "integer",
                         "minimum": 1000,
                         "maximum": 120000
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "displacement": {
+                    "type": "object",
+                    "properties": {
+                      "memory_recall": {
+                        "type": "boolean"
+                      },
+                      "memory_tool": {
+                        "type": "boolean"
+                      },
+                      "git_master": {
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -31148,6 +31276,21 @@
                   "type": "integer",
                   "minimum": 1000,
                   "maximum": 120000
+                }
+              },
+              "additionalProperties": false
+            },
+            "displacement": {
+              "type": "object",
+              "properties": {
+                "memory_recall": {
+                  "type": "boolean"
+                },
+                "memory_tool": {
+                  "type": "boolean"
+                },
+                "git_master": {
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false

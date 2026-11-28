@@ -121,6 +121,7 @@ describe("loadOmoConfig atomic authorization", () => {
       binary_path: "/opt/atomic/bin/atomic",
       context: { enabled: true, limit: 5, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
       recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
+      displacement: { memory_recall: true, memory_tool: true, git_master: false },
     })
   })
 
@@ -167,6 +168,27 @@ describe("loadOmoConfig atomic authorization", () => {
     // then
     expect(result.config.atomic?.binary_path).toBe("/opt/atomic/bin/atomic")
     expect(result.diagnostics.map((diagnostic) => diagnostic.issuePaths)).toEqual([["atomic.binary_path"]])
+  })
+
+  test("#given user and project displacement settings #when loading a Senpi profile #then only user settings apply", () => {
+    // given
+    const fixture = makeFixture(
+      { atomic: { enabled: true, displacement: { memory_tool: false } } },
+      { profiles: { work: { "[native]": { atomic: { displacement: { memory_tool: true, git_master: true } } } } } },
+    )
+
+    // when
+    const result = load(fixture, { harness: "senpi", profile: "work" })
+
+    // then
+    expect(result.config.atomic?.displacement).toEqual({ memory_tool: false, memory_recall: true, git_master: false })
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        kind: "unauthorized-setting",
+        path: fixture.projectFile,
+        issuePaths: ["profiles.work.[native].atomic.displacement"],
+      }),
+    ])
   })
 
   test("#given project profile and harness blocks enabling atomic #when loading that harness and profile #then they grant no authority", () => {

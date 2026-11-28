@@ -9962,6 +9962,21 @@
             }
           },
           "additionalProperties": false
+        },
+        "displacement": {
+          "type": "object",
+          "properties": {
+            "memory_recall": {
+              "type": "boolean"
+            },
+            "memory_tool": {
+              "type": "boolean"
+            },
+            "git_master": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

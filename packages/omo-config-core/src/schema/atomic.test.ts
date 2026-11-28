@@ -15,6 +15,7 @@ const DEFAULT_ATOMIC_SETTINGS: OmoAtomicSettings = {
   enabled: false,
   context: { enabled: true, limit: 5, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
   recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
+  displacement: { memory_recall: true, memory_tool: true, git_master: false },
 }
 
 describe("atomic settings schema", () => {
@@ -41,7 +42,7 @@ describe("atomic settings schema", () => {
     expect(parsed).toEqual({ context: { limit: 3 } })
   })
 
-  test.each([["isolation"], ["displacement"], ["experimental"], ["unknown_switch"]])(
+  test.each([["isolation"], ["experimental"], ["unknown_switch"]])(
     "#given atomic.%s #when parsed #then strict validation rejects the key",
     (key) => {
       // given
@@ -60,6 +61,8 @@ describe("atomic settings schema", () => {
   test.each([
     [{ context: { unknown_switch: true } }],
     [{ recording: { unknown_switch: true } }],
+    [{ displacement: { unknown_switch: true } }],
+    [{ displacement: { memory_tool: "false" } }],
     [{ context: { limit: 0 } }],
     [{ context: { limit: 21 } }],
     [{ context: { budget_chars: 255 } }],
@@ -88,7 +91,7 @@ describe("atomic settings schema", () => {
 
   test("#given atomic on every config surface #when parsed #then each surface accepts it and only the root applies defaults", () => {
     // given
-    const block = { enabled: true, context: { limit: 2 } }
+    const block = { enabled: true, context: { limit: 2 }, displacement: { git_master: true } }
 
     // when
     const typedHarness = OmoTypedHarnessConfigSchema.parse({ atomic: block })
@@ -106,6 +109,7 @@ describe("atomic settings schema", () => {
       ...DEFAULT_ATOMIC_SETTINGS,
       enabled: true,
       context: { ...DEFAULT_ATOMIC_SETTINGS.context, limit: 2 },
+      displacement: { ...DEFAULT_ATOMIC_SETTINGS.displacement, git_master: true },
     })
     expect(OmoConfigSchema.parse({}).atomic).toBeUndefined()
   })
