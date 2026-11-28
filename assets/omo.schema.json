@@ -2866,6 +2866,52 @@
           },
           "additionalProperties": false
         },
+        "isolation": {
+          "default": {
+            "enabled": true,
+            "teams": true,
+            "tasks": true,
+            "timeout_ms": 120000,
+            "lease_seconds": 86400,
+            "promotion": "manual"
+          },
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean"
+            },
+            "teams": {
+              "default": true,
+              "type": "boolean"
+            },
+            "tasks": {
+              "default": true,
+              "type": "boolean"
+            },
+            "timeout_ms": {
+              "default": 120000,
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            },
+            "lease_seconds": {
+              "default": 86400,
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 86400
+            },
+            "promotion": {
+              "default": "manual",
+              "type": "string",
+              "enum": [
+                "manual",
+                "on_success"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "displacement": {
           "default": {
             "memory_recall": true,
@@ -5502,6 +5548,38 @@
               },
               "additionalProperties": false
             },
+            "isolation": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "teams": {
+                  "type": "boolean"
+                },
+                "tasks": {
+                  "type": "boolean"
+                },
+                "timeout_ms": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 600000
+                },
+                "lease_seconds": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 86400
+                },
+                "promotion": {
+                  "type": "string",
+                  "enum": [
+                    "manual",
+                    "on_success"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
             "displacement": {
               "type": "object",
               "properties": {
@@ -8130,6 +8208,38 @@
               },
               "additionalProperties": false
             },
+            "isolation": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "teams": {
+                  "type": "boolean"
+                },
+                "tasks": {
+                  "type": "boolean"
+                },
+                "timeout_ms": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 600000
+                },
+                "lease_seconds": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 86400
+                },
+                "promotion": {
+                  "type": "string",
+                  "enum": [
+                    "manual",
+                    "on_success"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
             "displacement": {
               "type": "object",
               "properties": {
@@ -10754,6 +10864,38 @@
                   "type": "integer",
                   "minimum": 1000,
                   "maximum": 120000
+                }
+              },
+              "additionalProperties": false
+            },
+            "isolation": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "teams": {
+                  "type": "boolean"
+                },
+                "tasks": {
+                  "type": "boolean"
+                },
+                "timeout_ms": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 600000
+                },
+                "lease_seconds": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 86400
+                },
+                "promotion": {
+                  "type": "string",
+                  "enum": [
+                    "manual",
+                    "on_success"
+                  ]
                 }
               },
               "additionalProperties": false
@@ -13392,6 +13534,38 @@
                 },
                 "additionalProperties": false
               },
+              "isolation": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "teams": {
+                    "type": "boolean"
+                  },
+                  "tasks": {
+                    "type": "boolean"
+                  },
+                  "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 600000
+                  },
+                  "lease_seconds": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 86400
+                  },
+                  "promotion": {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "on_success"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
               "displacement": {
                 "type": "object",
                 "properties": {
@@ -16016,6 +16190,38 @@
                         "type": "integer",
                         "minimum": 1000,
                         "maximum": 120000
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "isolation": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "teams": {
+                        "type": "boolean"
+                      },
+                      "tasks": {
+                        "type": "boolean"
+                      },
+                      "timeout_ms": {
+                        "type": "integer",
+                        "minimum": 1000,
+                        "maximum": 600000
+                      },
+                      "lease_seconds": {
+                        "type": "integer",
+                        "minimum": 60,
+                        "maximum": 86400
+                      },
+                      "promotion": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "on_success"
+                        ]
                       }
                     },
                     "additionalProperties": false
@@ -18648,6 +18854,38 @@
                     },
                     "additionalProperties": false
                   },
+                  "isolation": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "teams": {
+                        "type": "boolean"
+                      },
+                      "tasks": {
+                        "type": "boolean"
+                      },
+                      "timeout_ms": {
+                        "type": "integer",
+                        "minimum": 1000,
+                        "maximum": 600000
+                      },
+                      "lease_seconds": {
+                        "type": "integer",
+                        "minimum": 60,
+                        "maximum": 86400
+                      },
+                      "promotion": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "on_success"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
                   "displacement": {
                     "type": "object",
                     "properties": {
@@ -21272,6 +21510,38 @@
                         "type": "integer",
                         "minimum": 1000,
                         "maximum": 120000
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "isolation": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "teams": {
+                        "type": "boolean"
+                      },
+                      "tasks": {
+                        "type": "boolean"
+                      },
+                      "timeout_ms": {
+                        "type": "integer",
+                        "minimum": 1000,
+                        "maximum": 600000
+                      },
+                      "lease_seconds": {
+                        "type": "integer",
+                        "minimum": 60,
+                        "maximum": 86400
+                      },
+                      "promotion": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "on_success"
+                        ]
                       }
                     },
                     "additionalProperties": false
@@ -31276,6 +31546,38 @@
                   "type": "integer",
                   "minimum": 1000,
                   "maximum": 120000
+                }
+              },
+              "additionalProperties": false
+            },
+            "isolation": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "teams": {
+                  "type": "boolean"
+                },
+                "tasks": {
+                  "type": "boolean"
+                },
+                "timeout_ms": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 600000
+                },
+                "lease_seconds": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 86400
+                },
+                "promotion": {
+                  "type": "string",
+                  "enum": [
+                    "manual",
+                    "on_success"
+                  ]
                 }
               },
               "additionalProperties": false
