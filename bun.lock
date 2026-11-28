@@ -127,6 +127,7 @@
       "name": "@oh-my-opencode/atomic-core",
       "version": "0.1.0",
       "dependencies": {
+        "@oh-my-opencode/isolation-core": "workspace:*",
         "@oh-my-opencode/omo-config-core": "workspace:*",
         "zod": "^4.6.6",
       },

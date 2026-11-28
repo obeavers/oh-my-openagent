@@ -1,0 +1,44 @@
+import * as z from "zod"
+
+export const workspaceId = z.string().regex(/^atomic-[0-9a-f]{32}$/)
+export const atomicHash = z.string().regex(/^[A-Z2-7]{52}$/)
+const name = z.string().min(1).max(256).regex(/^[^\u0000-\u001f\u007f]+$/)
+const pid = z.number().int().positive()
+
+export const AtomicWorkspaceDescriptorSchema = z.strictObject({
+  schema_version: z.literal(1),
+  provider: z.literal("atomic"),
+  workspace_id: workspaceId,
+  repository_root: z.string(),
+  source_view: name,
+  view: workspaceId,
+  target_view: name,
+  base_dir: z.string(),
+  sandbox_dir: z.string(),
+  relative_cwd: z.string(),
+  owner: z.strictObject({
+    host: z.strictObject({ pid }),
+    child: z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("process"), pid }),
+      z.strictObject({ kind: z.literal("host-session"), socket: name, session_path: name }),
+    ]).optional(),
+  }),
+  owner_marker_hash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  session_id: name,
+  executor: z.enum(["pi", "opencode", "codex"]),
+  work_item: name,
+  lease_seconds: z.number().int().positive(),
+  lifecycle_run_id: z.uuid().optional(),
+  lifecycle_ended: z.boolean(),
+  base_state: atomicHash,
+  phase: z.enum([
+    "allocating", "created", "running", "stopped", "reviewing", "promoting", "promoted",
+    "retained", "cleanup_pending", "cleaned", "indeterminate",
+  ]),
+  operation_id: z.uuid(),
+  promoted_generation: atomicHash.optional(),
+  retained_reason: z.string().optional(),
+  cleanup_proof: z.strictObject({ state: atomicHash, target: name }).optional(),
+})
+
+export type AtomicWorkspaceDescriptor = Readonly<z.infer<typeof AtomicWorkspaceDescriptorSchema>>
