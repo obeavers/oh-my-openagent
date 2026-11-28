@@ -36,7 +36,8 @@ for (const componentName of await readStandaloneComponentNames()) {
 	});
 }
 
-const tasks = [...workspaceComponents, ...standaloneComponents];
+// Atomic has no runtime npm dependencies or pre-bundle build step.
+const tasks = [...workspaceComponents, ...standaloneComponents, { componentPath: "components/atomic" }];
 const concurrency = Math.max(1, Math.min(tasks.length, availableParallelism()));
 await runTasksWithConcurrency(tasks, concurrency);
 
@@ -54,8 +55,10 @@ async function runTasksWithConcurrency(items, limit) {
 }
 
 async function buildComponent(task) {
-	await runCaptured(task.buildCommand, task.buildArgs, task.buildCwd, `Building ${task.componentPath}`);
-	if (await hasComponentOwnedBundle(task.componentPath)) return;
+	if (task.buildCommand) {
+		await runCaptured(task.buildCommand, task.buildArgs, task.buildCwd, `Building ${task.componentPath}`);
+		if (await hasComponentOwnedBundle(task.componentPath)) return;
+	}
 	await bundleCli(task.componentPath);
 }
 

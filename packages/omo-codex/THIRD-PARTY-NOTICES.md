@@ -104,6 +104,11 @@ payloads, and component NOTICE files.
 - Copyright: Yeongyu Kim and contributors.
 - Where-bundled: installer support, git-bash hook support, and shared parsing utilities.
 
+### @sisyphuslabs/codex-atomic
+- In-tree component and guide under the repository license.
+- Where-bundled: `plugin/components/atomic`, including the in-tree `@oh-my-opencode/atomic-core` client.
+- The separately installed Atomic executable and its upstream integration files are not redistributed.
+
 ### @sisyphuslabs/codex-bootstrap@4.10.0
 - License: private project component distributed as part of the codex plugin bundle.
 - Copyright: Yeongyu Kim and contributors.

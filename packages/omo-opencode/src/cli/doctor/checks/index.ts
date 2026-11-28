@@ -14,6 +14,7 @@ import { checkCodex, gatherCodexSummary } from "./codex"
 import { gatherEditionDistTags, resolveLatestVersion } from "./latest-version"
 import { CODEX_COMPONENTS_CHECK_ID, CODEX_COMPONENTS_CHECK_NAME, checkCodexComponents } from "./codex-components"
 import { checkCodexRuntimeWrapper } from "./codex-runtime-wrapper"
+import { CODEX_ATOMIC_CHECK_NAME, checkCodexAtomic } from "./codex-atomic"
 
 export type { CheckDefinition }
 export * from "./model-resolution-types"
@@ -87,5 +88,6 @@ export function getCodexCheckDefinitions(): CheckDefinition[] {
       name: "codex-runtime-wrapper",
       check: checkCodexRuntimeWrapper,
     },
+    { id: "codex-atomic", name: CODEX_ATOMIC_CHECK_NAME, check: checkCodexAtomic },
   ]
 }

@@ -11,7 +11,7 @@ import {
   type MigrationPlan,
   type MigrationRunResult,
   type MigrationTransformResult,
-} from "../../../../omo-config-core/src/index.ts"
+} from "../../../../omo-config-core/src/index"
 
 const MIGRATION_ID = "2026-07-codex-config-jsonc"
 const OMO_SCHEMA_URL = "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json"

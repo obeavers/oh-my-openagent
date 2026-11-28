@@ -58,7 +58,7 @@ test("#given aggregate Stop hooks #when inspected #then ulw-execute continuation
     .flatMap((group) => group.hooks.map((handler) => handler.command))
 
   // then
-  assert.equal(stopCommands.length, 2)
+  assert.equal(stopCommands.length, 3)
   assert.ok(stopCommands.some((command) => command.includes("ulw-execute-continuation/dist/cli.js")))
   assert.ok(stopCommands.some((command) => command.includes('ulw-loop/dist/cli.js" hook stop')))
 })
@@ -161,7 +161,7 @@ test("#given aggregate OMO plugin is enabled #when hooks are inspected #then she
   assert.match(text, /hook pre-tool-use/)
   assert.deepEqual(
     preToolUseGroups.map((group) => group.matcher),
-    ["^Bash$", "^create_goal$", "^(spawn_agent|collaborationspawn_agent|collaboration\\.spawn_agent)$"],
+    ["^Bash$", "^create_goal$", "^(spawn_agent|collaborationspawn_agent|collaboration\\.spawn_agent)$", undefined],
   )
   assert.match(text, /hook pre-tool-use-spawn/)
   const admissionGroups = manifests

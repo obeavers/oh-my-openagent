@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { access, copyFile, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -304,7 +304,21 @@ export async function getSkillOutputManifest() {
   }
 }
 
+async function syncAtomicGuide() {
+  const atomicGuide = join(root, "components", "atomic", "guide")
+  await mkdir(atomicGuide, { recursive: true })
+  const destination = join(atomicGuide, "omo-atomic.md")
+  try {
+    await copyFile(join(repoRoot, "packages", "atomic-core", "assets", "omo-atomic", "SKILL.md"), destination)
+  } catch (error) {
+    if (!(error instanceof Error && error.code === "ENOENT")) throw error
+    // Flattened installs have the shipped guide, but not the source package.
+    await access(destination)
+  }
+}
+
 async function syncSkills() {
+  await syncAtomicGuide()
   await rm(skillsRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   await mkdir(skillsRoot, { recursive: true })
 

@@ -1,0 +1,13 @@
+{
+	"name": "@sisyphuslabs/codex-atomic",
+	"version": "5.1.84",
+	"description": "Opt-in Atomic context and semantic operations for Codex.",
+	"type": "module",
+	"private": true,
+	"scripts": {
+		"check": "tsgo --noEmit -p tsconfig.json"
+	},
+	"engines": {
+		"node": ">=20.0.0"
+	}
+}
