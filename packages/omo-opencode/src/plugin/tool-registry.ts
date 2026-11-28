@@ -4,6 +4,8 @@ import type { Managers } from "../create-managers"
 import type { SkillContext } from "./skill-context"
 import type { PluginContext, ToolsRecord } from "./types"
 import type { ToolRegistryFactories } from "./tool-registry-factories"
+import type { OpenCodeAtomicRuntime } from "../features/atomic/runtime"
+import { createAtomicToolsRecord } from "../features/atomic/tools"
 
 import { isInteractiveBashEnabled } from "../interactive-bash-availability"
 import { filterDisabledTools } from "../shared/disabled-tools"
@@ -41,6 +43,7 @@ export function createToolRegistry(args: {
   availableCategories: AvailableCategory[]
   interactiveBashEnabled?: boolean
   toolFactories?: Partial<ToolRegistryFactories>
+  atomicRuntime?: OpenCodeAtomicRuntime
 }): ToolRegistryResult {
   const {
     ctx,
@@ -70,6 +73,7 @@ export function createToolRegistry(args: {
     ...createMonitorToolsRecord({ pluginConfig, ctx, managers, factories }),
     ...createTaskToolsRecord({ taskSystemEnabled, pluginConfig, ctx, factories }),
     ...createHashlineToolsRecord({ pluginConfig, ctx, factories }),
+    ...(args.atomicRuntime === undefined ? {} : createAtomicToolsRecord(args.atomicRuntime)),
   }
 
   const allToolNames = Object.keys(allTools)

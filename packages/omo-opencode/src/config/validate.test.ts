@@ -220,6 +220,7 @@ describe("validatePluginConfig", () => {
         enabled: true,
         context: { enabled: true, limit: 2, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
         recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
+        displacement: { git_master: false, memory_recall: true, memory_tool: true },
       })
     })
   })

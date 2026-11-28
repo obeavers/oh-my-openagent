@@ -1,4 +1,5 @@
 import type { Hooks, Plugin, PluginModule } from "@opencode-ai/plugin"
+import { isPlainRecord } from "@oh-my-opencode/utils"
 import type { HookName } from "../config"
 import { validatePluginConfig } from "../config/validate"
 import { initConfigContext } from "../cli/config-manager/config-context"
@@ -9,6 +10,8 @@ import { createManagers } from "../create-managers"
 import { createRuntimeTmuxConfig, isTmuxIntegrationEnabled } from "../create-runtime-tmux-config"
 import { createTools } from "../create-tools"
 import { createRuntimeSkillSourceServer, selectRuntimeSecuritySkills } from "../features/opencode-runtime-skills"
+import { registerManagerForCleanup, unregisterManagerForCleanup } from "../features/background-agent/process-cleanup"
+import { collectDisabledSkillAliases } from "../plugin/skill-context"
 import { initializeOpenClaw } from "../openclaw"
 import { createPluginDispose } from "../plugin-dispose"
 import { createPluginInterface } from "../plugin-interface"
@@ -228,7 +231,14 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
 
     deps.injectServerAuthIntoClient(input.client)
 
-    const pluginConfig = startupValidation.config
+    const authorizedConfig = startupValidation.config
+    const atomicRuntime = authorizedConfig.atomic?.enabled === true
+      ? await (await import("../features/atomic/runtime")).createOpenCodeAtomicRuntime(input.directory, authorizedConfig.atomic)
+      : undefined
+    const activeAtomic = atomicRuntime?.kind === "active" ? atomicRuntime : undefined
+    const pluginConfig = activeAtomic?.displaceGit
+      ? { ...authorizedConfig, disabled_skills: [...(authorizedConfig.disabled_skills ?? []), "git-master"] }
+      : authorizedConfig
     try {
       deps.recordPluginTelemetry({ configEnabled: pluginConfig.telemetry })
     } catch (error) {
@@ -247,6 +257,8 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
     deps.setLiveParentWakeRoutingDisabled(pluginConfig.experimental?.disable_live_parent_wake_routing === true)
     deps.warmLiveServerProbe()
     const runtimeSecuritySkills = selectRuntimeSecuritySkills(pluginConfig)
+    const hasAtomicSkill = activeAtomic !== undefined && !collectDisabledSkillAliases(pluginConfig).has("omo-atomic")
+    if (hasAtomicSkill) runtimeSecuritySkills.push((await import("../features/atomic/skill")).atomicSkill)
     let runtimeSkillSource: Awaited<ReturnType<PluginModuleDeps["createRuntimeSkillSourceServer"]>> | undefined
     if (runtimeSecuritySkills.length > 0) {
       try {
@@ -291,6 +303,12 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
     const disabledHooks = new Set(pluginConfig.disabled_hooks ?? [])
 
     const isHookEnabled = (hookName: HookName): boolean => !disabledHooks.has(hookName)
+    const atomicHooks = activeAtomic === undefined ? undefined
+      : (await import("../features/atomic/hooks")).createOpenCodeAtomicHooks({
+          runtime: activeAtomic, ctx: input,
+          contextEnabled: isHookEnabled("atomic-context"),
+          recordingEnabled: activeAtomic.settings.recording.enabled && isHookEnabled("atomic-recording"),
+        })
     const safeHookEnabled = pluginConfig.experimental?.safe_hook_creation ?? true
 
     const firstMessageVariantGate = deps.createFirstMessageVariantGate()
@@ -312,6 +330,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
       ctx: input,
       pluginConfig,
       managers,
+      ...(atomicRuntime === undefined ? {} : { atomicRuntime }),
     })
 
     const hooks = deps.createHooks({
@@ -334,7 +353,10 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
       managers,
       hooks,
       tools: toolsResult.filteredTools,
+      ...(atomicHooks === undefined ? {} : { atomicHooks }),
     })
+    const atomicCleanup = atomicHooks === undefined ? undefined : { shutdown: atomicHooks.dispose }
+    if (atomicCleanup !== undefined) registerManagerForCleanup(atomicCleanup)
 
     const dispose = createPluginDispose({
       backgroundManager: managers.backgroundManager,
@@ -345,6 +367,18 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
 
     const pluginHooks: HooksWithRuntimeLifecycle = {
       ...pluginInterface,
+      ...(hasAtomicSkill && runtimeSkillSource !== undefined ? {
+        config: async (config: Parameters<NonNullable<Hooks["config"]>>[0]) => {
+          await pluginInterface.config?.(config)
+          const url = runtimeSkillSource?.url
+          if (url === undefined) return
+          const host: Record<string, unknown> = config
+          const skills = isPlainRecord(host.skills) ? host.skills : {}
+          const urls: unknown = skills["urls"]
+          const list = Array.isArray(urls) ? urls.filter((entry): entry is string => typeof entry === "string") : []
+          if (!list.includes(url)) host.skills = { ...skills, urls: [...list, url] }
+        },
+      } : {}),
 
       "experimental.session.compacting": createSessionCompactingHandler(hooks),
 
@@ -352,7 +386,15 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
 
       dispose: async (): Promise<void> => {
         runtimeSkillSource?.stop()
-        await dispose()
+        if (atomicCleanup === undefined) {
+          await dispose()
+          return
+        }
+        try {
+          await Promise.all([dispose(), atomicCleanup.shutdown()])
+        } finally {
+          unregisterManagerForCleanup(atomicCleanup)
+        }
       },
     }
 
