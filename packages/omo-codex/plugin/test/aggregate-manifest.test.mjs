@@ -17,7 +17,7 @@ test("#given aggregate plugin manifest #when inspected #then it owns the omo nam
   // then
   assert.equal(manifest.name, "omo")
   assert(Array.isArray(hookPaths))
-  assert.equal(hookPaths.length, 21)
+  assert.equal(hookPaths.length, 27)
   assert(hookPaths.every((hookPath) => typeof hookPath === "string" && hookPath.startsWith("./hooks/")))
   assert(!hookPaths.includes("./hooks/hooks.json"))
   assert(!hookPaths.includes("./hooks/user-prompt-submit-selecting-lazycodex-workflow.json"))
@@ -40,7 +40,10 @@ test("#given aggregate plugin metadata #when inspected #then ulw-loop is the pub
 test("#given component directories #when scanned #then only intentional resource roots declare plugin manifests", async () => {
   // given
   const components = await readdir(join(root, "components"), { withFileTypes: true })
-  const expectedComponentManifests = new Map([["rules", { hooks: "./hooks/hooks.json" }]])
+  const expectedComponentManifests = new Map([
+    ["atomic", { hooks: "./hooks/hooks.json" }],
+    ["rules", { hooks: "./hooks/hooks.json" }],
+  ])
 
   // when
   const componentNames = []
@@ -53,6 +56,7 @@ test("#given component directories #when scanned #then only intentional resource
 
   // then
   assert.deepEqual(componentNames, [
+    "atomic",
     "bootstrap",
     "comment-checker",
     "git-bash",

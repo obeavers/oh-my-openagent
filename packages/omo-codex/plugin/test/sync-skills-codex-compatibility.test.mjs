@@ -177,6 +177,11 @@ test("#given the flattened plugin cache the Codex installer produces #when sync-
       .map((entry) => entry.name)
     assert.ok(syncedSkills.includes("ultrawork"), "component skill ultrawork must be synced")
     assert.ok(syncedSkills.includes("git"), "shared skill git must be synced from the linked package")
+    assert(!syncedSkills.includes("omo-atomic"))
+    assert.deepEqual(
+      await readFile(join(cachedPluginRoot, "components/atomic/guide/omo-atomic.md")),
+      await readFile(join(pluginRoot, "components/atomic/guide/omo-atomic.md")),
+    )
   } finally {
     await rm(codexHome, { recursive: true, force: true })
   }

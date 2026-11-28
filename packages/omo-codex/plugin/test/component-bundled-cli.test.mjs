@@ -11,6 +11,7 @@ import { componentHookContractCases } from "./component-hook-contract-cases.mjs"
 import { windowsTreeKillArgs } from "../../../memory-core/src/concurrency/windows-process-tree.mjs"
 
 const HOOK_EVENTS_BY_COMPONENT = {
+  atomic: "user-prompt-submit",
   "comment-checker": "post-tool-use",
   "git-bash": "pre-tool-use",
   "lazycodex-executor-verify": "subagent-stop",
