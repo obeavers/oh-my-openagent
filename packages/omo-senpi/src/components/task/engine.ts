@@ -67,6 +67,7 @@ import { nativeChildPausePort } from "../../../../senpi-task/src/pause/native-ch
 export { admitAdapter } from "./engine-admission"
 
 export interface TaskEngine {
+  readonly shutdownAtomicWorkspaces?: (failedTaskIds: ReadonlySet<string>) => Promise<void>
   readonly runPause?: ReturnType<typeof createEngineRunPause>
   readonly admissionBarrier: AdmissionBarrier
   readonly manager: TaskManager & TaskPauseMethods
@@ -108,6 +109,7 @@ export interface TaskEngine {
 }
 
 export interface ComposeTaskEngineDeps {
+  readonly atomicWorkspace?: import("@oh-my-opencode/senpi-task").AtomicTaskWorkspacePort
   readonly admissionBarrier?: AdmissionBarrier
   readonly childPausePort?: ChildPausePort
   readonly childCreationPort?: ChildCreationPort
@@ -236,6 +238,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
       registry,
       kernelToolBindings,
       isolation,
+      ...(deps.atomicWorkspace === undefined ? {} : { atomicWorkspace: deps.atomicWorkspace }),
       onStoreMutation: storeChain.onMutation,
     },
   })
@@ -290,6 +293,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
       }),
     store: storeChain.store,
     isolation,
+    ...(deps.atomicWorkspace === undefined ? {} : { atomicWorkspace: deps.atomicWorkspace }),
     runners: { "in-process": factories.inProcess(runnerContext), process: factories.process(runnerContext) },
     kernelToolBindings,
     resolveChildToolNames: kernelTools.childToolNames,
@@ -336,6 +340,27 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
 
   return {
     runPause,
+    ...(deps.atomicWorkspace === undefined ? {} : {
+      async shutdownAtomicWorkspaces(failedTaskIds: ReadonlySet<string>) {
+        const service = deps.atomicWorkspace?.service
+        if (service === undefined) return
+        const results = await service.shutdown(async (id) => {
+          const record = baseStore.list().records.find((task) => task.workspace?.descriptor.workspace_id === id)
+          if (record === undefined || failedTaskIds.has(record.task_id) ||
+              manager.getResidentHandle(record.task_id) !== undefined ||
+              (record.runner_kind === "host-session" && record.status === "running")) {
+            throw new Error("The Atomic workspace child has not been confirmed stopped.")
+          }
+        })
+        for (const result of results) {
+          if (result.status !== "fulfilled") continue
+          const descriptor = result.value
+          const record = baseStore.list().records.find((task) => task.workspace?.descriptor.workspace_id === descriptor.workspace_id)
+          if (record?.workspace !== undefined) storeChain.store.mutate(record.task_id, (fresh) => fresh.workspace === undefined
+            ? fresh : { ...fresh, workspace: { ...fresh.workspace, descriptor } })
+        }
+      },
+    }),
     admissionBarrier,
     manager,
     resolveInheritedExtensions,

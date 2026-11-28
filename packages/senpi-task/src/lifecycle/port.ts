@@ -6,6 +6,7 @@ import type { ManagedChildHandle } from "../manager/child-handle"
 import type { ForgetOptions } from "../manager/types"
 import type { AwaitingInputReason, TaskRecord, TaskStatus } from "../state"
 import type { IsolationRuntime, OwnerProbe } from "../isolation"
+import type { AtomicTaskWorkspacePort } from "../isolation/workspace-runtime"
 import type { TaskRecordStore } from "../store"
 import type { KernelToolBindingRegistry } from "../kernel-tools/bindings"
 import type {
@@ -221,6 +222,7 @@ export type LifecycleDeps = {
   readonly ownerProcesses?: OwnerProcessView
   // Row 17: reclaims stale clones and salvages a crashed host's isolated deltas at session start.
   readonly isolation?: IsolationRuntime
+  readonly atomicWorkspace?: AtomicTaskWorkspacePort
   readonly isolationProbe?: OwnerProbe
   readonly reserveReattach?: ReserveReattachPort
   readonly respawn?: RespawnPort

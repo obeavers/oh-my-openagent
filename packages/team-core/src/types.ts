@@ -1,4 +1,5 @@
 import * as z from "zod"
+import { AtomicWorkspaceDescriptorSchema } from "@oh-my-opencode/atomic-core"
 import { createParseMember } from "./member-parser"
 
 export const MESSAGE_KINDS = [
@@ -168,6 +169,7 @@ const RuntimeStateMemberSchema = z
     color: z.string().optional(),
     worktreePath: z.string().optional(),
     lastInjectedTurnMarker: z.string().optional(),
+    atomic_workspace: AtomicWorkspaceDescriptorSchema.optional(),
     pendingInjectedMessageIds: z.array(z.string()).default([]),
   })
   .strict()

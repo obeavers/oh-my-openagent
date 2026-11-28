@@ -522,6 +522,7 @@
       "name": "@oh-my-opencode/senpi-task",
       "version": "0.1.0",
       "dependencies": {
+        "@oh-my-opencode/atomic-core": "workspace:*",
         "@oh-my-opencode/delegate-core": "workspace:*",
         "@oh-my-opencode/isolation-core": "workspace:*",
         "@oh-my-opencode/memory-core": "workspace:*",
@@ -569,6 +570,7 @@
       "name": "@oh-my-opencode/team-core",
       "version": "0.1.0",
       "dependencies": {
+        "@oh-my-opencode/atomic-core": "workspace:*",
         "@oh-my-opencode/memory-core": "workspace:*",
         "@oh-my-opencode/tmux-core": "workspace:*",
         "@oh-my-opencode/utils": "workspace:*",

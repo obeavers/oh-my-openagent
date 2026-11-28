@@ -3,6 +3,7 @@ import type { DelegateFallbackEntry } from "@oh-my-opencode/delegate-core"
 import type { OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
 
 import type { IsolationRuntime, IsolationStartedDetails } from "../isolation"
+import type { AtomicTaskWorkspacePort } from "../isolation/workspace-runtime"
 import type { KernelToolBindingRegistry } from "../kernel-tools/bindings"
 import type { KernelToolGrant } from "../kernel-tools/resolve"
 import type {
@@ -111,6 +112,8 @@ export type ManagerStartSpec = {
   readonly team_name?: string
   readonly team_member_name?: string
   readonly team_role?: "member"
+  readonly atomicTeamWorkspace?: boolean
+  readonly recordAtomicWorkspace?: (descriptor: import("@oh-my-opencode/atomic-core").AtomicWorkspaceDescriptor) => Promise<void>
   readonly cwd?: string
   readonly instructions?: string
   readonly allowed_subagents?: readonly string[]
@@ -179,6 +182,7 @@ export type StartResult =
       readonly name_warning?: string
       // Where an isolated child is working. The merge outcome is NOT here: it does not exist yet.
       readonly isolation?: IsolationStartedDetails
+      readonly workspace_id?: string
     }
   | {
       readonly kind: "depth_denied"
@@ -295,6 +299,7 @@ export type TaskManagerOptions = {
   // Injected by row 17. Absent, `isolated` children are refused rather than silently run against the
   // parent checkout, so a wiring that forgot it can never break the isolation promise.
   readonly isolation?: IsolationRuntime
+  readonly atomicWorkspace?: AtomicTaskWorkspacePort
   readonly store: TaskRecordStore
   readonly runners: Readonly<Record<ExecutionMode, ManagedRunner>>
   readonly planner: ChildPlanner

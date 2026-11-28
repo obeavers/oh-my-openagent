@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises"
 
 import type { TeamSpec } from "@oh-my-opencode/team-core/types"
+import type { AtomicWorkspaceDescriptor } from "@oh-my-opencode/atomic-core"
 
 import type { ManagerStartSpec, PlanResolutionError, StartResult } from "../manager"
 import { resolveInheritedExtensionList } from "../runners/rpc/parent-extensions"
@@ -29,6 +30,7 @@ export type SpawnMembersInput = {
   readonly deadlineAt: number
   readonly now: () => number
   readonly memberExtension?: SpawnMemberExtensionConfig
+  readonly recordAtomicWorkspace?: (name: string, descriptor: AtomicWorkspaceDescriptor) => Promise<void>
 }
 
 export type SpawnMembersResult = {
@@ -93,7 +95,8 @@ function toSpawnFailure(teamRunId: string, memberName: string, error: unknown): 
 }
 
 async function spawnOneMember(input: SpawnMembersInput, member: TeamMember): Promise<SpawnedMember> {
-  if (member.worktreePath !== undefined) await mkdir(member.worktreePath, { recursive: true })
+  if (member.worktreePath !== undefined && input.recordAtomicWorkspace === undefined)
+    await mkdir(member.worktreePath, { recursive: true })
 
   const launch = input.memberExtension
   const extensions =
@@ -137,6 +140,7 @@ function buildMemberStartSpec(
   extensions: readonly string[] | undefined,
 ): ManagerStartSpec {
   const launch = input.memberExtension
+  const recordWorkspace = input.recordAtomicWorkspace
   return {
     prompt: buildMemberPrompt(input.spec, member),
     parent_session_id: input.leadSessionId,
@@ -151,7 +155,10 @@ function buildMemberStartSpec(
     team_name: input.spec.name,
     team_member_name: member.name,
     team_role: "member",
-    ...(member.worktreePath !== undefined ? { cwd: member.worktreePath } : {}),
+    ...(member.worktreePath === undefined ? {} : recordWorkspace === undefined ? { cwd: member.worktreePath } : {
+      atomicTeamWorkspace: true,
+      recordAtomicWorkspace: (descriptor) => recordWorkspace(member.name, descriptor),
+    }),
     ...(extensions !== undefined ? { extensions } : {}),
     ...(launch !== undefined
       ? {

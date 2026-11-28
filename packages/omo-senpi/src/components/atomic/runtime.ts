@@ -1,11 +1,14 @@
 import { existsSync } from "node:fs"
+import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
 import {
   AtomicError,
   createAtomicContextService,
   createAtomicOperations,
+  createAtomicWorkspaceService,
   OMO_ATOMIC_SKILL_PATH,
   probeAtomic,
+  resolveAtomicWorkspaceCheckout,
   spawnAtomicProcess,
   type AtomicContextReference,
 } from "@oh-my-opencode/atomic-core"
@@ -16,6 +19,7 @@ import { composeAtomicPrompt } from "./prompt"
 import { atomicRecordingOwner, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicTools } from "./tools"
+import { registerAtomicWorkspaces } from "./workspaces"
 
 const ENV_KEYS = [
   "HOME", "USERPROFILE", "PATH", "Path", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP",
@@ -93,9 +97,30 @@ export async function registerAtomicRuntime(
   })
 
   if (settings.recording.enabled && ready.capabilities.recording && ready.identity === "present") {
-    ctx.finishAtomicShutdown = registerPiRecording(pi, {
-      client, context, checkout: repositoryRoot, timeoutMs: settings.recording.timeout_ms, logger: ctx.logger,
+    let owner: ReturnType<typeof atomicRecordingOwner> | undefined
+    const resolveOwner = (surface: NonNullable<ReturnType<typeof readAtomicSession>>) => {
+      owner = atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions)
+      return owner
+    }
+    const home = homedir()
+    const canonical = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
+    const serviceOptions = {
+      authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
+      home,
+      recorderHealthy: () => owner === "omo" || owner === "external",
+      invalidateContext: context.invalidate,
+      warn: (message: string) => ctx.logger.warn(message),
+    }
+    const workspace = canonical === undefined ? await registerAtomicWorkspaces(pi, ctx, {
+      cwd, context, settings: settings.isolation, service: serviceOptions, timeoutMs: settings.recording.timeout_ms,
       resolveOwner: (surface) => atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions),
+    }) : undefined
+    if (workspace !== undefined) ctx.atomicWorkspace = workspace
+    const lockService = workspace?.service ?? await createAtomicWorkspaceService(serviceOptions)
+    ctx.finishAtomicShutdown = registerPiRecording(pi, {
+      client, context, checkout: canonical ?? repositoryRoot, timeoutMs: settings.recording.timeout_ms, logger: ctx.logger,
+      resolveOwner, acquireLock: lockService.acquireRecordingLock,
+      ...(canonical === undefined ? {} : { awaitShutdown: true }),
     })
   }
 

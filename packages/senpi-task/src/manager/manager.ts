@@ -89,8 +89,7 @@ import {
   recordSpawnedRunner,
   nextRungManagedSpec,
 } from "./manager-helpers"
-import { createIsolationWiring, type IsolationWiring } from "./isolation-wiring"
-import type { IsolationPreparation } from "../isolation"
+import { createTaskWorkspaceRuntime } from "../isolation/workspace-runtime"
 import { createOutcomeTracker, type OutcomeTracker } from "./manager-outcome"
 import { claimTaskRecord, TaskRecordCollisionError } from "../store"
 import { withTaskRecordLockAsync } from "../store/record-lock"
@@ -145,7 +144,7 @@ import { describeStartFailure } from "./start-failure"
 import { settledWithin } from "./settled-within"
 import { failStrandedHandoff, type StrandedHandoffFailure } from "./fail-stranded-handoff"
 
-type PreparedIsolation = Extract<IsolationPreparation, { readonly ok: true }>
+type PreparedIsolation = Extract<Awaited<ReturnType<ReturnType<typeof createTaskWorkspaceRuntime>["prepare"]>>, { readonly ok: true }>
 
 type LiveTask = {
   readonly handle: ManagedChildHandle
@@ -248,7 +247,7 @@ class TaskManagerImpl implements TaskManager {
   readonly #stopsPending = new PendingStops()
   readonly #steering: SteeringEngine
   readonly #refusedStops: RefusedStops
-  readonly #isolation: IsolationWiring
+  readonly #isolation: ReturnType<typeof createTaskWorkspaceRuntime>
   readonly #outcome: OutcomeTracker
   readonly #runPause: ReturnType<typeof createTaskRunPause>
   readonly #creation: ChildCreationPort | undefined
@@ -369,12 +368,13 @@ class TaskManagerImpl implements TaskManager {
       ...(options.destruction === undefined ? {} : { destruction: options.destruction }),
       forget: (taskId) => this.forget(taskId, { path: "end" }),
     })
-    this.#isolation = createIsolationWiring({
+    this.#isolation = createTaskWorkspaceRuntime({
       runtime: options.isolation,
       store: options.store,
       cwd: options.cwd,
       hostPid: this.#hostPid,
       config: options.config,
+      ...(options.atomicWorkspace === undefined ? {} : { atomic: options.atomicWorkspace }),
     })
     this.#creation =
       options.childCreationPort ??
@@ -404,7 +404,8 @@ class TaskManagerImpl implements TaskManager {
     this.#outcome = createOutcomeTracker({
       scheduleExitConfirmation: options.scheduleExitConfirmation,
       store: options.store,
-      settleIsolation: (taskId, merge) => this.#isolation.settle(taskId, merge),
+      settleIsolation: (taskId, merge) => this.#isolation.settle(taskId, merge, () =>
+        (this.#options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(taskId, "fallback_handoff")),
       now: this.#now,
       liveHandle: (taskId) => this.#live.get(taskId)?.handle,
       tryLoad: (taskId) => this.#tryLoad(taskId),
@@ -691,13 +692,16 @@ class TaskManagerImpl implements TaskManager {
         model: effectivePlan.model,
         ...(effectivePlan.resolved_model === undefined ? {} : { resolved_model: effectivePlan.resolved_model }),
         ...(effectivePlan.fallback_models === undefined ? {} : { fallback_models: effectivePlan.fallback_models }),
-        ...(isolation === undefined ? {} : { isolation: isolation.spec }),
+        ...(isolation?.provider === "legacy" ? { isolation: isolation.spec } : {}),
+        ...(isolation?.provider === "atomic" ? { workspace: isolation.workspace } : {}),
       }
       managedSpec = buildManagedSpec({
         record: effectiveRecord,
-        spec,
+        spec: isolation?.provider === "atomic" ? { ...spec, cwd: isolation.cwd,
+          prompt: `${spec.prompt}\n\nAtomic work item: ${isolation.workspace.descriptor.work_item}. Link each changed file on an intent task with ::file-ref{path=...}.`,
+        } : spec,
         plan: effectivePlan,
-        cwd: isolation === undefined ? this.#options.cwd : isolation.handle.mergedDir,
+        cwd: isolation?.cwd ?? this.#options.cwd,
         stateDir: this.#options.store.stateDir,
         traceparent: this.#options.traceparentFor?.(spec.parent_session_id),
       })
@@ -708,13 +712,17 @@ class TaskManagerImpl implements TaskManager {
       const spawnSpec = buildSpawnSpecV1(managedSpec)
       finalRecord = {
         ...effectiveRecord,
-        spawn_spec: isolation === undefined ? spawnSpec : { ...spawnSpec, isolation: isolation.spec },
+        spawn_spec: isolation?.provider === "legacy" ? { ...spawnSpec, isolation: isolation.spec } : spawnSpec,
       }
       this.#options.store.replace(finalRecord)
-      if (isolation !== undefined) this.#isolation.bind(finalRecord.task_id, isolation.handle, isolation.baseline)
+      if (isolation?.provider === "atomic") await spec.recordAtomicWorkspace?.(isolation.workspace.descriptor)
+      if (isolation?.provider === "legacy") this.#isolation.bind(finalRecord.task_id, isolation.handle, isolation.baseline)
       if (spec.run_in_background === true) this.#background.add(finalRecord.task_id)
     } catch {
-      if (isolation !== undefined) await this.#isolation.discard(claimed.task_id)
+      if (isolation !== undefined) await this.#isolation.discard(claimed.task_id,
+        isolation.provider === "atomic" ? isolation.workspace : undefined).catch((error: unknown) => {
+        log("senpi-task workspace rollback failed", { taskId: claimed.task_id, error: String(error) })
+      })
       return this.#failSpawn({
         claimed,
         registration,
@@ -730,9 +738,10 @@ class TaskManagerImpl implements TaskManager {
     spec.admission?.transfer()
     const startParts = {
       run_epoch: finalRecord.notification.run_epoch,
-      ...(isolation === undefined
-        ? {}
-        : { isolation: { backend: isolation.spec.backend, merged_dir: isolation.spec.merged_dir } }),
+      ...(isolation?.provider === "atomic" ? { workspace_id: isolation.workspace.descriptor.workspace_id } : {}),
+      ...(isolation?.provider === "legacy"
+        ? { isolation: { backend: isolation.spec.backend, merged_dir: isolation.spec.merged_dir } }
+        : {}),
       ...(effectivePlan.resolved_model !== undefined ? { resolved_model: effectivePlan.resolved_model } : {}),
       ...(registration.warning !== undefined ? { name_warning: registration.warning } : {}),
     }
@@ -840,8 +849,24 @@ class TaskManagerImpl implements TaskManager {
       // handle whose abort was skipped keeps its slot until its settled outcome releases it.
       if (options?.abort !== "skip" || !this.#live.has(outcome.task_id)) this.#concurrency.releaseTask(outcome.task_id)
       this.#settleWaiters(outcome.task_id)
+      if (record?.workspace !== undefined && options?.abort !== "skip") {
+        await this.#isolation.settle(outcome.task_id, false, async () => undefined, true)
+      }
     }
     return outcome
+  }
+
+  async atomicTeamIsolation(sessionId: string): Promise<boolean> {
+    const atomic = this.#options.atomicWorkspace
+    if (atomic?.settings.enabled !== true || !atomic.settings.teams) return false
+    await atomic.resolveSource(this.#options.cwd, sessionId)
+    return true
+  }
+
+  async endTeamWorkspace(taskId: string): Promise<void> {
+    if (this.#tryLoad(taskId)?.workspace === undefined) return
+    await this.#isolation.settle(taskId, false, () =>
+      (this.#options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(taskId, "cancel"), true)
   }
 
   get(taskId: string): TaskRecord | undefined {
@@ -1172,6 +1197,25 @@ class TaskManagerImpl implements TaskManager {
     credential?: ResumeCredential,
     options?: { readonly paused?: boolean },
   ): Promise<RespawnResult> {
+    if (record.workspace !== undefined) {
+      return this.#isolation.recover(record).then(
+        (recovered) => recovered === undefined
+          ? { ok: false, disposition: "unrecoverable", code: "session_unavailable", reason: "Atomic workspace cannot resume this child" }
+          : this.#respawn(recovered, resumeSessionPath, credential, options),
+        (error: unknown) => ({
+          ok: false, disposition: "retryable", code: "session_unavailable", reason: String(error),
+        }),
+      )
+    }
+    return this.#respawn(record, resumeSessionPath, credential, options)
+  }
+
+  #respawn(
+    record: TaskRecord,
+    resumeSessionPath?: string,
+    credential?: ResumeCredential,
+    options?: { readonly paused?: boolean },
+  ): Promise<RespawnResult> {
     const routed = routeAroundSpentLimits(record, this.#limits)
     if ("spent" in routed)
       return Promise.resolve({ ok: false, disposition: "retryable", code: "usage_limit", reason: routed.spent })
@@ -1257,6 +1301,7 @@ class TaskManagerImpl implements TaskManager {
         const unsubscribe = this.#subscribeChildFacts(attachedHandle, fresh.task_id)
         this.#live.set(fresh.task_id, { handle: attachedHandle, model: fresh.model, unsubscribe })
         this.#attachChildSubscribers(fresh.task_id, attachedHandle)
+        if (fresh.workspace !== undefined) void this.#isolation.stamp(fresh.task_id, attachedHandle)
         return unsubscribe
       },
       detachLive: (taskId, attachedHandle, unsubscribe) => {
@@ -1416,7 +1461,7 @@ class TaskManagerImpl implements TaskManager {
   }
 
   async #launch(initial: LaunchContext): Promise<LaunchOutcome> {
-    return launchTask(initial, {
+    const outcome = await launchTask(initial, {
       store: this.#options.store,
       now: this.#now,
       creation: this.#creation,
@@ -1452,6 +1497,14 @@ class TaskManagerImpl implements TaskManager {
         void this.#isolation.stamp(record.task_id, handle)
       },
     })
+    if (!outcome.ok && initial.record.workspace !== undefined) {
+      try {
+        await this.#isolation.settle(initial.record.task_id, false, async () => undefined, true)
+      } catch (error) {
+        log("senpi-task failed launch workspace settlement failed", { taskId: initial.record.task_id, error: String(error) })
+      }
+    }
+    return outcome
   }
 
   #recordStartFailure(record: TaskRecord, error: unknown): ReturnType<typeof describeStartFailure> {

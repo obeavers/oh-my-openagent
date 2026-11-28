@@ -177,6 +177,7 @@ export type TaskToolDetails = {
   // A settled isolated child reports its merge outcome here; a background start reports only where
   // the child is working, because the merge has not happened yet.
   readonly isolation?: IsolationDetails | IsolationStartedDetails
+  readonly workspace_id?: string
   readonly reason?: string
   readonly run_stats?: TaskRunStats
   readonly skills?: TaskSkillSummary

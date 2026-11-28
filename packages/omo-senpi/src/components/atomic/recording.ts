@@ -71,17 +71,20 @@ function fields(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {}
 }
 
-export function registerPiRecording(pi: SenpiExtensionAPI, options: {
+export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, options: {
   readonly client: AtomicClient
   readonly context: AtomicContextService
   readonly logger: ComponentLogger
   readonly checkout: string
+  readonly expectedCwd?: string
   readonly timeoutMs: number
   readonly resolveOwner: (surface: Surface) => AtomicRecordingSession["owner"]
+  readonly acquireLock?: AtomicRecordingLock
+  readonly awaitShutdown?: boolean
 }): () => Promise<void> | undefined {
   const coordinator = createAtomicRecordingCoordinator({
     client: options.client,
-    acquireLock: recordingLock(options.logger),
+    acquireLock: options.acquireLock ?? recordingLock(options.logger),
     invalidateContext: options.context.invalidate,
     warn: ({ error }) => options.logger.warn("Atomic recording failed", {
       code: error instanceof AtomicError ? error.code : "unexpected_error",
@@ -104,7 +107,7 @@ export function registerPiRecording(pi: SenpiExtensionAPI, options: {
 
   pi.on("session_start", (event, ctx) => {
     const surface = readAtomicSession(ctx)
-    if (surface === undefined || surface.id === session?.sessionId || surface.cwd !== pi.cwd) return
+    if (surface === undefined || surface.id === session?.sessionId || surface.cwd !== (options.expectedCwd ?? pi.cwd)) return
     const owner = options.resolveOwner(surface)
     if (owner === "conflict" || owner === "unavailable") {
       options.logger.warn("Atomic recording unavailable", {
@@ -173,6 +176,7 @@ export function registerPiRecording(pi: SenpiExtensionAPI, options: {
     enqueue("stop", surface, { turn_number: turnNumber, model: surface.model, provider: surface.provider })
     turnId = undefined
     toolStarts.clear()
+    if (options.awaitShutdown === true && session !== undefined) return coordinator.flush(session)
   }, { hookLabel: "atomic.recording", settleDelivery: true })
   pi.on("session_shutdown", (_event, ctx) => {
     const surface = readAtomicSession(ctx)
@@ -180,6 +184,7 @@ export function registerPiRecording(pi: SenpiExtensionAPI, options: {
     closing = coordinator.drain(DRAIN_MS).then(async (pending) => {
       if (surface !== undefined) await persistPending(surface.agentDir, pending)
     }).catch(() => options.logger.warn("Atomic recording shutdown persistence failed"))
+    if (options.awaitShutdown === true) return closing
   })
   return () => closing
 }

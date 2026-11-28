@@ -4,6 +4,7 @@ import {
   parseNotification,
   parseOptionalEffectiveModel,
   parseOptionalIsolation,
+  parseOptionalWorkspace,
   parseOptionalHostSession,
   parseOptionalOwner,
   parseOptionalPendingSteering,
@@ -65,6 +66,8 @@ export function parseTaskRecord(value: unknown, path: string, warnings?: string[
   const childSessionId = readOptionalString(value, "child_session_id")
   const finalResponse = readOptionalString(value, "final_response")
   const isolation = parseOptionalIsolation(value)
+  const workspace = parseOptionalWorkspace(value)
+  if (isolation !== undefined && workspace !== undefined) throw new Error("record has multiple isolation providers")
   const errorMessage = readOptionalString(value, "error_message")
   const stopReason = readOptionalString(value, "stop_reason")
   if (stopReason !== undefined && stopReason !== "deadline") throw new Error("stop_reason must be deadline")
@@ -173,6 +176,7 @@ export function parseTaskRecord(value: unknown, path: string, warnings?: string[
     ...(childSessionId === undefined ? {} : { child_session_id: childSessionId }),
     ...(finalResponse === undefined ? {} : { final_response: finalResponse }),
     ...(isolation === undefined ? {} : { isolation }),
+    ...(workspace === undefined ? {} : { workspace }),
     ...(errorMessage === undefined ? {} : { error_message: errorMessage }),
     ...(stopReason === undefined ? {} : { stop_reason: stopReason }),
     ...(deadline === undefined ? {} : { deadline }),
