@@ -13,26 +13,32 @@ import { capability, startManagedCodex } from "./managed-codex"
 import { createLaunchReceipt, readLaunchReceipt, recordManagedHook } from "./managed-recording"
 import { probeCodexAtomic } from "./runtime-probe"
 import { runAtomicHook } from "./runtime"
+import { ownsWorkspaceSession, workspaceOwnerSession } from "./workspace-owner"
 
 const owner = {
   team: z.uuid(),
   member: z.string().min(1).max(128).regex(/^[^\u0000-\u001f\u007f]+$/),
+}
+const teamLock = {
+  ...owner,
   teamDir: z.string().refine(isAbsolute),
 }
 const request = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("policy") }),
-  z.strictObject({ operation: z.literal("validate"), descriptor: AtomicWorkspaceDescriptorSchema }),
+  z.strictObject({ operation: z.literal("validate"), ...owner, descriptor: AtomicWorkspaceDescriptorSchema }),
   z.strictObject({
-    operation: z.literal("run"), ...owner, intent: z.string().min(1).max(256),
+    operation: z.literal("run"), ...teamLock, intent: z.string().min(1).max(256),
     prompt: z.string().min(1).max(32768), transport: z.enum(["codex_app", "multi_agent_v2"]),
   }),
   z.strictObject({
-    operation: z.enum(["inspect", "promote", "cleanup"]), ...owner, descriptor: AtomicWorkspaceDescriptorSchema,
+    operation: z.enum(["inspect", "promote", "cleanup"]), ...teamLock, descriptor: AtomicWorkspaceDescriptorSchema,
   }),
 ])
 
-function teamOwner(input: { team: string; member: string }) {
-  return `${input.team}:${input.member}`
+function assertWorkspaceOwner(input: { team: string; member: string; descriptor: AtomicWorkspaceDescriptor }) {
+  if (!ownsWorkspaceSession(input, input.descriptor.session_id)) {
+    throw new AtomicError("ownership_mismatch", { operation: "Codex team owner", sideEffectsPossible: false })
+  }
 }
 
 const lockedTeam = z.object({ teamId: z.uuid() })
@@ -58,7 +64,10 @@ export async function runWorkspace(
   const parsed = request.safeParse(raw)
   if (!parsed.success) throw new AtomicError("invalid_input", { operation: "Codex workspace", sideEffectsPossible: false })
   const input = parsed.data
-  if (input.operation === "validate") return input.descriptor
+  if (input.operation === "validate") {
+    assertWorkspaceOwner(input)
+    return input.descriptor
+  }
   const policy = readCodexAtomicPolicy()
   if (input.operation === "policy") return { enabled: policy.authorized }
   if (input.operation === "run" && input.transport !== "codex_app") {
@@ -86,11 +95,8 @@ export async function runWorkspace(
       },
     },
   })
-  const sessionId = teamOwner(input)
   if (input.operation !== "run") {
-    if (input.descriptor.session_id !== sessionId) {
-      throw new AtomicError("ownership_mismatch", { operation: "Codex team owner", sideEffectsPossible: false })
-    }
+    assertWorkspaceOwner(input)
     const actual = await service.load(input.descriptor.workspace_id)
     readyDescriptor(input.descriptor, actual)
     if (input.operation === "inspect") return actual
@@ -112,7 +118,7 @@ export async function runWorkspace(
   }
   const { descriptor, cwd: sandbox } = await service.prepare({
     cwd: repository, sourceView: probe.currentView, targetView: probe.currentView,
-    sessionId, executor: "codex", workItem: input.intent, leaseSeconds: 86400,
+    sessionId: workspaceOwnerSession(input, nonce), executor: "codex", workItem: input.intent, leaseSeconds: 86400,
   })
   await allocated(descriptor)
   const codex = startManagedCodex({ cwd: sandbox, nonce, bundle })

@@ -363,7 +363,7 @@ export function validateTeam(team) {
     if (!Object.hasOwn(member, "workspace")) continue
     const item = member.workspace
     if (!item || item.provider !== "atomic" || item.schema_version !== 1 ||
-        team.transport !== "codex_app" || item.session_id !== `${team.teamId}:${member.id}` ||
+        team.transport !== "codex_app" ||
         member.worktree?.path || member.worktree?.branch || item.sandbox_dir !== member.cwd) {
       throw new Error(`Unrecognized or conflicting Atomic workspace metadata for member ${member.id}.`)
     }
@@ -493,7 +493,11 @@ export async function assertSafeTeamDir(cwd, sessionId) {
 export async function readTeam(dir) {
   const team = validateTeam(JSON.parse(await readFile(join(dir, "team.json"), "utf8")))
   for (const member of team.members) {
-    if (member.workspace) await workspaceCommand(dir, { operation: "validate", descriptor: member.workspace })
+    if (member.workspace) {
+      await workspaceCommand(dir, {
+        operation: "validate", team: team.teamId, member: member.id, descriptor: member.workspace,
+      })
+    }
   }
   return team
 }
