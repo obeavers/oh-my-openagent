@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:9672698fd27f92630bcfd322465b98be69819b4921dc1125564be5ccf58307c1:2dcd42ef8b16da7b4889d7b4e4023e052232b08fb73ef039d902a6d46edcf076
+// omo-codex-install:9cf0ec6aadcf7f6b6ee972f3bc238da69ca4a397ae01af69c174defeed502eb5:788fe7512dab3e77b90a8296cb41eb7a70e6346f84c31f8297bb07191d6f59a5
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -20845,16 +20845,16 @@ import { cp as cp2, lstat as lstat5, mkdtemp, readdir as readdir4, rename, rm as
 import { join as join9, relative as relative4, sep as sep4 } from "node:path";
 var NPM_BIN_PATH_SEGMENT = `${sep4}node_modules${sep4}.bin${sep4}`;
 async function finalizeCachedPluginPayload(pluginRoot) {
-  await materializeDirectory(pluginRoot);
-  const unsupported = await unsupportedEntries(pluginRoot, pluginRoot);
+  const unsupported = [];
+  await materializeDirectory(pluginRoot, pluginRoot, unsupported);
   if (unsupported.length > 0) {
     throw new Error(`Codex plugin contains unsupported entry types: ${unsupported.sort().join(", ")}`);
   }
 }
-async function materializeDirectory(directory) {
-  for (const name of await readdir4(directory)) {
-    const path = join9(directory, name);
-    let entry = await lstat5(path);
+async function materializeDirectory(root, directory, unsupported) {
+  for (const dirent of await readdir4(directory, { withFileTypes: true })) {
+    const path = join9(directory, dirent.name);
+    let entry = dirent;
     if (path.includes(NPM_BIN_PATH_SEGMENT) && !entry.isFile() && !entry.isDirectory()) {
       await rm4(path, { recursive: true, force: true });
       continue;
@@ -20881,20 +20881,10 @@ async function materializeDirectory(directory) {
       entry = await lstat5(path);
     }
     if (entry.isDirectory())
-      await materializeDirectory(path);
-  }
-}
-async function unsupportedEntries(root, directory) {
-  const unsupported = [];
-  for (const name of await readdir4(directory)) {
-    const path = join9(directory, name);
-    const entry = await lstat5(path);
-    if (entry.isDirectory())
-      unsupported.push(...await unsupportedEntries(root, path));
+      await materializeDirectory(root, path, unsupported);
     else if (!entry.isFile())
       unsupported.push(relative4(root, path));
   }
-  return unsupported;
 }
 
 // packages/omo-codex/src/install/codex-hook-targets.ts

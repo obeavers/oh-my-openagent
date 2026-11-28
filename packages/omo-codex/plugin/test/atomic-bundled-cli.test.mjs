@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 
-import { collectCommandHooks, readAggregateHookManifests, root } from "./aggregate-plugin-fixture.mjs"
+import { collectCommandHooks, readAggregateHookManifests, readJson, root } from "./aggregate-plugin-fixture.mjs"
 
 const component = join(root, "components", "atomic")
 
@@ -40,6 +40,8 @@ test("#given only project authorization and a pending legacy migration #when Cod
     })
 
     // then
+    const lock = await readJson("package-lock.json")
+    assert.ok(!Object.values(lock.packages).some((entry) => entry.link && entry.resolved === "components/atomic"))
     assert.deepEqual(hooks.map(({ eventName }) => eventName).sort(), ["PostToolUse", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"])
     assert.deepEqual(outputs.map(({ status, stdout, stderr }) => [status, stdout, stderr]), Array(6).fill([0, "", ""]))
     assert.equal(existsSync(join(codex, "omo-atomic")), false)

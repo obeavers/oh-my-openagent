@@ -1,3 +1,4 @@
+import type { Dirent, Stats } from "node:fs"
 import { cp, lstat, mkdtemp, readdir, rename, rm } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
 
@@ -6,17 +7,17 @@ import { join, relative, sep } from "node:path"
 const NPM_BIN_PATH_SEGMENT = `${sep}node_modules${sep}.bin${sep}`
 
 export async function finalizeCachedPluginPayload(pluginRoot: string): Promise<void> {
-  await materializeDirectory(pluginRoot)
-  const unsupported = await unsupportedEntries(pluginRoot, pluginRoot)
+  const unsupported: string[] = []
+  await materializeDirectory(pluginRoot, pluginRoot, unsupported)
   if (unsupported.length > 0) {
     throw new Error(`Codex plugin contains unsupported entry types: ${unsupported.sort().join(", ")}`)
   }
 }
 
-async function materializeDirectory(directory: string): Promise<void> {
-  for (const name of await readdir(directory)) {
-    const path = join(directory, name)
-    let entry = await lstat(path)
+async function materializeDirectory(root: string, directory: string, unsupported: string[]): Promise<void> {
+  for (const dirent of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, dirent.name)
+    let entry: Dirent | Stats = dirent
     if (path.includes(NPM_BIN_PATH_SEGMENT) && !entry.isFile() && !entry.isDirectory()) {
       await rm(path, { recursive: true, force: true })
       continue
@@ -41,17 +42,7 @@ async function materializeDirectory(directory: string): Promise<void> {
       }
       entry = await lstat(path)
     }
-    if (entry.isDirectory()) await materializeDirectory(path)
-  }
-}
-
-async function unsupportedEntries(root: string, directory: string): Promise<string[]> {
-  const unsupported: string[] = []
-  for (const name of await readdir(directory)) {
-    const path = join(directory, name)
-    const entry = await lstat(path)
-    if (entry.isDirectory()) unsupported.push(...(await unsupportedEntries(root, path)))
+    if (entry.isDirectory()) await materializeDirectory(root, path, unsupported)
     else if (!entry.isFile()) unsupported.push(relative(root, path))
   }
-  return unsupported
 }

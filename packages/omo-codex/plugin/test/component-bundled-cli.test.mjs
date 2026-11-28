@@ -11,7 +11,6 @@ import { componentHookContractCases } from "./component-hook-contract-cases.mjs"
 import { windowsTreeKillArgs } from "../../../memory-core/src/concurrency/windows-process-tree.mjs"
 
 const HOOK_EVENTS_BY_COMPONENT = {
-  atomic: "user-prompt-submit",
   "comment-checker": "post-tool-use",
   "git-bash": "pre-tool-use",
   "lazycodex-executor-verify": "subagent-stop",
@@ -39,9 +38,9 @@ test("#given required component CLI contracts #when workspaces are inspected #th
   assert.deepEqual(missingWorkspaceComponents, [])
 })
 
-test("#given built workspace component CLIs #when import specifiers are inspected #then each CLI is self-contained except node builtins", async () => {
+test("#given built hook component CLIs #when import specifiers are inspected #then each CLI is self-contained except node builtins", async () => {
   // given
-  const components = await workspaceComponents()
+  const components = [...await workspaceComponents(), "atomic"]
 
   // when
   const invalidImports = []
@@ -58,14 +57,15 @@ test("#given built workspace component CLIs #when import specifiers are inspecte
   assert.deepEqual(invalidImports, [])
 })
 
-test("#given built workspace component CLIs #when dynamically imported with hook argv and empty stdin #then each CLI loads without external module resolution", async () => {
+test("#given built hook component CLIs #when dynamically imported with hook argv and empty stdin #then each CLI loads without external module resolution", async () => {
   // given
-  const components = await workspaceComponents()
+  const components = [...await workspaceComponents(), "atomic"]
 
   // when
   const failures = []
   for (const component of components) {
-    const result = smokeImportComponent(component, HOOK_EVENTS_BY_COMPONENT[component])
+    const event = component === "atomic" ? "user-prompt-submit" : HOOK_EVENTS_BY_COMPONENT[component]
+    const result = smokeImportComponent(component, event)
     if (result.status !== 0) {
       failures.push(`${component}: exit=${result.status} stderr=${result.stderr.trim()}`)
     }
@@ -223,7 +223,7 @@ test("#given aggregate hook manifest #when command hooks are inspected #then com
   // given
   const manifests = await readAggregateHookManifests()
   const commands = manifests.flatMap(({ hooks }) => collectHookCommands(hooks.hooks))
-  const components = await workspaceComponents()
+  const components = [...await workspaceComponents(), "atomic"]
 
   // when
   const missingContracts = components.filter(

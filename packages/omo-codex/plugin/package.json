@@ -6,7 +6,6 @@
 	"packageManager": "npm@11.12.1",
 	"private": true,
 	"workspaces": [
-		"components/atomic",
 		"components/comment-checker",
 		"components/git-bash",
 		"components/lazycodex-executor-verify",
