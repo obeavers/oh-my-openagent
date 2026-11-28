@@ -8,6 +8,8 @@ import type { MonitorManager } from "./features/monitor"
 import { createMonitorManager } from "./features/monitor"
 import { SkillMcpManager } from "./features/skill-mcp-manager"
 import { cleanupSessionTeamRuns } from "./features/team-mode/team-runtime/session-cleanup"
+import { createTeamAtomicWorkspaces, type TeamAtomicWorkspaces } from "./features/team-mode/team-runtime/atomic-member-workspace"
+import type { ActiveAtomicRuntime } from "./features/atomic/runtime"
 import { lookupTeamSession } from "./features/team-mode/team-session-registry"
 import { TuiStateMirror } from "./features/tui-sidebar/mirror-manager"
 import { createModelFallbackControllerAccessor } from "./hooks/model-fallback"
@@ -56,6 +58,7 @@ export type Managers = {
   modelFallbackControllerAccessor: ModelFallbackControllerAccessor
   tuiStateMirror?: TuiStateMirror
   monitorManager?: MonitorManager
+  atomicTeamWorkspaces?: TeamAtomicWorkspaces
 }
 
 export function createManagers(args: {
@@ -65,11 +68,15 @@ export function createManagers(args: {
   modelCacheState: ModelCacheState
   backgroundNotificationHookEnabled: boolean
   runtimeSkillSourceUrl?: string
+  atomicRuntime?: ActiveAtomicRuntime
   deps?: Partial<CreateManagersDeps>
 }): Managers {
   const { ctx, pluginConfig, tmuxConfig, modelCacheState, backgroundNotificationHookEnabled, runtimeSkillSourceUrl } =
     args
   const deps = { ...defaultCreateManagersDeps, ...args.deps }
+  const atomicTeamWorkspaces = args.atomicRuntime && pluginConfig.team_mode?.enabled
+    ? createTeamAtomicWorkspaces(args.atomicRuntime, ctx)
+    : undefined
   const unsubscribeSkillDiagnostics = subscribeSkillDiagnostics((diagnostic) =>
     showSkillSecurityNotice(ctx, diagnostic.message, diagnostic.category),
   )
@@ -117,6 +124,7 @@ export function createManagers(args: {
       config: pluginConfig.team_mode,
       tmuxMgr: tmuxSessionManager,
       bgMgr: backgroundManager,
+      ...(atomicTeamWorkspaces ? { atomic: atomicTeamWorkspaces } : {}),
     })
     if (report.cleanedTeamRunIds.length > 0 || report.errors.length > 0) {
       log("[create-managers] team-mode session cleanup complete", report)
@@ -234,5 +242,6 @@ export function createManagers(args: {
     modelFallbackControllerAccessor,
     tuiStateMirror,
     monitorManager,
+    ...(atomicTeamWorkspaces ? { atomicTeamWorkspaces } : {}),
   }
 }

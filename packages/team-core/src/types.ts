@@ -168,6 +168,7 @@ const RuntimeStateMemberSchema = z
     status: z.enum(["pending", "running", "idle", "errored", "completed", "shutdown_approved"]),
     color: z.string().optional(),
     worktreePath: z.string().optional(),
+    atomic_workspace: AtomicWorkspaceDescriptorSchema.optional(),
     lastInjectedTurnMarker: z.string().optional(),
     atomic_workspace: AtomicWorkspaceDescriptorSchema.optional(),
     pendingInjectedMessageIds: z.array(z.string()).default([]),

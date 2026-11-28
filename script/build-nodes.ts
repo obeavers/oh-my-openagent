@@ -30,18 +30,7 @@ export const BUILD_NODES: BuildNode[] = [
   {
     id: "index",
     command: "bun",
-    args: [
-      "build",
-      "packages/omo-opencode/src/index.ts",
-      "--outdir",
-      "dist",
-      "--target",
-      "bun",
-      "--format",
-      "esm",
-      "--external",
-      "zod",
-    ],
+    args: ["script/build-opencode-index.ts"],
     deps: [],
   },
   {

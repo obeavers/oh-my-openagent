@@ -1,13 +1,13 @@
-import { AtomicError, createAtomicRecordingCoordinator, type AtomicHookVerb, type AtomicRecordingSession } from "@oh-my-opencode/atomic-core"
+import { AtomicError, createAtomicRecordingCoordinator, type AtomicHookVerb, type AtomicRecordingEvent, type AtomicRecordingSession } from "@oh-my-opencode/atomic-core"
 import type { Hooks } from "@opencode-ai/plugin"
 import type { PluginContext } from "../../plugin/types"
 import { isRealUserTextPart } from "../../shared"
 import { log } from "../../shared/logger"
 import { createAtomicContextTransform } from "./context-transform"
-import { findInstalledOpenCodeRecorder, openCodeRecordingOwner } from "./recorder-inventory"
 import { acquireOpenCodeAtomicRecordingLock } from "./recording-lock"
 import type { ActiveAtomicRuntime } from "./runtime"
 import { persistAtomicRecording } from "./session-state"
+import { bindWorkspaceRecording, closeWorkspaceRecording, takeWorkspaceBootstrap } from "./workspace-recording"
 
 type NativeEvent = Parameters<NonNullable<Hooks["event"]>>[0]["event"]
 type Turn = {
@@ -19,7 +19,10 @@ type Turn = {
 }
 type Session = {
   readonly directory: Promise<string | undefined>
-  readonly recording?: Promise<AtomicRecordingSession | undefined>
+  readonly recording?: Promise<{
+    readonly session: AtomicRecordingSession
+    readonly enqueue: (event: AtomicRecordingEvent) => void
+  } | undefined>
   readonly seen: Set<string>
   readonly tools: Map<string, string>
   turn?: Turn
@@ -30,6 +33,7 @@ export function createOpenCodeAtomicHooks(options: {
   readonly ctx: PluginContext
   readonly contextEnabled: boolean
   readonly recordingEnabled: boolean
+  readonly teamIsolationEnabled?: boolean
 }) {
   const { runtime, ctx } = options
   const sessions = new Map<string, Session>()
@@ -39,7 +43,20 @@ export function createOpenCodeAtomicHooks(options: {
   const recording = options.recordingEnabled && runtime.ready.capabilities.recording && runtime.ready.identity === "present"
     ? createAtomicRecordingCoordinator({
         client: runtime.ready.client,
-        acquireLock: acquireOpenCodeAtomicRecordingLock,
+        acquireLock: async (request) => {
+          const releaseLegacy = await acquireOpenCodeAtomicRecordingLock(request)
+          if (!options.teamIsolationEnabled || !runtime.workspaceActive) return releaseLegacy
+          try {
+            const releaseWorkspace = await (await runtime.workspaceService()).acquireRecordingLock(request)
+            return () => {
+              releaseWorkspace()
+              releaseLegacy()
+            }
+          } catch (error) {
+            releaseLegacy()
+            throw error
+          }
+        },
         invalidateContext: runtime.context.invalidate,
         warn: ({ session, error }) => log("[atomic] OpenCode recording failed", {
           sessionId: session.sessionId, code: error instanceof AtomicError ? error.code : "unexpected_error",
@@ -60,15 +77,8 @@ export function createOpenCodeAtomicHooks(options: {
       : Promise.resolve(observedDirectory)
     const binding = recording === undefined ? undefined : directory.then(async (cwd) => {
       if (cwd === undefined) return undefined
-      await runtime.scope(cwd, AbortSignal.timeout(2000))
-      const host = await ctx.client.config.get({
-        query: { directory: cwd }, signal: AbortSignal.timeout(1000),
-      }).catch(() => undefined)
-      const owner = openCodeRecordingOwner({
-        preference: runtime.settings.recording.owner,
-        registered: host?.data === undefined ? undefined : host.data.plugin ?? [],
-        installed: runtime.ready.hookInstalledAgents, installedFiles: findInstalledOpenCodeRecorder(cwd),
-      })
+      const scope = await runtime.scope(cwd, AbortSignal.timeout(2000))
+      const owner = await runtime.recordingOwner(ctx.client, cwd)
       if (owner === "conflict" || owner === "unavailable") log("[atomic] OpenCode recording unavailable", {
         sessionId, code: owner === "conflict" ? "recording_owner_conflict" : "recording_owner_unknown",
       })
@@ -78,7 +88,17 @@ export function createOpenCodeAtomicHooks(options: {
         agent: "opencode", sessionId, generation: 1, cwd, repository, checkout: repository,
         owner, timeoutMs: runtime.settings.recording.timeout_ms,
       }
-      return recording.open(session) ? session : undefined
+      if (scope.workspace !== undefined) {
+        const child = scope.workspace.owner.child
+        if (child?.kind !== "host-session" || child.session_path !== sessionId) {
+          log("[atomic] Sandbox recorder has no matching child ownership", { sessionId, workspaceId: scope.workspace.workspace_id })
+          return undefined
+        }
+        const lane = bindWorkspaceRecording(runtime, session, scope.workspace)
+        log("[atomic] Sandbox recording binding", { sessionId, workspaceId: scope.workspace.workspace_id, bound: lane !== undefined })
+        return lane === undefined ? undefined : { session, enqueue: lane.enqueue }
+      }
+      return recording.open(session) ? { session, enqueue: (event: AtomicRecordingEvent) => { recording.enqueue(session, event) } } : undefined
     }).catch((error: unknown) => {
       log("[atomic] OpenCode recording binding failed", {
         sessionId, code: error instanceof AtomicError ? error.code : "unexpected_error",
@@ -99,9 +119,9 @@ export function createOpenCodeAtomicHooks(options: {
     const timestamp = new Date().toISOString()
     const admission = session.recording.then((bound) => {
       if (bound === undefined) return
-      recording?.enqueue(bound, {
+      bound.enqueue({
         ...ids, agent: "opencode", verb,
-        payload: { session_id: bound.sessionId, cwd: bound.cwd, timestamp, ...payload },
+        payload: { session_id: bound.session.sessionId, cwd: bound.session.cwd, timestamp, ...payload },
       })
     })
     initializing.add(admission)
@@ -116,11 +136,14 @@ export function createOpenCodeAtomicHooks(options: {
 
   const onPrompt: NonNullable<Hooks["chat.message"]> = async (input, output) => {
     if (recording === undefined) return
-    const session = getSession(input.sessionID)
+    const session = getSession(input.sessionID, runtime.isSandbox ? ctx.directory : undefined)
     if (session === undefined) return
     const real = output.parts.filter(isRealUserTextPart)
+    const delegated = takeWorkspaceBootstrap(input.sessionID, output.parts.flatMap((part) =>
+      part.type === "text" ? [part.text] : [],
+    ))
     const messageId = output.message.id
-    if (real.length === 0 || !messageId || session.seen.has(messageId)) return
+    if ((real.length === 0 && delegated === undefined) || !messageId || session.seen.has(messageId)) return
     session.seen.add(messageId)
     const model = output.message.model ?? input.model
     const turn: Turn = {
@@ -130,7 +153,7 @@ export function createOpenCodeAtomicHooks(options: {
     session.turn = turn
     enqueue(session, "user-prompt", {
       model: turn.model, provider: turn.provider,
-      prompt: real.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n"),
+      prompt: delegated ?? real.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n"),
     }, { turnId: turn.id })
   }
 
@@ -157,7 +180,10 @@ export function createOpenCodeAtomicHooks(options: {
   function onEvent(event: NativeEvent) {
     switch (event.type) {
       case "session.created":
-        getSession(event.properties.info.id, event.properties.info.directory)
+        // A sandbox child is attached durably after session.create and before its first prompt.
+        if (!runtime.isSandbox && event.properties.info.directory === ctx.directory) {
+          getSession(event.properties.info.id, event.properties.info.directory)
+        }
         break
       case "session.deleted": {
         const id = event.properties.info.id
@@ -208,8 +234,11 @@ export function createOpenCodeAtomicHooks(options: {
     context?.dispose()
     const deadline = performance.now() + 5000
     disposing ??= Promise.allSettled(initializing).then(() =>
-      recording?.drain(Math.max(0, deadline - performance.now())),
-    ).then(async (pending) => {
+      Promise.all([
+        recording?.drain(Math.max(0, deadline - performance.now())),
+        ...[...sessions.keys()].map(closeWorkspaceRecording),
+      ]),
+    ).then(async ([pending]) => {
       if (pending !== undefined) await persistAtomicRecording(pending)
     }).catch((error: unknown) => log("[atomic] OpenCode recording shutdown failed", {
       error: error instanceof Error ? error.name : "unknown",
