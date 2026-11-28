@@ -1,0 +1,75 @@
+import { createHash } from "node:crypto"
+import { lstat, mkdir, realpath } from "node:fs/promises"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { AtomicError, type AtomicErrorCode } from "./errors"
+
+export function workspaceError(code: AtomicErrorCode, operation: string, message: string, sideEffectsPossible = false) {
+  return new AtomicError(code, { operation, message, sideEffectsPossible })
+}
+
+export function absent(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT"
+}
+
+export function digest(value: string | Uint8Array): string {
+  return createHash("sha256").update(value).digest("hex")
+}
+
+export function contains(root: string, path: string): boolean {
+  const rel = relative(root, path)
+  return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`)
+}
+
+export async function directory(path: string, create = false): Promise<boolean> {
+  if (create) {
+    try {
+      await mkdir(path, { mode: 0o700 })
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error
+    }
+  }
+  try {
+    if ((await lstat(path)).isDirectory() && await realpath(path) === path) return true
+    throw workspaceError("unsafe_path", "workspace path", "Workspace directory is not a canonical directory.")
+  } catch (error) {
+    if (absent(error)) return false
+    throw error
+  }
+}
+
+export async function workspaceRoots(input: { readonly home: string; readonly repository: string }) {
+  const home = await realpath(input.home)
+  const repository = await realpath(input.repository)
+  const omo = join(home, ".omo")
+  const atomic = join(omo, "atomic")
+  if (repository === home || contains(repository, atomic) || contains(atomic, repository)) {
+    throw workspaceError("unsafe_path", "workspace roots", "Use a repository distinct from HOME and outside the Atomic state root.")
+  }
+  const repoKey = digest(repository)
+  const state = join(atomic, "state")
+  const locks = join(atomic, "locks")
+  const worktrees = join(atomic, "wt")
+  const roots = {
+    home, repository,
+    state: join(state, repoKey),
+    lock: join(locks, repoKey),
+    sandboxes: join(worktrees, repoKey),
+    context: join(atomic, "context"),
+  }
+  for (const path of [omo, atomic, state, roots.state, locks, roots.lock, worktrees, roots.sandboxes, roots.context]) {
+    await directory(path, true)
+    const info = await lstat(path)
+    if (info.uid !== process.getuid?.() || (info.mode & 0o022) !== 0) {
+      throw workspaceError("unsafe_path", "workspace roots", "Atomic state must not be writable by another account.")
+    }
+  }
+  return roots
+}
+
+export function sandboxCwd(base: string, cwd: string): string {
+  const path = resolve(base, cwd)
+  if (isAbsolute(cwd) || !contains(base, path) || cwd.split(/[\\/]/).includes("..")) {
+    throw workspaceError("unsafe_path", "workspace cwd", "Invalid repository-relative workspace directory.")
+  }
+  return path
+}
