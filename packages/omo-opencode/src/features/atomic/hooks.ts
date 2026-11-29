@@ -1,6 +1,7 @@
 import {
   AtomicError,
   createAtomicEditedFiles,
+  createAtomicEnrichScheduler,
   createAtomicRecordingCoordinator,
   type AtomicEditedFiles,
   type AtomicHookVerb,
@@ -51,6 +52,15 @@ export function createOpenCodeAtomicHooks(options: {
   const deleted = new Set<string>()
   const initializing = new Set<Promise<unknown>>()
   let closed = false
+  const enrich =
+    runtime.settings.enrich.enabled && runtime.mutationRefusal === undefined
+      ? createAtomicEnrichScheduler({
+          client: runtime.ready.client,
+          cwd: runtime.checkoutRoot,
+          debounceMs: runtime.settings.enrich.debounce_ms,
+          warn: (code) => log("[atomic] query enrich skipped", { code }),
+        })
+      : undefined
   const recording =
     options.recordingEnabled && runtime.ready.capabilities.recording && runtime.ready.identity === "present"
       ? runtime
@@ -58,6 +68,7 @@ export function createOpenCodeAtomicHooks(options: {
           .then((journal) => {
             const coordinator = createAtomicRecordingCoordinator({
               journal,
+              ...(enrich === undefined ? {} : { onStopRecorded: (session) => enrich.recorded(session.sessionId) }),
               client: runtime.ready.client,
               acquireLock: async (request) => {
                 const start = performance.now()
@@ -383,6 +394,7 @@ export function createOpenCodeAtomicHooks(options: {
           ...[...sessions.keys()].map(closeWorkspaceRecording),
         ]),
       )
+      .then(() => enrich?.flush())
       .then(() => undefined)
       .catch((error: unknown) =>
         log("[atomic] OpenCode recording shutdown failed", {
