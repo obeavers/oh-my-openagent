@@ -27,6 +27,8 @@ export {
 } from "./contracts"
 export { type AtomicEditedFiles, atomicEditPaths, createAtomicEditedFiles } from "./edited-files"
 export { AtomicError, type AtomicErrorCode } from "./errors"
+export { type AtomicOpLedger, openAtomicOpLedger } from "./op-ledger"
+export { type AtomicBatchKind, atomicBatchRewriteKind } from "./op-transaction"
 export { atomicOperationInputs, atomicOperationMutates } from "./operation-input"
 export { createAtomicOperations } from "./operations"
 export { type AtomicProbe, type AtomicProbeOptions, probeAtomic } from "./probe"

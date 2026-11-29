@@ -1,0 +1,44 @@
+[
+  {
+    "sequence": 4,
+    "hash": "OXKC6N6WA6QLPEXTQCIFNS5DYTEKX2FIMWDHZWIMZHQ774BY7YAQ",
+    "state": "U665MNS57MGFHJDBBIA4P7MCSUCF347VXS3AIAREH7AVZUQA7RSQ",
+    "message": "stack three",
+    "authors": [
+      {
+        "name": "qa",
+        "email": "qa@example.invalid"
+      }
+    ],
+    "timestamp": "2026-11-29T10:47:53.989349+00:00",
+    "is_tagged": false
+  },
+  {
+    "sequence": 3,
+    "hash": "LO6HLGIQF7LZABYYP2BQBCK6CLCQFY5ZBX7SQM4PUF7JX7MRZXXA",
+    "state": "2Q2LBDLQRIQ57WGG2XZYBA7M4USN72HCWYGYKDLSLLD3JCWA3MCA",
+    "message": "stack two",
+    "authors": [
+      {
+        "name": "qa",
+        "email": "qa@example.invalid"
+      }
+    ],
+    "timestamp": "2026-11-29T10:47:53.705371+00:00",
+    "is_tagged": false
+  },
+  {
+    "sequence": 2,
+    "hash": "W7O4YTLYNRLU4RRWRLS4EONX7S27QFSQJ2RGD5V4MFOWSELPEVMQ",
+    "state": "YDONQ2FY7RGYPXGBOSRZZAMK4CCHE65VOTI3I4FV7SYBCVZQDHPQ",
+    "message": "stack one",
+    "authors": [
+      {
+        "name": "qa",
+        "email": "qa@example.invalid"
+      }
+    ],
+    "timestamp": "2026-11-29T10:47:53.362470+00:00",
+    "is_tagged": false
+  }
+]

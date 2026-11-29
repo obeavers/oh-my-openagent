@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "source": "local",
+  "repository_root": "/tmp/atomic-fixture/repo",
+  "remote": null,
+  "current_view": "sandy-voice-798d",
+  "views": [
+    {
+      "name": "dev",
+      "current": false,
+      "scope": "shared",
+      "parent": null,
+      "change_count": 2,
+      "own_change_count": 2,
+      "inherited_change_count": 0,
+      "state": "64SYLCTDGCLHDTWRJ3ZYD37YK3EZYVVEEICXZE3PU7SUX2JRBQJA",
+      "set_id": null
+    },
+    {
+      "name": "sandy-voice-798d",
+      "current": true,
+      "scope": "draft",
+      "parent": "dev",
+      "change_count": 5,
+      "own_change_count": 3,
+      "inherited_change_count": 2,
+      "state": "U665MNS57MGFHJDBBIA4P7MCSUCF347VXS3AIAREH7AVZUQA7RSQ",
+      "set_id": null
+    }
+  ]
+}

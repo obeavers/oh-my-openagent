@@ -11,7 +11,8 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
   `process.env`, and never uses `Bun.*` process or file APIs (Node APIs only, so Node bundles work).
 - Never runs `atomic init`, `identity new`, `agent enable`, `record`, `add`, index upgrades,
   canonical view switching or remote pushes. The only view switch is a verified owned sandbox's
-  release during teardown. No `run(args)` escape hatch is exported.
+  release during teardown. `op undo`, `op restore` and path-scoped `restore` run only behind the
+  `atomic_op` guard and the batch markers; `view split` always carries `--dry-run`. No `run(args)` escape hatch is exported.
 
 ## Modules
 
@@ -21,7 +22,7 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 | `errors.ts` | `AtomicError` and the closed code list; retryability is false whenever side effects may have happened |
 | `contracts/` | zod contracts for every wrapped JSON output, the stderr diagnostic forms, text parsers, version gate, hook verb tables |
 | `client-runner.ts` | The single argv executor: outcome-to-error mapping, version gate for mutations, repository-relative path guard |
-| `client*.ts` | Typed command groups (vcs, query, vault, intent, agent) assembled by `createAtomicClient` |
+| `client*.ts` | Typed command groups (vcs, op, query, vault, intent, agent) assembled by `createAtomicClient` |
 | `executable.ts` | Executable resolution: `binary_path`, else PATH without empty, relative or repository-internal segments |
 | `probe.ts` | `probeAtomic`: `disabled`, `unauthorized`, `ready` or `unavailable` with a typed error |
 | `context.ts` | Validated reference retrieval, session diagnostics and repository-wide cache invalidation |
@@ -29,6 +30,9 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 | `workspace*.ts` | Private descriptors, operation journal, ownership verification, managed lifecycle and conservative cleanup |
 | `mutation-lock.ts`, `promotion.ts` | Canonical repository exclusion and the triage-gated insertion transaction |
 | `operation-input.ts`, `operations.ts`, `intent-workflow.ts` | Strict semantic tool inputs and vault workflows |
+| `op-guard.ts`, `op-ledger.ts`, `op-operations.ts` | `atomic_op`: session ownership of journal operations, the foreign-operation refusal, and the undo and restore sequences |
+| `op-transaction.ts` | Pre-op markers around batch rewrites: automatic restore of a failed batch and one-step undo of an unrecorded one |
+| `view-stack.ts` | Computed pull request stack from cascading dry-run splits |
 | `assets/omo-atomic/SKILL.md` | Original opt-in guide, exported via `OMO_ATOMIC_SKILL_PATH`; not in the shared skill inventory |
 
 ## Contracts
@@ -38,7 +42,8 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 - User-supplied values go after `--` or as `--option=value`, so a leading dash is never a flag.
 - JSON outputs must be one whole document matching the pinned contract; an `error` object fails even
   with exit 0. A usage block (`error: <code>` with `cmd:`/`got:`/`usage:` lines) fails regardless of
-  the exit code. Exit 3 is `not_repository`.
+  the exit code. Exit 3 is Atomic's general refusal code: it is `not_repository` only when the
+  diagnostic says so, and `command_failed` otherwise.
 - Text mutations are verified by a typed read: `intent new` and `intent update` confirm through
   `intent list`, and a mismatch is `operation_indeterminate`. `intent validate` exits 0 for both
   verdicts, so its `conforms:` line is parsed into a typed result.

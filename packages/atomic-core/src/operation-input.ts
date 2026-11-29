@@ -9,6 +9,7 @@ const listLimit = z.number().int().min(1).max(100).default(20)
 const urn = z.string().regex(/^urn:[^\s,\0]+$/i)
 const intentId = { intent_id: text }
 const viewName = text.refine((value) => !value.startsWith("-"))
+const opId = z.string().regex(/^[A-Za-z2-7]{4,64}$/)
 
 export const atomicOperationInputs = {
   atomic_vcs: z.discriminatedUnion("operation", [
@@ -17,6 +18,17 @@ export const atomicOperationInputs = {
     z.strictObject({ operation: z.literal("log"), limit: listLimit }),
     z.strictObject({ operation: z.literal("change"), change_hash: text }),
     z.strictObject({ operation: z.literal("candidates"), view: viewName.optional(), into: viewName.optional() }),
+    z.strictObject({
+      operation: z.literal("view_split"),
+      view: viewName.optional(),
+      limit: z.number().int().min(1).max(20).default(10),
+    }),
+  ]),
+  atomic_op: z.discriminatedUnion("operation", [
+    z.strictObject({ operation: z.literal("log"), limit: listLimit }),
+    z.strictObject({ operation: z.literal("show"), op_id: opId }),
+    z.strictObject({ operation: z.literal("undo"), op_id: opId.optional() }),
+    z.strictObject({ operation: z.literal("restore"), op_id: opId }),
   ]),
   atomic_query: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.literal("search"), query: text, limit: listLimit }),
@@ -81,6 +93,7 @@ export const atomicOperationInputs = {
 } as const
 
 const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
+  atomic_op: ["log", "show"],
   atomic_query: ["search", "code", "entities", "neighbors", "callers", "plan"],
   atomic_session: ["show", "status", "attest_summary"],
   atomic_intent: ["list", "show", "validate"],

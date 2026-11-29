@@ -1,5 +1,6 @@
 import { type AtomicAgentOperations, createAgentOperations } from "./client-agent"
 import { type AtomicIntentOperations, createIntentOperations } from "./client-intent"
+import { type AtomicOpOperations, createOpOperations } from "./client-op"
 import { type AtomicQueryOperations, createQueryOperations } from "./client-query"
 import { type AtomicCallOptions, createAtomicRunner } from "./client-runner"
 import { type AtomicVaultOperations, createVaultOperations } from "./client-vault"
@@ -16,6 +17,7 @@ export type AtomicProcessBinding = {
 }
 
 export type AtomicClient = AtomicVcsOperations &
+  AtomicOpOperations &
   AtomicQueryOperations &
   AtomicVaultOperations &
   AtomicIntentOperations &
@@ -59,6 +61,7 @@ export function createAtomicClient(options: AtomicProcessBinding & { readonly ve
     version: options.version,
     compatibility,
     ...createVcsOperations(run),
+    ...createOpOperations(run),
     ...createQueryOperations(run),
     ...createVaultOperations(run),
     ...createIntentOperations(run),
