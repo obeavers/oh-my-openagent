@@ -53,8 +53,7 @@ describe("P0-3 workspace completion with team_mode disabled", () => {
       deps: {
         registerManagerForCleanupFn: () => {},
         initTaskToastManagerFn: () => {},
-        createConfigHandlerFn: () =>
-          unsafeTestValue<ReturnType<typeof createManagers>["configHandler"]>({}),
+        createConfigHandlerFn: () => unsafeTestValue<ReturnType<typeof createManagers>["configHandler"]>({}),
       },
     })
 
@@ -113,9 +112,24 @@ describe("P0-3 workspace completion with team_mode disabled", () => {
   })
 
   test.each([
-    { name: "integrates when run_id is set", runId: "run-1", promotion: "manual" as const, expected: ["stop", "integrate"] },
-    { name: "promotes when promotion is on_success", runId: undefined, promotion: "on_success" as const, expected: ["stop", "promote"] },
-    { name: "leaves stopped when promotion is manual and run_id is unset", runId: undefined, promotion: "manual" as const, expected: ["stop"] },
+    {
+      name: "integrates when run_id is set",
+      runId: "run-1",
+      promotion: "manual" as const,
+      expected: ["stop", "integrate"],
+    },
+    {
+      name: "promotes when promotion is on_success",
+      runId: undefined,
+      promotion: "on_success" as const,
+      expected: ["stop", "promote"],
+    },
+    {
+      name: "leaves stopped when promotion is manual and run_id is unset",
+      runId: undefined,
+      promotion: "manual" as const,
+      expected: ["stop"],
+    },
   ])("settleDeletedTask $name", async ({ runId, promotion, expected }) => {
     const calls: string[] = []
     const descriptor = makeDescriptor(runId ? { run_id: runId } : {})

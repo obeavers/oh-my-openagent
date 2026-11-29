@@ -24,7 +24,12 @@ describe("team runtime atomic teardown", () => {
     const startAtomicCalls: number[] = []
     const manager = Object.assign(base, {
       atomicTeamIsolation: async () => true,
-      startAtomicRun: async (_sessionId: string, _runId: string, _kind: "tasks" | "teams", expectedChildren: number) => {
+      startAtomicRun: async (
+        _sessionId: string,
+        _runId: string,
+        _kind: "tasks" | "teams",
+        expectedChildren: number,
+      ) => {
         startAtomicCalls.push(expectedChildren)
         return "run-view"
       },

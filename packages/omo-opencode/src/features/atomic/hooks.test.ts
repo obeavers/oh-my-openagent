@@ -302,7 +302,10 @@ test("#given an unisolated child session #when it runs a turn and deletes #then 
       },
     )
     await start
-    await hooks.beforeTool({ sessionID: "ses_child", tool: "bash", callID: "call_bash" }, { args: { command: "echo hi > child.txt" } })
+    await hooks.beforeTool(
+      { sessionID: "ses_child", tool: "bash", callID: "call_bash" },
+      { args: { command: "echo hi > child.txt" } },
+    )
     await hooks.afterTool(
       { sessionID: "ses_child", tool: "bash", callID: "call_bash", args: { command: "echo hi > child.txt" } },
       { title: "bash", output: "ok", metadata: {} },
