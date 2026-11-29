@@ -51,11 +51,12 @@ export function clearGoal(ref: GoalStoreRef): boolean {
   }
 }
 
-export function createGoal(ref: GoalStoreRef, objective: string): Goal {
+export function createGoal(ref: GoalStoreRef, objective: string, intentId?: string): Goal {
   const now = nowSeconds()
   const goal: Goal = {
     id: randomUUID(),
     sessionID: ref.sessionID,
+    ...(intentId === undefined ? {} : { intent_id: intentId }),
     objective: objective.trim(),
     status: "active",
     tokensUsed: 0,

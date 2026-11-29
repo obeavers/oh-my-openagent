@@ -18,6 +18,7 @@ import { createSkillContext } from "./skill-context"
 import { createRuntimeSkillsResolver, readRuntimeHostSkills } from "./runtime-skill-resolver"
 
 export function createCoreTools(args: {
+  readonly kickoffIntent?: (sessionId: string, title: string, directory: string) => Promise<string | undefined>
   readonly ctx: PluginContext
   readonly pluginConfig: OhMyOpenCodeConfig
   readonly managers: Pick<
@@ -155,6 +156,7 @@ export function createCoreTools(args: {
       tools,
       createGoalTools({
         controller: goalController,
+        ...(args.kickoffIntent ? { kickoffIntent: args.kickoffIntent } : {}),
         getSessionID: getMainSessionID,
       }),
     )

@@ -50,11 +50,11 @@ export function createGoalController(options: GoalControllerOptions) {
   }
 
   return {
-    setGoal(sessionID: string, rawObjective: string): Goal {
+    setGoal(sessionID: string, rawObjective: string, intentId?: string): Goal {
       const objective = validateObjective(rawObjective)
       const ref = storeRef(sessionID)
       clearGoal(ref)
-      const goal = createGoal(ref, objective)
+      const goal = createGoal(ref, objective, intentId)
       writeTuiMirror(sessionID, goal)
       return goal
     },

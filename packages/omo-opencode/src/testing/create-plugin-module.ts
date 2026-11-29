@@ -345,7 +345,11 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
       ...(atomicRuntime === undefined ? {} : { atomicRuntime }),
     })
 
+    const kickoff = activeAtomic?.kickoffIntent
     const hooks = deps.createHooks({
+      ...(kickoff
+        ? { kickoffIntent: (id: string, title: string) => kickoff(id, title, input.directory, input.client) }
+        : {}),
       ctx: input,
       pluginConfig,
       modelCacheState,
