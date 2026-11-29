@@ -81,7 +81,7 @@ export function createManagers(args: {
     args
   const deps = { ...defaultCreateManagersDeps, ...args.deps }
   const atomicTeamWorkspaces =
-    args.atomicRuntime && pluginConfig.team_mode?.enabled
+    args.atomicRuntime && (pluginConfig.team_mode?.enabled || args.atomicRuntime.workspaceActive)
       ? createTeamAtomicWorkspaces(args.atomicRuntime, ctx)
       : undefined
   const unsubscribeSkillDiagnostics = subscribeSkillDiagnostics((diagnostic) =>

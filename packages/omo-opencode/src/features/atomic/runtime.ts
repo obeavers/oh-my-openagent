@@ -250,7 +250,11 @@ export async function createOpenCodeAtomicRuntime(
     checkoutRoot: binding.kind === "registered" ? binding.descriptor.sandbox_dir : repositoryRoot,
     teamIsolation: isolation.enabled,
     workspaceActive:
-      isolation.enabled && settings.recording.enabled && recordingHookEnabled && mutationRefusal === undefined,
+      (isolation.enabled || settings.isolation?.tasks !== false) &&
+      settings.isolation?.enabled !== false &&
+      settings.recording.enabled &&
+      recordingHookEnabled &&
+      mutationRefusal === undefined,
     async recordingOwner(hostClient, directory) {
       const host = await hostClient.config
         .get({

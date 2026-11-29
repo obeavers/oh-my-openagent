@@ -89,6 +89,8 @@ export function bindWorkspaceRecording(
         session.sessionId,
       )
       lanes.delete(session.sessionId)
+      if (workspace.run_id) await service.integrate(workspace.workspace_id)
+      else if (runtime.settings.isolation.promotion === "on_success") await service.promote(workspace.workspace_id)
     },
   }
   lanes.set(session.sessionId, lane)
