@@ -12,7 +12,10 @@ type Transform = NonNullable<Hooks["experimental.chat.messages.transform"]>
 
 export function createAtomicContextTransform(
   runtime: Pick<ActiveAtomicRuntime, "settings" | "scope" | "context" | "sessionOperations">,
-  directoryFor: (sessionId: string) => Promise<string | undefined>,
+  session: {
+    readonly directoryFor: (sessionId: string) => Promise<string | undefined>
+    readonly filesFor: (sessionId: string) => readonly string[]
+  },
 ) {
   const collector = new ContextCollector()
   const consume = createContextInjectorMessagesTransformHook(
@@ -38,7 +41,7 @@ export function createAtomicContextTransform(
     pending.set(sessionID, entry)
     const signal = AbortSignal.any([entry.abort.signal, AbortSignal.timeout(runtime.settings.context.timeout_ms)])
     try {
-      const cwd = await directoryFor(sessionID)
+      const cwd = await session.directoryFor(sessionID)
       if (cwd === undefined || signal.aborted) return
       const scope = await runtime.scope(cwd, signal)
       if (scope.needsReindex) {
@@ -48,6 +51,7 @@ export function createAtomicContextTransform(
       const operations = await runtime.sessionOperations(sessionID)
       const reference = await runtime.context.inject({
         scope, signal, sessionId: sessionID, query: part.text.slice(0, 4096), intentId: operations.assignedIntent(),
+        files: session.filesFor(sessionID),
       })
       if (reference === undefined || signal.aborted || pending.get(sessionID) !== entry) return
       collector.register(sessionID, {
