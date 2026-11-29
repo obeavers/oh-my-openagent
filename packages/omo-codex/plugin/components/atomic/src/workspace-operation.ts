@@ -13,14 +13,10 @@ import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identi
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
 import { capability, startManagedCodex } from "./managed-codex"
 import { supportsAtomicSqlite, unsupportedNodeError } from "./node-runtime"
-import {
-  codexManagedRecordingReceipts,
-  createLaunchReceipt,
-  readLaunchReceipt,
-  recordManagedHook,
-} from "./managed-recording"
+import { codexManagedRecordingReceipts, readLaunchReceipt, recordManagedHook } from "./managed-recording"
 import { codexAtomicCliPath, type CodexBackendInvocation } from "./runtime-probe"
 import { runAtomicHook } from "./runtime"
+import { runManagedMember } from "./workspace-member-run"
 import { ownsWorkspaceSession, workspaceOwnerSession } from "./workspace-owner"
 
 const owner = {
@@ -117,8 +113,12 @@ export async function runWorkspace(
     policy.settings.recording.owner !== "external" &&
     probe.capabilities.recording &&
     !probe.hookInstalledAgents.includes("codex")
+  const { isolation } = policy.settings
   const service = await createAtomicWorkspaceService({
     home: homedir(),
+    isolation,
+    sandboxRoot: isolation.sandbox_root,
+    timeoutMs: isolation.timeout_ms,
     authorization: probe,
     recorderHealthy: async ({ sessionId, workspaceId }) =>
       recorderEligible &&
@@ -162,38 +162,18 @@ export async function runWorkspace(
   } finally {
     await inventory.close()
   }
-  const { descriptor, cwd: sandbox } = await service.prepare({
-    cwd: repository,
-    sourceView: probe.currentView,
-    targetView: probe.currentView,
-    sessionId: workspaceOwnerSession(input, nonce),
-    executor: "codex",
-    workItem: input.intent,
-    leaseSeconds: 86400,
+  const { descriptor, thread, turn, events } = await runManagedMember({
+    service,
+    isolation,
+    owner: { team: input.team, member: input.member, session: workspaceOwnerSession(input, nonce) },
+    repository,
+    view: probe.currentView,
+    intent: input.intent,
+    prompt: input.prompt,
+    nonce,
+    allocated,
+    start: (cwd) => startManagedCodex({ cwd, nonce, bundle }),
   })
-  await allocated(descriptor)
-  const codex = startManagedCodex({ cwd: sandbox, nonce, bundle })
-  let thread: string | undefined
-  let turn: string | undefined
-  try {
-    await codex.initialize()
-    if (!codex.pid) throw capability("The Codex app-server did not start.")
-    await service.setChild(descriptor.workspace_id, { kind: "process", pid: codex.pid })
-    thread = await codex.open(sandbox)
-    await createLaunchReceipt({
-      team: input.team,
-      member: input.member,
-      workspace: descriptor.workspace_id,
-      nonce,
-      cwd: sandbox,
-      repository,
-      session: thread,
-    })
-    turn = await codex.turn(thread, `${input.prompt}\n\nYour assigned working directory is ${sandbox}.`)
-  } finally {
-    await codex.close()
-  }
-  if (!thread || !turn) throw capability("The member did not report a completed turn.")
   const stopped = await service.stop(descriptor.workspace_id, async () => {
     const receipt = await readLaunchReceipt(thread)
     const port = backend.recording
@@ -216,7 +196,7 @@ export async function runWorkspace(
       (await realpath(status.repository_root)) !== descriptor.sandbox_dir
     ) {
       throw capability(
-        `The Codex member is not settled: its Stop receipt or clean sandbox is missing. Hook events: ${JSON.stringify(codex.events)}`,
+        `The Codex member is not settled: its Stop receipt or clean sandbox is missing. Hook events: ${JSON.stringify(events)}`,
       )
     }
     // Some app-server builds do not run SessionEnd on archive. We own this
@@ -235,5 +215,5 @@ export async function runWorkspace(
     }
     await runAtomicHook(end, policy, invocation)
   })
-  return { descriptor: stopped, thread, turn, hooks: codex.events }
+  return { descriptor: stopped, thread, turn, hooks: events }
 }
