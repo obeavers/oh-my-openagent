@@ -45,9 +45,7 @@ export async function registerAtomicRuntime(
 ): Promise<void> {
   const { cwd, settings } = binding
   const environment = atomicEnvironment(process.env)
-  const daemon = import.meta.url.endsWith(".ts")
-    ? import.meta.resolve("@oh-my-opencode/atomic-broker/cli")
-    : new URL("./omo-atomic-broker.js", import.meta.url)
+  const daemon = import.meta.resolve("#omo-atomic-broker")
   const connection = await connectAtomicBackend({
     brokerDirectory: process.env.OMO_ATOMIC_BROKER_DIR,
     localJournal: () =>

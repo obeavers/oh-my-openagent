@@ -482,7 +482,7 @@ export async function buildExtension(options = {}) {
   const omoSdkInputs = await buildEntry(omoSdkEntryPath, omoSdkOutput, buildDefines, sdkExternalSpecifiers)
   const mainInputs = await buildEntry(entryPath, output, buildDefines)
   const atomicBrokerInputs = await buildEntry(
-    join(repoRoot, "packages/atomic-broker/src/cli.ts"),
+    join(packageRoot, "src/components/atomic/broker.ts"),
     join(dirname(output), ATOMIC_BROKER_NAME),
     buildDefines,
     sdkExternalSpecifiers,
