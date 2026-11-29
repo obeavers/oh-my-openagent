@@ -224,6 +224,28 @@ test("exhausted lock contention reports lock_timeout without dropping the head",
   expect(pending.map(({ event, state }) => [event.verb, state])).toEqual([["session-start", "queued"]])
 })
 
+test("a lane halted by exhausted lock contention resumes once the lock frees", async () => {
+  // given
+  let contended = true
+  const { coordinator, requests } = setup(async () => {
+    if (contended) throw lockTimeout()
+    return () => {}
+  })
+  const limited = { ...session, timeoutMs: 40 }
+  coordinator.open(limited)
+  coordinator.enqueue(limited, { ...base, verb: "session-start" })
+  const halted = await coordinator.flush(limited)
+
+  // when
+  contended = false
+  coordinator.enqueue(limited, { ...base, verb: "user-prompt" })
+  const resumed = await coordinator.flush(limited)
+
+  // then
+  expect([halted, resumed]).toEqual([false, true])
+  expect(requests).toHaveLength(2)
+})
+
 test("an uncertain dispatch leaves the failed head and its followers pending in order", async () => {
   // given
   const { coordinator, requests, warnings, invalidations } = setup(undefined, () => exited("", 4, "hook failed"))
