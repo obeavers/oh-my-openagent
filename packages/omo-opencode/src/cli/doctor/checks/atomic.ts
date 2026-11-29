@@ -6,6 +6,7 @@ import { findInstalledOpenCodeRecorder, openCodeRecordingOwner } from "../../../
 import { loadOmoOpenCodeConfigChain } from "../../../plugin-config/omo-config-chain"
 import { loadOpencodePlugins } from "../../../shared/load-opencode-plugins"
 import type { CheckResult } from "../framework/types"
+import { atomicCapabilityDetails } from "./atomic-capability-details"
 
 const name = "Atomic"
 const run = promisify(execFile)
@@ -108,6 +109,7 @@ export async function checkAtomic(): Promise<CheckResult> {
       `Recording owner (local configuration): ${owner}`,
       `Index stale: ${status?.needs_reindex ?? "unknown"}`,
       `Platform: ${process.platform}`,
+      ...(await atomicCapabilityDetails(ready.client)),
       "Recording attribution in a shared checkout is approximate.",
       ...(status === undefined
         ? []
