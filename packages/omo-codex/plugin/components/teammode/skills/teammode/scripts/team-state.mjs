@@ -356,15 +356,23 @@ export function validateTeam(team) {
     throw new Error("Unrecognized team worktree provider.")
   }
   for (const member of team.members) {
-    if ((member.provider !== undefined && member.provider !== "git") ||
-        (member.worktree?.provider !== undefined && member.worktree.provider !== "git")) {
+    if (
+      (member.provider !== undefined && member.provider !== "git") ||
+      (member.worktree?.provider !== undefined && member.worktree.provider !== "git")
+    ) {
       throw new Error(`Unrecognized worktree provider for member ${member.id}.`)
     }
     if (!Object.hasOwn(member, "workspace")) continue
     const item = member.workspace
-    if (!item || item.provider !== "atomic" || item.schema_version !== 1 ||
-        team.transport !== "codex_app" ||
-        member.worktree?.path || member.worktree?.branch || item.sandbox_dir !== member.cwd) {
+    if (
+      !item ||
+      item.provider !== "atomic" ||
+      item.schema_version !== 1 ||
+      team.transport !== "codex_app" ||
+      member.worktree?.path ||
+      member.worktree?.branch ||
+      item.sandbox_dir !== member.cwd
+    ) {
       throw new Error(`Unrecognized or conflicting Atomic workspace metadata for member ${member.id}.`)
     }
   }
@@ -495,7 +503,10 @@ export async function readTeam(dir) {
   for (const member of team.members) {
     if (member.workspace) {
       await workspaceCommand(dir, {
-        operation: "validate", team: team.teamId, member: member.id, descriptor: member.workspace,
+        operation: "validate",
+        team: team.teamId,
+        member: member.id,
+        descriptor: member.workspace,
       })
     }
   }

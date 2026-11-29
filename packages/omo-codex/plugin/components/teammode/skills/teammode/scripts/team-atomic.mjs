@@ -3,15 +3,16 @@ import { existsSync } from "node:fs"
 import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 
-const bundle = [
-  "../../../components/atomic/dist/cli.js",
-  "../../../../atomic/dist/cli.js",
-].map((path) => fileURLToPath(new URL(path, import.meta.url))).find(existsSync)
+const bundle = ["../../../components/atomic/dist/cli.js", "../../../../atomic/dist/cli.js"]
+  .map((path) => fileURLToPath(new URL(path, import.meta.url)))
+  .find(existsSync)
 
 export async function workspaceCommand(cwd, input, allocated) {
   if (!bundle) throw new Error("Atomic runtime bundle is missing; reinstall the OmO Codex plugin.")
   const child = spawn(process.execPath, [bundle, "workspace", "--input-json", JSON.stringify(input)], {
-    cwd, stdio: ["pipe", "pipe", "inherit"], shell: false,
+    cwd,
+    stdio: ["pipe", "pipe", "inherit"],
+    shell: false,
   })
   const exited = new Promise((resolve, reject) => {
     child.once("error", reject)
@@ -34,7 +35,11 @@ export async function workspaceCommand(cwd, input, allocated) {
     const code = await exited
     if (code === 0 && result?.ok === true) return result.result
     const failure = result?.error
-    throw new Error(failure ? `${failure.code}: ${failure.message} ${failure.recovery}` : `Atomic workspace exited without a receipt (${code}).`)
+    throw new Error(
+      failure
+        ? `${failure.code}: ${failure.message} ${failure.recovery}`
+        : `Atomic workspace exited without a receipt (${code}).`,
+    )
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       child.stdin.end()

@@ -11,7 +11,9 @@ test("#given one team lead #when two members and a replacement allocate #then ea
 
   // when
   const [first, peer, next] = [
-    workspaceOwnerSession(alpha, initial), workspaceOwnerSession(beta, initial), workspaceOwnerSession(alpha, replacement),
+    workspaceOwnerSession(alpha, initial),
+    workspaceOwnerSession(beta, initial),
+    workspaceOwnerSession(alpha, replacement),
   ] as const
 
   // then

@@ -10,7 +10,11 @@ import type { TeamAtomicWorkspaces } from "./atomic-member-workspace"
 export type RetainedTeamWorkspace = { readonly id: string; readonly reason: string }
 
 export async function cleanupAtomicMemberWorkspace(
-  member: { readonly atomic_workspace: AtomicWorkspaceDescriptor; readonly sessionId?: string; readonly neverLaunched?: boolean },
+  member: {
+    readonly atomic_workspace: AtomicWorkspaceDescriptor
+    readonly sessionId?: string
+    readonly neverLaunched?: boolean
+  },
   atomic?: TeamAtomicWorkspaces,
 ): Promise<RetainedTeamWorkspace | undefined> {
   const id = member.atomic_workspace.workspace_id

@@ -7,12 +7,17 @@ import { digest } from "./workspace-paths"
 import { workspaceFixture } from "./workspace-test-fixture"
 
 let fixture: Awaited<ReturnType<typeof workspaceFixture>>
-beforeEach(async () => { fixture = await workspaceFixture() })
-afterEach(async () => { await fixture.dispose() })
+beforeEach(async () => {
+  fixture = await workspaceFixture()
+})
+afterEach(async () => {
+  await fixture.dispose()
+})
 
 const state = () => join(fixture.home, ".omo", "atomic", "state", digest(fixture.repository))
 const stop = (id: string) => fixture.service.stop(id, async () => undefined)
-const adopt = (id: string) => fixture.service.adopt(id, { owner: { host: { pid: process.pid } }, sessionId: "lead", executor: "pi" })
+const adopt = (id: string) =>
+  fixture.service.adopt(id, { owner: { host: { pid: process.pid } }, sessionId: "lead", executor: "pi" })
 
 async function simulatePriorOwner(descriptor: AtomicWorkspaceDescriptor, hostname?: string) {
   const path = join(descriptor.base_dir, ".omo-isolation-owner.json")
@@ -35,7 +40,9 @@ for (const status of ["alive", "unknown", "foreign"] as const) {
     await expect(adopt(descriptor.workspace_id)).rejects.toMatchObject({ code: "ownership_mismatch" })
     // then
     expect(await fixture.service.load(descriptor.workspace_id)).toEqual(prior)
-    expect(await readFile(join(descriptor.base_dir, ".omo-isolation-owner.json")).then(digest)).toBe(prior.owner_marker_hash)
+    expect(await readFile(join(descriptor.base_dir, ".omo-isolation-owner.json")).then(digest)).toBe(
+      prior.owner_marker_hash,
+    )
   })
 }
 
@@ -52,15 +59,22 @@ for (const lifecycle of ["active", "ended", "interrupted-adoption"] as const) {
       await expect(adopt(id)).rejects.toBeInstanceOf(Error)
       const interrupted = await fixture.service.load(id)
       expect(interrupted.owner).toEqual(prior.owner)
-      expect(await readFile(join(descriptor.base_dir, ".omo-isolation-owner.json")).then(digest)).toBe(interrupted.pending_adoption?.marker_hash)
+      expect(await readFile(join(descriptor.base_dir, ".omo-isolation-owner.json")).then(digest)).toBe(
+        interrupted.pending_adoption?.marker_hash,
+      )
       fixture.faults.failRenew = false
     }
     // when
     const result = await adopt(id)
     // then
-    expect(result).toMatchObject({ kind: "resumed", cwd: descriptor.sandbox_dir, descriptor: {
-      phase: "running", owner: { host: { pid: process.pid } },
-    } })
+    expect(result).toMatchObject({
+      kind: "resumed",
+      cwd: descriptor.sandbox_dir,
+      descriptor: {
+        phase: "running",
+        owner: { host: { pid: process.pid } },
+      },
+    })
     const updated = await fixture.service.setChild(id, { kind: "process", pid: 42 })
     expect(updated.pending_adoption).toBeUndefined()
     if (lifecycle === "ended") expect(updated.lifecycle_run_id).not.toBe(descriptor.lifecycle_run_id)
@@ -68,7 +82,16 @@ for (const lifecycle of ["active", "ended", "interrupted-adoption"] as const) {
   })
 }
 
-for (const phase of ["allocating", "reviewing", "promoting", "promoted", "retained", "cleanup_pending", "cleaned", "indeterminate"] as const) {
+for (const phase of [
+  "allocating",
+  "reviewing",
+  "promoting",
+  "promoted",
+  "retained",
+  "cleanup_pending",
+  "cleaned",
+  "indeterminate",
+] as const) {
   test(`recovers ${phase} for settlement without resuming a child`, async () => {
     // given
     const { descriptor } = await fixture.prepare()
@@ -91,7 +114,11 @@ test("refuses a dirty input before allocating a sandbox or descriptor", async ()
   expect(fixture.ids()).toEqual([])
 })
 
-for (const [fault, phase] of [["failCreate", "allocating"], ["badMarker", "allocating"], ["failBegin", "created"]] as const) {
+for (const [fault, phase] of [
+  ["failCreate", "allocating"],
+  ["badMarker", "allocating"],
+  ["failBegin", "created"],
+] as const) {
   test(`persists ${phase} when ${fault} interrupts admission`, async () => {
     // given
     fixture.faults[fault] = true
@@ -112,9 +139,13 @@ test("locks independently attached services to the same canonical repository", a
   const release = await acquire({ timeoutMs: 100 })
   // when
   try {
-    await expect(fixture.service.acquireRecordingLock({
-      checkout: fixture.repository, timeoutMs: 20, signal: AbortSignal.timeout(500),
-    })).rejects.toMatchObject({ code: "lock_timeout" })
+    await expect(
+      fixture.service.acquireRecordingLock({
+        checkout: fixture.repository,
+        timeoutMs: 20,
+        signal: AbortSignal.timeout(500),
+      }),
+    ).rejects.toMatchObject({ code: "lock_timeout" })
   } finally {
     release()
   }
@@ -134,7 +165,9 @@ for (const owner of ["unknown", "dead"] as const) {
     // when
     const result = await fixture.service.sweep()
     // then
-    expect(result).toEqual([{ kind: "retained", workspaceId: id, reason: owner === "dead" ? "unpromoted_changes" : "owner_unknown" }])
+    expect(result).toEqual([
+      { kind: "retained", workspaceId: id, reason: owner === "dead" ? "unpromoted_changes" : "owner_unknown" },
+    ])
     expect(await readFile(join(descriptor.sandbox_dir, "turn.txt"), "utf8")).toBe("synthetic fixture\n")
   })
 }

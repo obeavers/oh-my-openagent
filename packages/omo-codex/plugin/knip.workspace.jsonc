@@ -15,6 +15,8 @@
         "scripts/sync-hook-status-messages.mjs",
         "scripts/build-bundled-mcp-runtimes.mjs",
         "scripts/build-components.mjs",
+        "components/atomic/guide/scripts/atomic.mjs",
+        "components/atomic/src/cli.ts",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
         "test/aggregate-plugin-fixture.mjs",
@@ -37,6 +39,8 @@
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
         "vitest",
       ],
+      // Atomic starts the user's installed Codex host, not an npm dependency.
+      "ignoreBinaries": ["codex"],
     }
   },
   "preExistingExports": {

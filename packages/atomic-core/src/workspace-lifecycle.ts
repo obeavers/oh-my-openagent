@@ -4,21 +4,34 @@ import type { AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 import { workspaceError } from "./workspace-paths"
 
 export function lifecycleMatches(run: LifecycleRun, descriptor: AtomicWorkspaceDescriptor) {
-  return run.owner_agent === "omo" && run.owner_session_id === descriptor.session_id &&
-    run.executor_agent === descriptor.executor && run.work_item_id === descriptor.work_item &&
-    run.view === descriptor.view && run.workdir === descriptor.sandbox_dir &&
+  return (
+    run.owner_agent === "omo" &&
+    run.owner_session_id === descriptor.session_id &&
+    run.executor_agent === descriptor.executor &&
+    run.work_item_id === descriptor.work_item &&
+    run.view === descriptor.view &&
+    run.workdir === descriptor.sandbox_dir &&
     (descriptor.lifecycle_run_id === undefined || run.run_id === descriptor.lifecycle_run_id)
+  )
 }
 
 export async function workspaceLifecycle(client: AtomicClient, descriptor: AtomicWorkspaceDescriptor) {
   const result = await client.lifecycleStatus({ cwd: descriptor.repository_root })
   const found = [...result.lifecycles, ...result.stale_lifecycles]
     .map((run) => LifecycleRunSchema.parse(run))
-    .filter((run) => run.view === descriptor.view || run.workdir === descriptor.sandbox_dir ||
-      run.run_id === descriptor.lifecycle_run_id)
+    .filter(
+      (run) =>
+        run.view === descriptor.view ||
+        run.workdir === descriptor.sandbox_dir ||
+        run.run_id === descriptor.lifecycle_run_id,
+    )
   const run = found[0]
   if (found.length > 1 || (run !== undefined && !lifecycleMatches(run, descriptor))) {
-    throw workspaceError("ownership_mismatch", "workspace lifecycle", "Conflicting lifecycle ownership; the workspace was retained.")
+    throw workspaceError(
+      "ownership_mismatch",
+      "workspace lifecycle",
+      "Conflicting lifecycle ownership; the workspace was retained.",
+    )
   }
   return run
 }

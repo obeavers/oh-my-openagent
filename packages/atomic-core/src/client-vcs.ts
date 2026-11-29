@@ -22,11 +22,17 @@ const READ = { sideEffectsPossible: false }
 export type AtomicVcsOperations = {
   status(call: AtomicCallOptions): Promise<AtomicStatus>
   diff(call: AtomicCallOptions): Promise<AtomicDiff>
-  log(call: AtomicCallOptions & { readonly limit?: number; readonly view?: string; readonly all?: boolean }): Promise<readonly AtomicLogEntry[]>
+  log(
+    call: AtomicCallOptions & { readonly limit?: number; readonly view?: string; readonly all?: boolean },
+  ): Promise<readonly AtomicLogEntry[]>
   change(call: AtomicCallOptions & { readonly hash: string }): Promise<AtomicChange>
   viewList(call: AtomicCallOptions): Promise<AtomicViewList>
-  triageReview(call: AtomicCallOptions & { readonly view?: string; readonly into?: string }): Promise<AtomicTriageReview>
-  triageCandidates(call: AtomicCallOptions & { readonly view?: string; readonly into?: string }): Promise<AtomicTriageCandidates>
+  triageReview(
+    call: AtomicCallOptions & { readonly view?: string; readonly into?: string },
+  ): Promise<AtomicTriageReview>
+  triageCandidates(
+    call: AtomicCallOptions & { readonly view?: string; readonly into?: string },
+  ): Promise<AtomicTriageCandidates>
 }
 
 function triageArgs(command: "review" | "candidates", call: { readonly view?: string; readonly into?: string }) {
@@ -66,7 +72,10 @@ export function createVcsOperations(run: AtomicRunner): AtomicVcsOperations {
       return parseJsonContract(AtomicTriageReviewSchema, stdout, { operation: "triage review", ...READ })
     },
     async triageCandidates(call) {
-      const stdout = await run({ operation: "triage candidates", args: triageArgs("candidates", call), mutation: false }, call)
+      const stdout = await run(
+        { operation: "triage candidates", args: triageArgs("candidates", call), mutation: false },
+        call,
+      )
       return parseJsonContract(AtomicTriageCandidatesSchema, stdout, { operation: "triage candidates", ...READ })
     },
   }

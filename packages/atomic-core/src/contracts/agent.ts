@@ -29,9 +29,7 @@ export const AtomicAgentStatusSchema = z.object({
   agents: z.array(
     z.object({ name: z.string(), display_name: z.string(), detected: z.boolean(), hooks_installed: z.boolean() }),
   ),
-  sessions: z.array(
-    z.looseObject({ session_id: z.string(), agent_display_name: z.string(), active: z.boolean() }),
-  ),
+  sessions: z.array(z.looseObject({ session_id: z.string(), agent_display_name: z.string(), active: z.boolean() })),
   totals: z.object({ sessions: z.number(), turns: z.number(), files_touched: z.number() }),
   hook_health: z
     .array(z.looseObject({ name: z.string(), last_fired: z.string().nullable(), last_error: z.string().nullable() }))

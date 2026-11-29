@@ -9,7 +9,12 @@ import { getRuntimeStateDir, resolveBaseDir } from "../team-registry/paths"
 import { unregisterTeamSessionsByTeam } from "../team-session-registry"
 import { listActiveTeams, loadRuntimeState, saveRuntimeState, transitionRuntimeState } from "../team-state-store/store"
 import type { RuntimeState } from "../types"
-import { cleanupAtomicMemberWorkspace, DELETABLE_MEMBER_STATUSES, removeWorktrees, type RetainedTeamWorkspace } from "./shutdown-helpers"
+import {
+  cleanupAtomicMemberWorkspace,
+  DELETABLE_MEMBER_STATUSES,
+  removeWorktrees,
+  type RetainedTeamWorkspace,
+} from "./shutdown-helpers"
 import type { TeamAtomicWorkspaces } from "./atomic-member-workspace"
 import { unregisterTeamRunForSessionCleanup } from "./session-team-run-registry"
 
@@ -190,9 +195,9 @@ async function deleteTeamResources(
     const retained = await cleanupAtomicMemberWorkspace({ atomic_workspace, sessionId }, options?.atomic)
     if (retained) retainedWorkspaces.push(retained)
   }
-  const removedWorktrees = await removeWorktrees(runtimeState.members.flatMap((member) =>
-    member.atomic_workspace ? [] : [member.worktreePath],
-  ))
+  const removedWorktrees = await removeWorktrees(
+    runtimeState.members.flatMap((member) => (member.atomic_workspace ? [] : [member.worktreePath])),
+  )
 
   if (runtimeState.status !== "deleted") {
     await transitionRuntimeState(

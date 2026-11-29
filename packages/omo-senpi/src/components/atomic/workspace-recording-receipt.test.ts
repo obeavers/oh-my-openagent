@@ -15,7 +15,11 @@ test("requires an exact stopped-session receipt and a clean Atomic observation",
     // then
     await expect(verify("worker")).resolves.toMatchObject({ sessionId: "worker" })
     await expect(verify("other-worker")).rejects.toThrow("does not match")
-    await expect(receipt.verify("worker", async () => { throw new Error("recorder still live") })).rejects.toThrow("recorder still live")
+    await expect(
+      receipt.verify("worker", async () => {
+        throw new Error("recorder still live")
+      }),
+    ).rejects.toThrow("recorder still live")
     fixture.faults.dirty = true
     await expect(verify("worker")).rejects.toThrow("not clean")
     receipt.invalidate()

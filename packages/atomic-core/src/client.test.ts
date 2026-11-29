@@ -8,7 +8,12 @@ const call = { cwd: "/tmp/atomic-fixture/repo" }
 
 function clientReplaying(outcome: AtomicSpawnOutcome, version = SUPPORTED) {
   const replay = createReplaySpawn(() => outcome)
-  const client = createAtomicClient({ executable: "/opt/atomic/bin/atomic", spawn: replay.spawn, environment: {}, version })
+  const client = createAtomicClient({
+    executable: "/opt/atomic/bin/atomic",
+    spawn: replay.spawn,
+    environment: {},
+    version,
+  })
   return { client, requests: replay.requests }
 }
 
@@ -30,27 +35,128 @@ type ReadCase = {
 
 const READ_CASES: readonly ReadCase[] = [
   { name: "status", fixture: "status-json.txt", argv: ["status", "--json"], invoke: (c) => c.status(call) },
-  { name: "status with changes", fixture: "status-modified-json.txt", argv: ["status", "--json"], invoke: (c) => c.status(call) },
+  {
+    name: "status with changes",
+    fixture: "status-modified-json.txt",
+    argv: ["status", "--json"],
+    invoke: (c) => c.status(call),
+  },
   { name: "diff", fixture: "diff-json.txt", argv: ["diff", "--json"], invoke: (c) => c.diff(call) },
-  { name: "log", fixture: "log-json.txt", argv: ["log", "--format", "json", "--count=20"], invoke: (c) => c.log({ ...call, limit: 20 }) },
-  { name: "change", fixture: "change-json.txt", argv: ["change", "--format", "json", "--", "HASH"], invoke: (c) => c.change({ ...call, hash: "HASH" }) },
-  { name: "change with provenance", fixture: "change-provenance-json.txt", argv: ["change", "--format", "json", "--", "HASH"], invoke: (c) => c.change({ ...call, hash: "HASH" }) },
-  { name: "view list", fixture: "view-list-json.txt", argv: ["view", "list", "--json"], invoke: (c) => c.viewList(call) },
-  { name: "triage review", fixture: "triage-review-json.txt", argv: ["triage", "review", "--json", "--into=dev", "--", "feature"], invoke: (c) => c.triageReview({ ...call, view: "feature", into: "dev" }) },
-  { name: "query search", fixture: "query-search-json.txt", argv: ["query", "search", "--json", "--limit=5", "--", "greet"], invoke: (c) => c.querySearch({ ...call, query: "greet", limit: 5 }) },
-  { name: "query code", fixture: "query-code-json.txt", argv: ["query", "code", "--json", "--max-results=5", "--", "greet"], invoke: (c) => c.queryCode({ ...call, pattern: "greet", limit: 5 }) },
-  { name: "filtered query code", fixture: "query-code-json.txt", argv: ["query", "code", "--json", "--path-filter=src/*", "--file-type=ts", "--case-insensitive", "--", "-greet"], invoke: (c) => c.queryCode({ ...call, pattern: "-greet", pathFilter: "src/*", fileType: "ts", caseInsensitive: true }) },
-  { name: "triage candidates", fixture: "triage-candidates-json.txt", argv: ["triage", "candidates", "--json", "--into=dev", "--", "fixture-feature"], invoke: (c) => c.triageCandidates({ ...call, view: "fixture-feature", into: "dev" }) },
-  { name: "memory list", fixture: "memory-list-json.txt", argv: ["memory", "list", "--json", "--limit=20"], invoke: (c) => c.memoryList({ ...call, limit: 20 }) },
-  { name: "memory show", fixture: "memory-show-json.txt", argv: ["memory", "show", "--json", "--", "01m8ftn3zh35e1evsx9qj5jkzm"], invoke: (c) => c.memoryShow({ ...call, id: "01m8ftn3zh35e1evsx9qj5jkzm" }) },
-  { name: "query entities", fixture: "query-entities-json.txt", argv: ["query", "entities", "--json", "--", "src/greet.ts"], invoke: (c) => c.queryEntities({ ...call, filePath: "src/greet.ts" }) },
-  { name: "query neighbors", fixture: "query-neighbors-json.txt", argv: ["query", "neighbors", "--json", "--depth=2", "--", "urn:x"], invoke: (c) => c.queryNeighbors({ ...call, nodeId: "urn:x", depth: 2 }) },
-  { name: "vault context", fixture: "vault-context-json.txt", argv: ["vault", "context", "--json", "--files=src/a b.ts", "--limit=3", "--", "greet"], invoke: (c) => c.vaultContext({ ...call, query: ["greet"], files: ["src/a b.ts"], limit: 3 }) },
-  { name: "intent list", fixture: "intent-list-json.txt", argv: ["intent", "list", "--json"], invoke: (c) => c.intentList(call) },
-  { name: "intent show", fixture: "intent-show-json.txt", argv: ["intent", "show", "--json", "--", "FIXT::1"], invoke: (c) => c.intentShow({ ...call, id: "FIXT::1" }) },
-  { name: "agent status", fixture: "agent-status-json.txt", argv: ["agent", "status", "--json"], invoke: (c) => c.agentStatus(call) },
-  { name: "agent status with a session", fixture: "agent-status-session-json.txt", argv: ["agent", "status", "--json"], invoke: (c) => c.agentStatus(call) },
-  { name: "lifecycle status", fixture: "agent-lifecycle-status-json.txt", argv: ["agent", "lifecycle", "status", "--json"], invoke: (c) => c.lifecycleStatus(call) },
+  {
+    name: "log",
+    fixture: "log-json.txt",
+    argv: ["log", "--format", "json", "--count=20"],
+    invoke: (c) => c.log({ ...call, limit: 20 }),
+  },
+  {
+    name: "change",
+    fixture: "change-json.txt",
+    argv: ["change", "--format", "json", "--", "HASH"],
+    invoke: (c) => c.change({ ...call, hash: "HASH" }),
+  },
+  {
+    name: "change with provenance",
+    fixture: "change-provenance-json.txt",
+    argv: ["change", "--format", "json", "--", "HASH"],
+    invoke: (c) => c.change({ ...call, hash: "HASH" }),
+  },
+  {
+    name: "view list",
+    fixture: "view-list-json.txt",
+    argv: ["view", "list", "--json"],
+    invoke: (c) => c.viewList(call),
+  },
+  {
+    name: "triage review",
+    fixture: "triage-review-json.txt",
+    argv: ["triage", "review", "--json", "--into=dev", "--", "feature"],
+    invoke: (c) => c.triageReview({ ...call, view: "feature", into: "dev" }),
+  },
+  {
+    name: "query search",
+    fixture: "query-search-json.txt",
+    argv: ["query", "search", "--json", "--limit=5", "--", "greet"],
+    invoke: (c) => c.querySearch({ ...call, query: "greet", limit: 5 }),
+  },
+  {
+    name: "query code",
+    fixture: "query-code-json.txt",
+    argv: ["query", "code", "--json", "--max-results=5", "--", "greet"],
+    invoke: (c) => c.queryCode({ ...call, pattern: "greet", limit: 5 }),
+  },
+  {
+    name: "filtered query code",
+    fixture: "query-code-json.txt",
+    argv: ["query", "code", "--json", "--path-filter=src/*", "--file-type=ts", "--case-insensitive", "--", "-greet"],
+    invoke: (c) =>
+      c.queryCode({ ...call, pattern: "-greet", pathFilter: "src/*", fileType: "ts", caseInsensitive: true }),
+  },
+  {
+    name: "triage candidates",
+    fixture: "triage-candidates-json.txt",
+    argv: ["triage", "candidates", "--json", "--into=dev", "--", "fixture-feature"],
+    invoke: (c) => c.triageCandidates({ ...call, view: "fixture-feature", into: "dev" }),
+  },
+  {
+    name: "memory list",
+    fixture: "memory-list-json.txt",
+    argv: ["memory", "list", "--json", "--limit=20"],
+    invoke: (c) => c.memoryList({ ...call, limit: 20 }),
+  },
+  {
+    name: "memory show",
+    fixture: "memory-show-json.txt",
+    argv: ["memory", "show", "--json", "--", "01m8ftn3zh35e1evsx9qj5jkzm"],
+    invoke: (c) => c.memoryShow({ ...call, id: "01m8ftn3zh35e1evsx9qj5jkzm" }),
+  },
+  {
+    name: "query entities",
+    fixture: "query-entities-json.txt",
+    argv: ["query", "entities", "--json", "--", "src/greet.ts"],
+    invoke: (c) => c.queryEntities({ ...call, filePath: "src/greet.ts" }),
+  },
+  {
+    name: "query neighbors",
+    fixture: "query-neighbors-json.txt",
+    argv: ["query", "neighbors", "--json", "--depth=2", "--", "urn:x"],
+    invoke: (c) => c.queryNeighbors({ ...call, nodeId: "urn:x", depth: 2 }),
+  },
+  {
+    name: "vault context",
+    fixture: "vault-context-json.txt",
+    argv: ["vault", "context", "--json", "--files=src/a b.ts", "--limit=3", "--", "greet"],
+    invoke: (c) => c.vaultContext({ ...call, query: ["greet"], files: ["src/a b.ts"], limit: 3 }),
+  },
+  {
+    name: "intent list",
+    fixture: "intent-list-json.txt",
+    argv: ["intent", "list", "--json"],
+    invoke: (c) => c.intentList(call),
+  },
+  {
+    name: "intent show",
+    fixture: "intent-show-json.txt",
+    argv: ["intent", "show", "--json", "--", "FIXT::1"],
+    invoke: (c) => c.intentShow({ ...call, id: "FIXT::1" }),
+  },
+  {
+    name: "agent status",
+    fixture: "agent-status-json.txt",
+    argv: ["agent", "status", "--json"],
+    invoke: (c) => c.agentStatus(call),
+  },
+  {
+    name: "agent status with a session",
+    fixture: "agent-status-session-json.txt",
+    argv: ["agent", "status", "--json"],
+    invoke: (c) => c.agentStatus(call),
+  },
+  {
+    name: "lifecycle status",
+    fixture: "agent-lifecycle-status-json.txt",
+    argv: ["agent", "lifecycle", "status", "--json"],
+    invoke: (c) => c.lifecycleStatus(call),
+  },
 ]
 
 describe("atomic client read contracts (0.22.1 fixtures)", () => {
@@ -124,7 +230,9 @@ describe("atomic client failure mapping", () => {
 
   test("#given the same usage block with exit 0 #when log runs #then it still fails instead of parsing stdout", async () => {
     // given
-    const { client } = clientReplaying(exited(readFixture("log-json.txt"), 0, readFixture("usage-invalid-value.stderr.txt")))
+    const { client } = clientReplaying(
+      exited(readFixture("log-json.txt"), 0, readFixture("usage-invalid-value.stderr.txt")),
+    )
 
     // when
     const error = await rejection(client.log(call))

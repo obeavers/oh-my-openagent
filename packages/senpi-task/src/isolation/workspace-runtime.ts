@@ -10,10 +10,7 @@ import { isSpawnSpecV1, type TaskRecord } from "../state"
 import type { AtomicTaskWorkspace } from "./workspace-spec"
 import { atomicAllocationOwner } from "./workspace-lifecycle-owner"
 
-export async function verifyStoppedMemberRecording(
-  atomic: AtomicTaskWorkspacePort,
-  record: TaskRecord,
-): Promise<void> {
+export async function verifyStoppedMemberRecording(atomic: AtomicTaskWorkspacePort, record: TaskRecord): Promise<void> {
   const id = record.workspace?.descriptor.workspace_id
   if (id === undefined || atomic.verifyMemberRecording === undefined) {
     throw new Error("Atomic member settlement requires a recording receipt verifier.")
@@ -22,11 +19,15 @@ export async function verifyStoppedMemberRecording(
   if (current.lifecycle_ended) return
   const child = current.owner.child
   if (child === undefined) throw new Error("Atomic workspace member has no stamped child owner.")
-  if (child.kind === "process" && await processOwnerProbe.pidAlive(child.pid, null) !== "dead") {
+  if (child.kind === "process" && (await processOwnerProbe.pidAlive(child.pid, null)) !== "dead") {
     throw new Error("Atomic workspace member process has not been confirmed stopped.")
   }
   await atomic.verifyMemberRecording(current, record.child_session_id, async (recorderPid) => {
-    if (child.kind === "process" && recorderPid !== child.pid && await processOwnerProbe.pidAlive(recorderPid, null) !== "dead") {
+    if (
+      child.kind === "process" &&
+      recorderPid !== child.pid &&
+      (await processOwnerProbe.pidAlive(recorderPid, null)) !== "dead"
+    ) {
       throw new Error("Atomic workspace member recorder process has not been confirmed stopped.")
     }
   })
@@ -38,7 +39,9 @@ export type AtomicTaskWorkspacePort = {
   readonly resolveSource: (cwd: string, sessionId: string) => Promise<{ readonly cwd: string; readonly intent: string }>
   readonly recorder: (descriptor: AtomicWorkspaceDescriptor) => ExtensionFactory
   readonly verifyMemberRecording?: (
-    descriptor: AtomicWorkspaceDescriptor, childSessionId: string | undefined, verifyRecorderStopped: (pid: number) => Promise<void>,
+    descriptor: AtomicWorkspaceDescriptor,
+    childSessionId: string | undefined,
+    verifyRecorderStopped: (pid: number) => Promise<void>,
   ) => Promise<unknown>
 }
 
@@ -53,9 +56,11 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
   let warnedLegacyMerge = false
 
   function save(recordId: string, descriptor: AtomicWorkspaceDescriptor): void {
-    ports.store.mutate(recordId, (record) => record.workspace?.descriptor.workspace_id === descriptor.workspace_id
-      ? { ...record, workspace: { ...record.workspace, descriptor } }
-      : record)
+    ports.store.mutate(recordId, (record) =>
+      record.workspace?.descriptor.workspace_id === descriptor.workspace_id
+        ? { ...record, workspace: { ...record.workspace, descriptor } }
+        : record,
+    )
   }
 
   function shouldUseAtomic(spec: ManagerStartSpec) {
@@ -73,18 +78,27 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
       }
       const cwd = spec.cwd ?? ports.cwd
       try {
-        if (!warnedLegacyMerge && spec.team_role !== "member" &&
-            (spec.merge !== undefined || ports.config.isolation.merge !== "patch" || ports.config.isolation.commits !== "generic")) {
+        if (
+          !warnedLegacyMerge &&
+          spec.team_role !== "member" &&
+          (spec.merge !== undefined ||
+            ports.config.isolation.merge !== "patch" ||
+            ports.config.isolation.commits !== "generic")
+        ) {
           warnedLegacyMerge = true
           log("Atomic workspaces ignore legacy task isolation merge and commits settings")
         }
         const source = await atomic.resolveSource(cwd, spec.parent_session_id)
         const { cwd: childCwd, descriptor } = await atomic.service.prepare({
-          cwd: source.cwd, sessionId: atomicAllocationOwner(spec.parent_session_id),
-          executor: "pi", workItem: source.intent, leaseSeconds: atomic.settings.lease_seconds,
+          cwd: source.cwd,
+          sessionId: atomicAllocationOwner(spec.parent_session_id),
+          executor: "pi",
+          workItem: source.intent,
+          leaseSeconds: atomic.settings.lease_seconds,
         })
         const workspace: AtomicTaskWorkspace = {
-          provider: "atomic", descriptor,
+          provider: "atomic",
+          descriptor,
           apply: spec.apply ?? ports.config.isolation.apply,
           promotion: spec.team_role === "member" ? "manual" : atomic.settings.promotion,
         }
@@ -106,14 +120,26 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
       const workspace = ports.store.load(taskId)?.workspace
       if (workspace === undefined) return legacy.stamp(taskId, handle)
       if (atomic === undefined) return Promise.resolve()
-      const child = handle.hostSession !== undefined
-        ? { kind: "host-session" as const, socket: handle.hostSession.socket, session_path: handle.hostSession.sessionPath }
-        : handle.pid === undefined ? undefined : { kind: "process" as const, pid: handle.pid }
+      const child =
+        handle.hostSession !== undefined
+          ? {
+              kind: "host-session" as const,
+              socket: handle.hostSession.socket,
+              session_path: handle.hostSession.sessionPath,
+            }
+          : handle.pid === undefined
+            ? undefined
+            : { kind: "process" as const, pid: handle.pid }
       if (child === undefined) return Promise.resolve()
-      const operation = atomic.service.setChild(workspace.descriptor.workspace_id, child).then(
-        (descriptor) => save(taskId, descriptor),
-        (error: unknown) => log("Atomic task child owner stamp failed", { taskId, error: String(error) }),
-      ).finally(() => { if (stamps.get(taskId) === operation) stamps.delete(taskId) })
+      const operation = atomic.service
+        .setChild(workspace.descriptor.workspace_id, child)
+        .then(
+          (descriptor) => save(taskId, descriptor),
+          (error: unknown) => log("Atomic task child owner stamp failed", { taskId, error: String(error) }),
+        )
+        .finally(() => {
+          if (stamps.get(taskId) === operation) stamps.delete(taskId)
+        })
       stamps.set(taskId, operation)
       return operation
     },
@@ -139,17 +165,25 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
       if (workspace === undefined) return record
       if (atomic === undefined || record.spawn_spec === undefined || !isSpawnSpecV1(record.spawn_spec)) return undefined
       const { descriptor } = workspace
-      const sessionId = descriptor.session_id === record.parent_session_id
-        ? atomicAllocationOwner(record.parent_session_id, descriptor.workspace_id.slice("atomic-".length))
-        : descriptor.session_id
+      const sessionId =
+        descriptor.session_id === record.parent_session_id
+          ? atomicAllocationOwner(record.parent_session_id, descriptor.workspace_id.slice("atomic-".length))
+          : descriptor.session_id
       const result = await atomic.service.adopt(descriptor.workspace_id, {
-        owner: { host: { pid: ports.hostPid } }, sessionId, executor: descriptor.executor,
+        owner: { host: { pid: ports.hostPid } },
+        sessionId,
+        executor: descriptor.executor,
       })
       save(record.task_id, result.descriptor)
       if (result.kind === "settle_only") return undefined
-      return { ...record, workspace: { ...workspace, descriptor: result.descriptor }, spawn_spec: {
-        ...record.spawn_spec, cwd: result.cwd,
-      } }
+      return {
+        ...record,
+        workspace: { ...workspace, descriptor: result.descriptor },
+        spawn_spec: {
+          ...record.spawn_spec,
+          cwd: result.cwd,
+        },
+      }
     },
   }
 }

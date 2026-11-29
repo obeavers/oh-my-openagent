@@ -6,8 +6,10 @@ import { absent, directory, workspaceError, workspaceRoots } from "./workspace-p
 type LockRequest = { readonly timeoutMs: number; readonly signal?: AbortSignal }
 
 function busy(error: unknown): boolean {
-  return error instanceof Error &&
+  return (
+    error instanceof Error &&
     (("errcode" in error && error.errcode === 5) || ("code" in error && error.code === "SQLITE_BUSY"))
+  )
 }
 
 /** Take the team-state lock before this lock; never settle a recorder while holding it. */
@@ -42,7 +44,11 @@ export async function createAtomicMutationLock(input: { readonly home: string; r
           if (!busy(error)) throw error
           const remaining = deadline - performance.now()
           if (remaining <= 0) {
-            throw workspaceError("lock_timeout", "repository lock", "Another writer holds the repository mutation lock.")
+            throw workspaceError(
+              "lock_timeout",
+              "repository lock",
+              "Another writer holds the repository mutation lock.",
+            )
           }
           await delay(Math.min(25, remaining), undefined, { signal: request.signal })
         }
