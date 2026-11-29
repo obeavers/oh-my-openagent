@@ -36,6 +36,7 @@ export type TaskManager = {
     readonly sessionId: string
     readonly runId: string
     readonly workspaces: readonly string[]
+    readonly kind?: "tasks" | "teams"
   }): Promise<DagPromotion>
   recoverAtomicCompletion?(record: TaskRecord): Promise<TaskRecord>
   atomicTeamIsolation?(sessionId: string): Promise<boolean>

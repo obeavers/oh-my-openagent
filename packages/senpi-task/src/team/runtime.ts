@@ -75,13 +75,9 @@ export async function createTeam(
     intentId,
   )
   const teamRunId = runtimeState.teamRunId
-  if (isolate) {
-    const view = await deps.manager.startAtomicRun?.(
-      deps.leadSessionId,
-      teamRunId,
-      "teams",
-      spec.members.filter((m) => m.worktreePath !== undefined).length,
-    )
+  const isolatedCount = spec.members.filter((m) => m.worktreePath !== undefined).length
+  if (isolate && isolatedCount > 0) {
+    const view = await deps.manager.startAtomicRun?.(deps.leadSessionId, teamRunId, "teams", isolatedCount)
     if (view) await transitionRuntimeState(teamRunId, (state) => ({ ...state, atomic_run_view: view }), config)
   }
   await ensureTeamRuntimeDirs(
@@ -279,6 +275,37 @@ async function performDeleteTeam(teamRunId: string, deps: DeleteTeamDeps): Promi
   }
 
   const cancelledTaskIds = await cancelMemberTasks(teamRunId, runtimeDir, deps)
+
+  if (runtimeState.atomic_run_view !== undefined && runtimeState.leadSessionId !== undefined) {
+    const map = await readMemberTaskMap(runtimeDir)
+    const workspaces = [
+      ...new Set(
+        Object.entries(map).flatMap(([memberName, taskId]) => {
+          const task = deps.manager.get(taskId)
+          if (task?.name === memberTaskName(teamRunId, memberName) && task.workspace) {
+            return [task.workspace.descriptor.workspace_id]
+          }
+          const stateMember = runtimeState.members.find((member) => member.name === memberName)
+          return stateMember?.atomic_workspace ? [stateMember.atomic_workspace.workspace_id] : []
+        }),
+      ),
+    ]
+    if (workspaces.length > 0) {
+      try {
+        await deps.manager.finishAtomicRun?.({
+          sessionId: runtimeState.leadSessionId,
+          runId: teamRunId,
+          workspaces,
+          kind: "teams",
+        })
+      } catch (error) {
+        log("senpi-task team finishAtomicRun failed", {
+          teamRunId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+  }
 
   if (runtimeState.status !== "deleted") {
     await transitionRuntimeState(

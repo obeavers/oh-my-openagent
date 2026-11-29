@@ -53,6 +53,7 @@ export function registerPiRecording(
   pi: Pick<SenpiExtensionAPI, "on" | "cwd">,
   options: {
     readonly port: AtomicRecordingPort
+    readonly beforeClose?: () => Promise<void> | void
     readonly close?: (budget: { timeoutMs: number }) => Promise<void>
     readonly lifecycleRunId?: string
     readonly logger: ComponentLogger
@@ -248,6 +249,13 @@ export function registerPiRecording(
             await issueReceipt(current, AbortSignal.timeout(remaining))
         }
       } finally {
+        if (options.beforeClose !== undefined) {
+          try {
+            await options.beforeClose()
+          } catch {
+            // Best-effort pre-close flush must not skip closing the backend.
+          }
+        }
         await options.close?.({ timeoutMs: Math.max(0, Math.ceil(deadline - performance.now())) })
       }
     })()

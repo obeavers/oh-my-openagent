@@ -9,6 +9,9 @@ import { isRecord } from "./senpi-settings"
 
 export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "omo.js"),
+  join("extensions", "omo-atomic.js"),
+  join("extensions", "omo-atomic-broker.js"),
+  join("extensions", "atomic", "omo-atomic", "SKILL.md"),
   join("extensions", "omo-task.js"),
   join("extensions", "omo-computer-use.js"),
   join("extensions", "omo-memory-doctor.js"),
