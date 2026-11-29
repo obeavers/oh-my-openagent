@@ -223,6 +223,7 @@ describe("validatePluginConfig", () => {
       expect(result.config.atomic).toEqual({
         enabled: true,
         context: { enabled: true, limit: 2, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
+        why_timeout_ms: 1500,
         recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
         isolation: {
           enabled: true,
