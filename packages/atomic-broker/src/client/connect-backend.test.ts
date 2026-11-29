@@ -65,7 +65,7 @@ test.each([
     expect([socket, cli]).toEqual([socketCalls, localCalls])
   },
 )
-test("given an enabled repository when connecting through the public API then one real daemon serves context, recording, health and retire", async () => {
+async function daemonFixture() {
   const root = realpathSync(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "bc-"))),
     home = join(root, "h"),
     repo = join(root, "repo"),
@@ -80,23 +80,17 @@ test("given an enabled repository when connecting through the public API then on
     { mode: 0o700 },
   )
   const exitListener = createServer()
-  const exited = once(exitListener, "connection", { signal: AbortSignal.timeout(15000) })
-  void exited.catch(() => {})
   const listening = once(exitListener, "listening")
   exitListener.listen(0, "127.0.0.1")
   await listening
   const address = exitListener.address()
   if (!address || typeof address === "string") throw new Error("missing exit listener")
   const paths = await brokerPaths({ repository: repo, binaryPath, environment })
-  const raw = createBrokerConnection(paths, async () => {})
-  let backend: Awaited<ReturnType<typeof connectAtomicBackend>> | undefined
-  try {
-    expect((await inspectAtomicBroker(paths)).running).toBe(false)
-    expect(existsSync(paths.dir)).toBe(false)
-    backend = await connectAtomicBackend({
+  const connect = (transport: "cli" | "reactor" | "napi" = "cli") =>
+    connectAtomicBackend({
       cwd: repo,
       environment,
-      policy: { settings: { ...settings, binary_path: binaryPath }, authorized: true },
+      policy: { settings: { ...settings, binary_path: binaryPath, broker: { transport } }, authorized: true },
       platform: process.platform,
       spawn: spawnAtomicProcess,
       daemon: {
@@ -104,6 +98,22 @@ test("given an enabled repository when connecting through the public API then on
         args: [join(import.meta.dirname, "../__fixtures__/cli-child.ts"), String(address.port), "daemon"],
       },
     })
+  const daemonExit = () => {
+    const exited = once(exitListener, "connection", { signal: AbortSignal.timeout(15000) })
+    void exited.catch(() => {})
+    return exited
+  }
+  return { root, home, repo, paths, exitListener, connect, daemonExit }
+}
+test("given an enabled repository when connecting through the public API then one real daemon serves context, recording, health and retire", async () => {
+  const { root, home, repo, paths, exitListener, connect, daemonExit } = await daemonFixture()
+  const exited = daemonExit()
+  const raw = createBrokerConnection(paths, async () => {})
+  let backend: Awaited<ReturnType<typeof connectAtomicBackend>> | undefined
+  try {
+    expect((await inspectAtomicBroker(paths)).running).toBe(false)
+    expect(existsSync(paths.dir)).toBe(false)
+    backend = await connect()
     expect(backend.mode).toBe("broker")
     expect(backend.probe.kind).toBe("ready")
     expect((await inspectAtomicBroker(paths)).running).toBe(true)
@@ -162,3 +172,52 @@ test("given an enabled repository when connecting through the public API then on
     rmSync(root, { recursive: true, force: true })
   }
 }, 15000)
+test("given a transport the broker cannot verify when a client connects then the daemon keeps the CLI transport with the reason, and a client asking for another transport restarts it once", async () => {
+  const { root, repo, paths, exitListener, connect, daemonExit } = await daemonFixture()
+  const raw = createBrokerConnection(paths, async () => {})
+  const backends: Awaited<ReturnType<typeof connectAtomicBackend>>[] = []
+  try {
+    // given
+    const firstExit = daemonExit()
+    backends.push(await connect("napi"))
+    const first = await inspectAtomicBroker(paths)
+    if (!first.running) throw new Error("the first broker is not running")
+
+    // when
+    backends.push(await connect("cli"))
+    const [firstSocket] = await firstExit
+    firstSocket.destroy()
+    const second = await inspectAtomicBroker(paths)
+    if (!second.running) throw new Error("the second broker is not running")
+    backends.push(await connect("cli"))
+    const third = await inspectAtomicBroker(paths)
+
+    // then
+    expect(backends.map((backend) => [backend.mode, backend.probe.kind])).toEqual(Array(3).fill(["broker", "ready"]))
+    expect(first.transport).toEqual({
+      requested: "napi",
+      active: "cli",
+      reason: `libatomic-runtime.json not found in ${root}`,
+    })
+    expect(second.transport).toEqual({ requested: "cli", active: "cli" })
+    expect(second.pid).not.toBe(first.pid)
+    expect(third).toMatchObject({ running: true, pid: second.pid })
+    expect((await backends[2]?.scope(repo))?.view).toBe("main")
+  } finally {
+    for (const backend of backends) await backend.close({ timeoutMs: 250 })
+    if (existsSync(paths.owner)) {
+      const lastExit = daemonExit()
+      await raw.request("omo/retire", {})
+      const [socket] = await lastExit
+      socket.destroy()
+    }
+    exitListener.close()
+    raw.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 30000)
+test("given an unknown transport argument when the daemon CLI starts then it refuses before touching the repository", async () => {
+  await expect(
+    runAtomicBrokerCli(["daemon", "--repository=/missing/repository", "--transport=grpc"], {}),
+  ).rejects.toThrow("Unknown broker transport")
+})

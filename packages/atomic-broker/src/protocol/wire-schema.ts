@@ -1,7 +1,7 @@
 import * as z from "zod"
 import { isAbsolute } from "node:path"
 import { ATOMIC_HOOK_VERBS, ATOMIC_ERROR_CODES } from "@oh-my-opencode/atomic-core"
-import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
+import { OmoAtomicBrokerTransportSchema, OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { WireError } from "./wire-error"
 export const ATOMIC_BROKER_PROTOCOL_VERSION = 1,
   MAX_FRAME_BYTES = 8 * 1024 * 1024
@@ -95,6 +95,14 @@ export const ContextReply = z.object({
   cacheKey: key,
   cache: z.enum(["hit", "miss"]),
 })
+const TransportSelection = z.object({
+  requested: OmoAtomicBrokerTransportSchema,
+  active: OmoAtomicBrokerTransportSchema,
+  reason: z.string().optional(),
+  detail: z.string().optional(),
+  environment: z.record(z.string(), z.string()).optional(),
+})
+export type AtomicTransportSelection = z.infer<typeof TransportSelection>
 export const Ping = z.object({
   pid: z.number().int().positive(),
   nonce: key,
@@ -105,7 +113,12 @@ export const Ping = z.object({
     dev: z.number().optional(),
     ino: z.number().optional(),
   }),
-  broker: z.object({ protocol: z.object({ min: z.number(), max: z.number() }), version: key, repository: cwd }),
+  broker: z.object({
+    protocol: z.object({ min: z.number(), max: z.number() }),
+    version: key,
+    repository: cwd,
+    transport: TransportSelection.optional(),
+  }),
 })
 const command = z.object({
   operation: key,
