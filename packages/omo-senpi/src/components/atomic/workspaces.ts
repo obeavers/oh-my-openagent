@@ -11,7 +11,7 @@ import { workspaceRecordingReceipt } from "./workspace-recording-receipt"
 import type { AtomicContextService, AtomicRecordingJournal, AtomicRecordingSession } from "@oh-my-opencode/atomic-core"
 
 type WorkspaceOptions = Parameters<typeof createAtomicWorkspaceService>[0]
-const parameters = Type.Object(
+export const atomicWorkspaceParameters = Type.Object(
   {
     operation: Type.Union([Type.Literal("inspect"), Type.Literal("promote"), Type.Literal("cleanup")]),
     workspace_id: Type.String({ pattern: "^atomic-[0-9a-f]{32}$" }),
@@ -33,7 +33,7 @@ export async function registerAtomicWorkspaces(
       surface: NonNullable<ReturnType<typeof readAtomicSession>>,
     ) => AtomicRecordingSession["owner"]
   },
-): Promise<AtomicTaskWorkspacePort> {
+) {
   const { client, repositoryRoot } = options.service.authorization
   const service = await createAtomicWorkspaceService(options.service)
   const sessions = new Map<string, NonNullable<ReturnType<typeof readAtomicSession>>>()
@@ -49,17 +49,11 @@ export async function registerAtomicWorkspaces(
     const session = readAtomicSession(input)
     if (session !== undefined) sessions.delete(session.id)
   })
-  if (options.settings.enabled)
-    pi.registerTool({
-      name: "atomic_workspace",
-      label: "atomic_workspace",
-      description: "Inspect, promote, or clean up a settled Atomic workspace by its owned ID.",
-      parameters,
-      executionMode: "sequential",
-      async execute(_id: string, input: unknown, _signal: unknown, _update: unknown, eventCtx: unknown) {
+  const workspaceOperation = options.settings.enabled
+    ? async (input: unknown, eventCtx: unknown) => {
         try {
           const surface = readAtomicSession(eventCtx)
-          if (surface?.cwd !== options.cwd || !Value.Check(parameters, input)) {
+          if (surface?.cwd !== options.cwd || !Value.Check(atomicWorkspaceParameters, input)) {
             throw new AtomicError("invalid_input", { operation: "workspace", sideEffectsPossible: false })
           }
           const item = await service.load(input.workspace_id)
@@ -72,15 +66,16 @@ export async function registerAtomicWorkspaces(
               : input.operation === "promote"
                 ? await service.promote(item.workspace_id)
                 : await service.cleanup(item.workspace_id)
-          return { content: [{ type: "text", text: JSON.stringify(details) }], details }
+          return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details }
         } catch (error) {
           if (!(error instanceof Error)) throw error
           const details = { code: error instanceof AtomicError ? error.code : "workspace_unavailable" }
-          return { content: [{ type: "text", text: JSON.stringify(details) }], details, isError: true }
+          return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details, isError: true }
         }
-      },
-    })
+      }
+    : undefined
   return {
+    workspaceOperation,
     service,
     settings: options.settings,
     verifyMemberRecording: (descriptor, childSessionId, verifyRecorderStopped) =>
@@ -130,5 +125,5 @@ export async function registerAtomicWorkspaces(
       }
       return { cwd: ownedCwd, intent }
     },
-  }
+  } satisfies AtomicTaskWorkspacePort & { readonly workspaceOperation: typeof workspaceOperation }
 }

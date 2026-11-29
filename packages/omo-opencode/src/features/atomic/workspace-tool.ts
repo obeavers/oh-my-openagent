@@ -9,6 +9,8 @@ import { getRuntimeStateDir, resolveBaseDir } from "../team-mode/team-registry/p
 import { listActiveTeams, loadRuntimeState } from "../team-mode/team-state-store/store"
 import type { ActiveAtomicRuntime } from "./runtime"
 
+const workspaceIdPattern = /^atomic-[0-9a-f]{32}$/
+
 export function createAtomicWorkspaceTool(options: {
   readonly runtime: ActiveAtomicRuntime
   readonly atomic: TeamAtomicWorkspaces
@@ -20,10 +22,13 @@ export function createAtomicWorkspaceTool(options: {
     description: "Inspect, explicitly promote, or conservatively clean an owned Atomic team workspace.",
     args: {
       operation: tool.schema.enum(["inspect", "promote", "cleanup"]),
-      workspace_id: tool.schema.string().regex(/^atomic-[0-9a-f]{32}$/),
+      workspace_id: tool.schema.string().regex(workspaceIdPattern),
     },
     async execute({ operation, workspace_id: id }, ctx) {
       try {
+        if (typeof id !== "string" || !workspaceIdPattern.test(id)) {
+          throw new AtomicError("invalid_input", { operation, sideEffectsPossible: false })
+        }
         const scope = await runtime.scope(ctx.directory, ctx.abort)
         const service = await atomic.service()
         const workspace = await service.load(id)

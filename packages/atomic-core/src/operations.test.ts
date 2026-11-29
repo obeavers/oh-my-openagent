@@ -303,7 +303,10 @@ test.each([
   ["atomic_session", { operation: "show" }, false],
   ["atomic_session", { operation: "status" }, false],
   ["atomic_session", { operation: "attest_summary", pending: "parent" }, false],
+  ["atomic_workspace", { operation: "inspect" }, false],
+  ["atomic_workspace", { operation: "discard_recording", recording_key: "opencode:1" }, true],
 ] as const)("classifies %s %j as mutating=%s", (tool, input, mutates) => {
+  // given / when / then
   expect(atomicOperationMutates(tool, input)).toBe(mutates)
 })
 
@@ -336,6 +339,7 @@ test.each([
   ["atomic_query", { operation: "plan", plan: { schema_version: 1, steps: [{ type: "kg_enrich" }] } }],
   ["atomic_sync", { cwd: "/different-checkout" }],
   ["atomic_context", { limit: 6 }],
+  ["atomic_workspace", { operation: "discard_recording", recording_key: "opencode:9007199254740992" }],
 ] as const)("rejects invalid or conflicting %s arguments without spawning", async (tool, input) => {
   // given
   const { execute, requests } = setup(() => exited("unexpected spawn"))
