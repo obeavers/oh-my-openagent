@@ -5,7 +5,7 @@ import type { AtomicTriageReview } from "./contracts"
 import { AtomicError } from "./errors"
 import type { AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 import { workspaceError } from "./workspace-paths"
-import { fileProjection, promotionSnapshot, reviewedPaths, sameSet } from "./workspace-snapshot"
+import { fileProjection, promotionSnapshot, reviewedPaths, sameSet, sourceFilesVerified } from "./workspace-snapshot"
 import type { WorkspaceStore } from "./workspace-store"
 
 export type AtomicPromotionResult =
@@ -18,7 +18,7 @@ function verdict(review: AtomicTriageReview, descriptor: AtomicWorkspaceDescript
     review.inputs.feature === descriptor.view && review.inputs.target === descriptor.target_view &&
     review.inputs.view_merkle === state && sameSet(review.inputs.candidate_changes, candidates) &&
     sameSet(review.changes.map((change) => change.id), candidates) && review.summary.changes === candidates.length &&
-    review.inputs.closure_additions.length === 0 ? "approved" : "blocked"
+    review.inputs.closure_additions.every((hash) => candidates.includes(hash)) ? "approved" : "blocked"
 }
 
 function unchanged(
@@ -35,14 +35,19 @@ export async function promoteWorkspace(context: {
   readonly invalidate: (repository: string) => void
 }, descriptor: AtomicWorkspaceDescriptor): Promise<AtomicPromotionResult> {
   const { client, store } = context
+  const commands = client[workspaceCommands]
   const cwd = descriptor.repository_root
   const reviewCall = { cwd, view: descriptor.view, into: descriptor.target_view }
   const insertCall = { cwd, view: descriptor.view, target: descriptor.target_view }
   let current = await store.save({ ...descriptor, phase: "reviewing", operation_id: randomUUID() })
   let insertionStarted = false
+  let insertionCompleted = false
   let approved: AtomicWorkspaceDescriptor
   try {
     const before = await promotionSnapshot(client, descriptor)
+    if ((await commands.conflicts({ cwd })).length !== 0) {
+      throw workspaceError("promotion_conflict", "promotion", "The target already has conflicts.")
+    }
     const target = new Set(before.target.hashes)
     // The log is newest first. Insert dependencies before dependents without broadening the approved set.
     const candidates = before.source.hashes.filter((hash) => !target.has(hash)).reverse()
@@ -52,11 +57,22 @@ export async function promoteWorkspace(context: {
       current = await store.save({ ...current, phase: "stopped", retained_reason: "review_blocked" })
       return { kind: "blocked", descriptor: current, review: initialReview }
     }
-    const exact = await client[workspaceCommands].exactInsertSupported({ cwd })
+    const exact = await commands.exactInsertSupported({ cwd })
     const paths = await reviewedPaths(client, cwd, candidates)
+    const source = new Set(before.source.hashes)
+    // A previous promotion can have changed the target since this sandbox diverged.
+    const targetOnly = before.target.hashes.filter((hash) => !source.has(hash))
+    const targetPaths = new Set(await reviewedPaths(client, cwd, paths.length === 0 ? [] : targetOnly))
+    const comparablePaths = paths.filter((path) => !targetPaths.has(path))
     const files = await fileProjection(descriptor.sandbox_dir, paths)
-    const preview = await client[workspaceCommands].insertPreview(insertCall)
-    await store.event(current, { exact, preview, before, candidates, files: [...files] })
+    const targetBeforeFiles = await fileProjection(cwd, paths)
+    const receipt = descriptor.stopped_source
+    // Atomic can report a sibling edit as source dirt without changing its view or bytes.
+    if (!sourceFilesVerified({ status: before.sourceStatus, receipt, files, targetPaths })) {
+      throw workspaceError("invalid_input", "promotion", "The source working copy has unrecorded changes.")
+    }
+    const preview = await commands.insertPreview(insertCall)
+    await store.event(current, { exact, preview, before, candidates, files: [...files], targetBeforeFiles: [...targetBeforeFiles], targetOnly })
     if (!unchanged(before, await promotionSnapshot(client, descriptor))) {
       throw workspaceError("promotion_conflict", "promotion", "A view changed during review. Start a new review.")
     }
@@ -65,16 +81,31 @@ export async function promoteWorkspace(context: {
       current = await store.save({ ...current, phase: "stopped", retained_reason: "review_blocked" }, finalReview)
       return { kind: "blocked", descriptor: current, review: finalReview }
     }
+    const preInsert = await promotionSnapshot(client, descriptor)
+    const preInsertFiles = await fileProjection(descriptor.sandbox_dir, paths)
+    const preInsertTargetFiles = await fileProjection(cwd, paths)
+    if (!unchanged(before, preInsert) ||
+        !sourceFilesVerified({ status: preInsert.sourceStatus, receipt, files: preInsertFiles, targetPaths }) ||
+        paths.some((path) => files.get(path) !== preInsertFiles.get(path) || targetBeforeFiles.get(path) !== preInsertTargetFiles.get(path)) ||
+        (await commands.conflicts({ cwd })).length !== 0) {
+      throw workspaceError("promotion_conflict", "promotion", "The target or source changed before insertion. Start a new review.")
+    }
     current = await store.save({ ...current, phase: "promoting" }, finalReview)
     if (candidates.length > 0) {
       insertionStarted = true
-      await client[workspaceCommands].insertReviewed({ ...insertCall, exact, hashes: candidates })
+      await commands.insertReviewed({ ...insertCall, exact, hashes: candidates })
+      insertionCompleted = true
     }
     const after = await promotionSnapshot(client, descriptor)
+    const conflicts = await commands.conflicts({ cwd })
     const actual = await fileProjection(cwd, paths)
+    const afterSourceFiles = await fileProjection(descriptor.sandbox_dir, paths)
     if (!sameSet(after.target.hashes, [...before.target.hashes, ...candidates]) ||
         !sameSet(after.source.hashes, before.source.hashes) ||
-        after.source.state !== before.source.state || paths.some((path) => actual.get(path) !== files.get(path))) {
+        after.source.state !== before.source.state || conflicts.length !== 0 ||
+        !sourceFilesVerified({ status: after.sourceStatus, receipt, files: afterSourceFiles, targetPaths }) ||
+        paths.some((path) => afterSourceFiles.get(path) !== files.get(path)) ||
+        comparablePaths.some((path) => actual.get(path) !== files.get(path))) {
       throw workspaceError("operation_indeterminate", "promotion", "Inserted history or file content does not match the reviewed changes.", true)
     }
     approved = await store.save({
@@ -82,7 +113,7 @@ export async function promoteWorkspace(context: {
     })
   } catch (error) {
     const knownBeforeWrite = error instanceof AtomicError && !error.sideEffectsPossible
-    const uncertain = (insertionStarted && !knownBeforeWrite) ||
+    const uncertain = insertionCompleted || (insertionStarted && !knownBeforeWrite) ||
       (error instanceof AtomicError && error.code === "operation_indeterminate")
     await store.save({
       ...current, phase: uncertain ? "indeterminate" : "stopped",
