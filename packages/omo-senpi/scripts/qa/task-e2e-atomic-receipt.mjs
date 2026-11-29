@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { runDiamond } from "./task-e2e-atomic-diamond.mjs"
 
 export function runAtomicReceipt({ scenario, senpiBin, driveSenpi, env, pids }) {
   const { sandbox, stateDir } = scenario
@@ -37,6 +38,13 @@ export function runAtomicReceipt({ scenario, senpiBin, driveSenpi, env, pids }) 
     join(extensions, "receipt-lead.js"),
     `export default pi=>pi.on("session_start",()=>pi.appendEntry("omo-atomic:intent",${JSON.stringify(intent.id)}))`,
   )
+  if (process.env.TASK_E2E_ATOMIC_DIAMOND === "1")
+    return runDiamond({
+      scenario,
+      atomic,
+      enabled,
+      drive: () => driveSenpi(senpiBin, scenario, "Execute the diamond workflow", pids),
+    })
   const writers = Array.from({ length: 4 }, (_, index) => `receipt-worker-${index}`)
   const files = ["lead.txt", ...writers.map((name) => `${name}.txt`)]
   for (const file of files) writeFileSync(join(sandbox.cwd, file), "initial\n")
