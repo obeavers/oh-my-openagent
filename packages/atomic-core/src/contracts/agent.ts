@@ -87,5 +87,50 @@ export const AtomicLifecycleStatusSchema = z.object({
   turns: z.array(z.record(z.string(), z.unknown())),
 })
 
+export const AtomicSessionLedgerSchema = z.tuple([
+  z.looseObject({
+    session_id: z.string(),
+    turn_count: z.number().int().nonnegative(),
+    view_name: z.string().nullable().optional(),
+    parent_view: z.string().nullable().optional(),
+  }),
+  z.array(
+    z.looseObject({
+      session_id: z.string(),
+      turn_number: z.number().int().nonnegative(),
+      change_hashes: z.array(z.string()),
+      plan_id: z.string().nullable().optional(),
+    }),
+  ),
+])
+
 export type AtomicAgentStatus = z.infer<typeof AtomicAgentStatusSchema>
 export type AtomicLifecycleStatus = z.infer<typeof AtomicLifecycleStatusSchema>
+export type AtomicSessionLedger = z.infer<typeof AtomicSessionLedgerSchema>
+
+export type AtomicAttestSummary = {
+  readonly summary: string
+  readonly pending_work?: string
+  readonly ai_authored?: string
+  readonly human_authored?: string
+  readonly ai_sources?: string
+  readonly tools?: string
+}
+
+/** Atomic 0.22.1 reports authorship, not aggregate token usage or cost. */
+export function parseAtomicAttestSummary(stdout: string): AtomicAttestSummary {
+  const summary = stdout.trimEnd()
+  const value = (label: string) =>
+    summary
+      .split("\n")
+      .find((line) => line.startsWith(`${label}: `))
+      ?.slice(label.length + 2)
+  return {
+    summary,
+    pending_work: value("Pending work"),
+    ai_authored: value("AI-authored"),
+    human_authored: value("Human-authored"),
+    ai_sources: value("AI sources"),
+    tools: value("Tools"),
+  }
+}

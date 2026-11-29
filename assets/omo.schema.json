@@ -2836,6 +2836,12 @@
           },
           "additionalProperties": false
         },
+        "why_timeout_ms": {
+          "default": 1500,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1500
+        },
         "recording": {
           "default": {
             "enabled": true,
@@ -5526,6 +5532,11 @@
               },
               "additionalProperties": false
             },
+            "why_timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1500
+            },
             "recording": {
               "type": "object",
               "properties": {
@@ -8186,6 +8197,11 @@
               },
               "additionalProperties": false
             },
+            "why_timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1500
+            },
             "recording": {
               "type": "object",
               "properties": {
@@ -10845,6 +10861,11 @@
                 }
               },
               "additionalProperties": false
+            },
+            "why_timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1500
             },
             "recording": {
               "type": "object",
@@ -13512,6 +13533,11 @@
                 },
                 "additionalProperties": false
               },
+              "why_timeout_ms": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1500
+              },
               "recording": {
                 "type": "object",
                 "properties": {
@@ -16171,6 +16197,11 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "why_timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1500
                   },
                   "recording": {
                     "type": "object",
@@ -18832,6 +18863,11 @@
                     },
                     "additionalProperties": false
                   },
+                  "why_timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1500
+                  },
                   "recording": {
                     "type": "object",
                     "properties": {
@@ -21491,6 +21527,11 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "why_timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1500
                   },
                   "recording": {
                     "type": "object",
@@ -31527,6 +31568,11 @@
                 }
               },
               "additionalProperties": false
+            },
+            "why_timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1500
             },
             "recording": {
               "type": "object",

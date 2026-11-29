@@ -27,6 +27,7 @@ import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicTools } from "./tools"
 import { registerAtomicWorkspaces } from "./workspaces"
+import { registerSenpiWhyInjector } from "./why-injector"
 import { workspaceRecordingReceipt } from "./workspace-recording-receipt"
 
 const ENV_KEYS = [
@@ -70,6 +71,14 @@ export async function registerAtomicRuntime(
     return
   }
   const { client, repositoryRoot } = ready
+  registerSenpiWhyInjector(pi, {
+    client,
+    cwd,
+    repository: repositoryRoot,
+    timeoutMs: settings.why_timeout_ms,
+    vaultBudget: settings.context.enabled ? Math.min(1500, settings.context.budget_chars) : 0,
+    warn: (code) => ctx.logger.warn("Atomic Why reference skipped", { code }),
+  })
   const service = createAtomicContextService({
     client,
     policy: settings.context,

@@ -98,6 +98,7 @@ export const OmoAtomicSettingsLayerSchema = z
     /** Absolute path of the `atomic` executable; unset resolves `atomic` on PATH. Only the user config may set it. */
     binary_path: AtomicBinaryPathSchema,
     context: OmoAtomicContextSettingsLayerSchema,
+    why_timeout_ms: z.number().int().min(1).max(1500),
     recording: OmoAtomicRecordingSettingsLayerSchema,
     isolation: OmoAtomicIsolationLayerSchema,
     displacement: OmoAtomicDisplacementLayerSchema,
@@ -110,6 +111,7 @@ export const OmoAtomicSettingsSchema = z
     enabled: z.boolean().default(false),
     binary_path: AtomicBinaryPathSchema.optional(),
     context: OmoAtomicContextSettingsSchema.default(() => OmoAtomicContextSettingsSchema.parse({})),
+    why_timeout_ms: z.number().int().min(1).max(1500).default(1500),
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
     isolation: OmoAtomicIsolationSchema.default(() => OmoAtomicIsolationSchema.parse({})),
     displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({})),

@@ -223,8 +223,29 @@ test.each([
   ["atomic_intent", { title: "no operation" }, true],
   ["atomic_sync", {}, true],
   ["atomic_vcs", { operation: "candidates" }, false],
+  ["atomic_query", { operation: "callers", symbol: "createHooks" }, false],
+  ["atomic_query", { operation: "neighbors", node_id: "urn:x", depth: 2 }, false],
+  ["atomic_query", { operation: "plan" }, false],
+  ["atomic_session", { operation: "show" }, false],
+  ["atomic_session", { operation: "status" }, false],
+  ["atomic_session", { operation: "attest_summary", pending: "parent" }, false],
 ] as const)("classifies %s %j as mutating=%s", (tool, input, mutates) => {
   expect(atomicOperationMutates(tool, input)).toBe(mutates)
+})
+
+test("#given a pending parent #when summarizing attestations #then Atomic receives the selected and parent views", async () => {
+  // given
+  const summary = "Pending work: dev → parent\n\nNo authored changes in this view yet."
+  const { execute, requests } = setup(() => exited(`${summary}\n`))
+
+  // when
+  const result = await execute("atomic_session", { operation: "attest_summary", pending: "parent" })
+
+  // then
+  expect(result).toMatchObject({ summary, pending_work: "dev \u2192 parent" })
+  expect(requests.map(({ args }) => args)).toEqual([
+    ["agent", "attest", "--summary", "--no-color", "--view=dev", "--pending=parent"],
+  ])
 })
 
 test.each([
@@ -237,6 +258,8 @@ test.each([
   ["atomic_vcs", { operation: "add" }],
   ["atomic_vcs", { operation: "status", limit: 1 }],
   ["atomic_query", { operation: "entities", query: "needle", file_path: "source.ts" }],
+  ["atomic_query", { operation: "callers", symbol: "createHooks", depth: 2 }],
+  ["atomic_query", { operation: "plan", plan: { schema_version: 1, steps: [{ type: "kg_enrich" }] } }],
   ["atomic_sync", { cwd: "/different-checkout" }],
   ["atomic_context", { limit: 6 }],
 ] as const)("rejects invalid or conflicting %s arguments without spawning", async (tool, input) => {

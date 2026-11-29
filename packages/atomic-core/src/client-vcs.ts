@@ -1,10 +1,13 @@
 import {
+  type AtomicBlameLine,
   type AtomicChange,
   AtomicChangeSchema,
   type AtomicDiff,
   AtomicDiffSchema,
   type AtomicLogEntry,
   AtomicLogSchema,
+  type AtomicProvenanceTrace,
+  AtomicProvenanceTraceSchema,
   type AtomicStatus,
   AtomicStatusSchema,
   type AtomicTriageCandidates,
@@ -13,9 +16,10 @@ import {
   AtomicTriageReviewSchema,
   type AtomicViewList,
   AtomicViewListSchema,
+  parseAtomicBlame,
   parseJsonContract,
 } from "./contracts"
-import type { AtomicCallOptions, AtomicRunner } from "./client-runner"
+import { type AtomicCallOptions, type AtomicRunner, requireRepositoryRelativePath } from "./client-runner"
 
 const READ = { sideEffectsPossible: false }
 
@@ -26,6 +30,8 @@ export type AtomicVcsOperations = {
     call: AtomicCallOptions & { readonly limit?: number; readonly view?: string; readonly all?: boolean },
   ): Promise<readonly AtomicLogEntry[]>
   change(call: AtomicCallOptions & { readonly hash: string }): Promise<AtomicChange>
+  blame(call: AtomicCallOptions & { readonly path: string }): Promise<AtomicBlameLine[]>
+  provenanceTrace(call: AtomicCallOptions & { readonly hash: string }): Promise<AtomicProvenanceTrace>
   viewList(call: AtomicCallOptions): Promise<AtomicViewList>
   triageReview(
     call: AtomicCallOptions & { readonly view?: string; readonly into?: string },
@@ -62,6 +68,17 @@ export function createVcsOperations(run: AtomicRunner): AtomicVcsOperations {
       const args = ["change", "--format", "json", "--", call.hash]
       const stdout = await run({ operation: "change", args, mutation: false }, call)
       return parseJsonContract(AtomicChangeSchema, stdout, { operation: "change", ...READ })
+    },
+    async blame(call) {
+      const path = requireRepositoryRelativePath(call.path, "blame")
+      const args = ["blame", "--no-color", "--", path]
+      const stdout = await run({ operation: "blame", args, mutation: false }, call)
+      return parseAtomicBlame(stdout)
+    },
+    async provenanceTrace(call) {
+      const args = ["provenance", "trace", "--json", "--", call.hash]
+      const stdout = await run({ operation: "provenance trace", args, mutation: false }, call)
+      return parseJsonContract(AtomicProvenanceTraceSchema, stdout, { operation: "provenance trace", ...READ })
     },
     async viewList(call) {
       const stdout = await run({ operation: "view list", args: ["view", "list", "--json"], mutation: false }, call)
