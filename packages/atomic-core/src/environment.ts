@@ -12,6 +12,7 @@ const ATOMIC_ENVIRONMENT_KEYS = [
   "XDG_DATA_HOME",
   "XDG_CACHE_HOME",
   "XDG_STATE_HOME",
+  "ATOMIC_DAEMON_SOCKET",
 ] as const
 export function atomicEnvironment(source: Readonly<Record<string, string | undefined>>) {
   const result: Record<string, string> = {}

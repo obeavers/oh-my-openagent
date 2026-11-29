@@ -1,5 +1,5 @@
 export { connectAtomicBackend, type AtomicBackend } from "./client/connect-backend"
 export { inspectAtomicBroker } from "./client/inspect-broker"
 export { brokerPaths } from "./protocol/broker-paths"
-export { runAtomicBrokerCli } from "./cli"
+export { runAtomicBrokerCli } from "./run-cli"
 export type { AtomicRecorderHealth } from "./protocol/wire-schema"

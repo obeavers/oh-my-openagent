@@ -29,6 +29,7 @@ export type AtomicContextRequest = {
 }
 
 export type AtomicContextReference = {
+  readonly cacheKey?: string
   /** Untrusted reference material. Adapters must delimit it from instructions when injecting it. */
   readonly reference: string
   readonly stale: boolean

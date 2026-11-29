@@ -133,7 +133,7 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
             throw refusal("member_not_idle", "cleanup_incomplete")
           }
         }
-        const receipt = await drainSession(sessionId, { timeoutMs: 5000 })
+        const receipt = await drainSession(sessionId, { timeoutMs: runtime.settings.recording.timeout_ms })
         if (receipt.kind !== "drained") throw refusal(receipt.reason, "cleanup_incomplete")
         log("[atomic] Workspace recording drained", { workspaceId: id, sessionId, verbs: receipt.verbs })
       } else if (!member.neverLaunched) {

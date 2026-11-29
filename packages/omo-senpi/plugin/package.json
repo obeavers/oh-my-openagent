@@ -5,6 +5,7 @@
   "description": "OMO Senpi adapter packaged as one local-path Pi package.",
   "type": "module",
   "imports": {
+    "#omo-atomic-broker": "./extensions/omo-atomic-broker.js",
     "#omo-atomic-runtime": "./extensions/omo-atomic.js",
     "#omo-desktop-toolkit-runtime": "./extensions/omo-desktop-toolkit.js",
     "#omo-telemetry-posthog-runtime": "./extensions/omo-telemetry-posthog.js",

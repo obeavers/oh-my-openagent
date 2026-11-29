@@ -1,6 +1,6 @@
 # atomic-broker
 
-The broker is an authenticated, same-user local daemon for one canonical Atomic repository and identity environment. Its client is not registered with any adapter yet. All filesystem and socket access follows the user-scoped enable check.
+The broker is an authenticated, same-user local daemon for one canonical Atomic repository and identity environment. OpenCode, Senpi and Codex connect through its client. All filesystem and socket access follows the user-scoped enable check.
 
 | Directory | Responsibility |
 |---|---|

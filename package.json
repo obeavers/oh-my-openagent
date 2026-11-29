@@ -95,6 +95,7 @@
     "packages/omo-codex/marketplace.json",
     "packages/omo-codex/lazycodex-repository",
     "packages/omo-codex/plugin",
+    "packages/omo-codex/plugin/components/atomic/dist/cli.js",
     "packages/omo-codex/plugin/components/bootstrap/dist/cli.js",
     "packages/omo-codex/plugin/components/bootstrap/scripts/bootstrap.ps1",
     "packages/omo-codex/plugin/components/bootstrap/scripts/node-dispatch.ps1",

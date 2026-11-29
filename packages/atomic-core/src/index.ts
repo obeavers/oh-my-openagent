@@ -106,3 +106,4 @@ export type {
   RecordingSnapshot,
 } from "./recording-port"
 export { admitRecordingEvent, type RecordingSessionState } from "./recording-session"
+export { ownsRunCheckout } from "./run-view"

@@ -23,7 +23,8 @@ export function createRequestRouter(
   return async (request: BrokerRequest, signal: AbortSignal) => {
     switch (request.method) {
       case "atomic/probe":
-        return svc.probe.read((await locate(request.params.cwd)).cwd, request.params.refresh)
+        await locate(request.params.cwd)
+        return svc.probe.read(paths.repository, request.params.refresh)
       case "atomic/scope":
         return svc.scope.read((await locate(request.params.cwd)).cwd)
       case "atomic/context": {
@@ -45,6 +46,9 @@ export function createRequestRouter(
         if (session.checkout !== checkout || session.repository !== paths.repository) throw mismatch()
         return { admission: await svc.recording.record({ ...session, cwd }, event, eventId) }
       }
+      case "atomic/record.settle":
+        if ((await locate(request.params.cwd)).checkout !== paths.repository) throw mismatch()
+        return svc.recording.settleParent(request.params)
       case "atomic/record.flush":
         return svc.recording.flush(request.params, signal)
       case "atomic/health":

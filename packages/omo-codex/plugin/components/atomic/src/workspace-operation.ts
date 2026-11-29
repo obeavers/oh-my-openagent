@@ -7,7 +7,6 @@ import * as z from "zod"
 import {
   AtomicError,
   AtomicWorkspaceDescriptorSchema,
-  checkAtomicRecordingHealth,
   createAtomicWorkspaceService,
   type AtomicWorkspaceDescriptor,
 } from "../../../../../atomic-core/src/index"
@@ -20,7 +19,7 @@ import {
   readLaunchReceipt,
   recordManagedHook,
 } from "./managed-recording"
-import { probeCodexAtomic } from "./runtime-probe"
+import type { CodexBackendInvocation } from "./runtime-probe"
 import { runAtomicHook } from "./runtime"
 import { ownsWorkspaceSession, workspaceOwnerSession } from "./workspace-owner"
 
@@ -81,7 +80,11 @@ function readyDescriptor(value: AtomicWorkspaceDescriptor, actual: AtomicWorkspa
   }
 }
 
-export async function runWorkspace(raw: unknown, allocated: (descriptor: AtomicWorkspaceDescriptor) => Promise<void>) {
+export async function runWorkspace(
+  raw: unknown,
+  allocated: (descriptor: AtomicWorkspaceDescriptor) => Promise<void>,
+  invocation: CodexBackendInvocation,
+) {
   const parsed = request.safeParse(raw)
   if (!parsed.success)
     throw new AtomicError("invalid_input", { operation: "Codex workspace", sideEffectsPossible: false })
@@ -99,7 +102,10 @@ export async function runWorkspace(raw: unknown, allocated: (descriptor: AtomicW
     throw new AtomicError("ownership_mismatch", { operation: "Codex team lock", sideEffectsPossible: false })
   }
   const cwd = await realpath(process.cwd())
-  const probe = await probeCodexAtomic(cwd, policy)
+  const backend = await invocation.get(cwd, policy)
+  const probe = backend.probe
+  if (input.operation === "run" && backend.mode !== "broker")
+    throw capability("Codex managed recording requires the Atomic broker.")
   if (probe.kind === "unavailable") throw probe.error
   if (probe.kind !== "ready") {
     throw new AtomicError("unauthorized", { operation: "Codex workspace", sideEffectsPossible: false })
@@ -113,23 +119,12 @@ export async function runWorkspace(raw: unknown, allocated: (descriptor: AtomicW
   const service = await createAtomicWorkspaceService({
     home: homedir(),
     authorization: probe,
-    recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
-      if (!recorderEligible) return false
-      const receipts =
-        workspaceId === undefined
-          ? []
-          : (await codexManagedRecordingReceipts(repository)).filter((receipt) => receipt.workspace === workspaceId)
-      if (
-        (workspaceId !== undefined && receipts.length !== 1) ||
-        receipts.some((receipt) => receipt.pending !== undefined)
-      )
-        return false
-      return checkAtomicRecordingHealth(probe.client, {
-        cwd,
-        agent: "codex",
-        sessionId: receipts[0]?.session ?? sessionId,
-      })
-    },
+    recorderHealthy: async ({ sessionId, workspaceId }) =>
+      recorderEligible &&
+      (await backend.health(workspaceId === undefined ? sessionId : undefined)).healthy &&
+      !(await codexManagedRecordingReceipts(repository)).some(
+        (entry) => entry.pending !== undefined && (workspaceId === undefined || entry.workspace === workspaceId),
+      ),
     invalidateContext: () => undefined,
     warn: (message) => process.stderr.write(`${message}\n`),
     ownerProbe: {
@@ -194,13 +189,20 @@ export async function runWorkspace(raw: unknown, allocated: (descriptor: AtomicW
   if (!thread || !turn) throw capability("The member did not report a completed turn.")
   const stopped = await service.stop(descriptor.workspace_id, async () => {
     const receipt = await readLaunchReceipt(thread)
+    const port = backend.recording
+    if (!port) throw capability("The managed recorder is unavailable.")
+    const recordingKey = { sessionId: thread, generation: 1 }
+    const budget = { timeoutMs: policy.settings.recording.timeout_ms }
+    const flushed = await port.flush(recordingKey, budget)
     const status = await probe.client.status({ cwd: descriptor.sandbox_dir })
     if (
       !receipt ||
       receipt.nonce !== nonce ||
       receipt.workspace !== descriptor.workspace_id ||
-      receipt.pending ||
-      receipt.stoppedTurn !== turn ||
+      flushed.pending ||
+      flushed.blocked ||
+      flushed.failure ||
+      flushed.lastStoppedTurnId !== turn ||
       !status.clean ||
       status.entries.length ||
       status.view !== descriptor.view ||
@@ -219,12 +221,12 @@ export async function runWorkspace(raw: unknown, allocated: (descriptor: AtomicW
       transcript_path: null,
       reason: "other",
     } as const
-    await recordManagedHook(end, policy, nonce)
-    const ended = await readLaunchReceipt(thread)
-    if (!ended?.seen.includes("SessionEnd") || ended.pending) {
+    await recordManagedHook(end, policy, invocation, nonce)
+    const ended = await port.flush(recordingKey, budget)
+    if (!ended.ackedVerbs.includes("session-end") || ended.pending || ended.blocked || ended.failure) {
       throw capability("The closed Codex session has no completed Atomic SessionEnd receipt.")
     }
-    await runAtomicHook(end, policy)
+    await runAtomicHook(end, policy, invocation)
   })
   return { descriptor: stopped, thread, turn, hooks: codex.events }
 }

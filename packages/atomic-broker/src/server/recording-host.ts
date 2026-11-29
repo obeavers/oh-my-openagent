@@ -1,5 +1,7 @@
 import {
   admitRecordingEvent,
+  atomicRecordingJournalPath,
+  inspectAtomicRecordingJournal,
   AtomicError,
   ATOMIC_LANE_DRAIN_MS,
   createAtomicRecordingCoordinator,
@@ -35,6 +37,19 @@ export async function createRecordingHost(
     try {
       const unlock = await guard.recordingLock({ ...req, timeoutMs: Math.min(5000, req.timeoutMs) })
       try {
+        const session = req.session
+        if (session && session.agent !== "codex") {
+          const retained = await inspectAtomicRecordingJournal(
+            atomicRecordingJournalPath(session.agent),
+            paths.repository,
+          )
+          if (retained.some((entry) => entry.session.sessionId === session.sessionId)) {
+            throw new AtomicError("operation_indeterminate", {
+              operation: "retained recording journal head",
+              sideEffectsPossible: false,
+            })
+          }
+        }
         const leave = await checkoutGate(req.checkout, req.timeoutMs, req.signal)
         return () => {
           leave()
@@ -110,6 +125,8 @@ export async function createRecordingHost(
           acquire: () =>
             acquireLock({
               checkout: head.session.checkout,
+              recordingVerb: head.event.verb,
+              session: head.session,
               signal: AbortSignal.timeout(head.session.timeoutMs),
               timeoutMs: head.session.timeoutMs,
             }),
@@ -179,6 +196,11 @@ export async function createRecordingHost(
         if (e instanceof BacklogFull) return "degraded"
         throw e
       }
+    },
+    async settleParent(key: { sessionId: string; cwd: string; untracked: string[] }) {
+      await ready
+      if (closing || journal.status() !== "ok") throw unavailable("parent settle")
+      return engine.settleParent({ ...key, repository: paths.repository })
     },
     async flush(key: { sessionId: string; generation: number; timeoutMs: number }, signal?: AbortSignal) {
       await ready

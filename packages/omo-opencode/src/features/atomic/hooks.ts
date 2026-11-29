@@ -1,7 +1,6 @@
 import {
   AtomicError,
   createAtomicEditedFiles,
-  createAtomicRecordingCoordinator,
   type AtomicEditedFiles,
   type AtomicHookVerb,
   type AtomicRecordingEvent,
@@ -13,7 +12,6 @@ import { isRealUserTextPart } from "../../shared"
 import { log } from "../../shared/logger"
 import { createAtomicContextTransform } from "./context-transform"
 import { createOpenCodeRecordingFiles } from "./recording-files"
-import { acquireOpenCodeAtomicRecordingLock } from "./recording-lock"
 import type { ActiveAtomicRuntime } from "./runtime"
 import { bindWorkspaceRecording, closeWorkspaceRecording, takeWorkspaceBootstrap } from "./workspace-recording"
 
@@ -31,7 +29,7 @@ type Session = {
   readonly recording?: Promise<
     | {
         readonly session: AtomicRecordingSession
-        readonly enqueue: (event: AtomicRecordingEvent) => void
+        readonly enqueue: (event: AtomicRecordingEvent) => Promise<unknown>
         readonly explicitFiles: boolean
         readonly settleDeletedTask?: () => Promise<void>
       }
@@ -48,7 +46,6 @@ export function createOpenCodeAtomicHooks(options: {
   readonly ctx: Pick<PluginContext, "client" | "directory">
   readonly contextEnabled: boolean
   readonly recordingEnabled: boolean
-  readonly teamIsolationEnabled?: boolean
 }) {
   const { runtime, ctx } = options
   const sessions = new Map<string, Session>()
@@ -56,63 +53,7 @@ export function createOpenCodeAtomicHooks(options: {
   const initializing = new Set<Promise<unknown>>()
   let closed = false
   const recording =
-    options.recordingEnabled && runtime.ready.capabilities.recording && runtime.ready.identity === "present"
-      ? runtime
-          .recordingJournal()
-          .then((journal) => {
-            const coordinator = createAtomicRecordingCoordinator({
-              journal,
-              client: runtime.ready.client,
-              acquireLock: async (request) => {
-                const start = performance.now()
-                const releaseLegacy = await acquireOpenCodeAtomicRecordingLock(request)
-                if (
-                  !(options.teamIsolationEnabled && runtime.workspaceActive) &&
-                  !(runtime.settings.isolation?.enabled && runtime.settings.isolation.tasks)
-                )
-                  return releaseLegacy
-                try {
-                  const releaseWorkspace = await (
-                    await runtime.workspaceService()
-                  ).acquireRecordingLock({
-                    ...request,
-                    timeoutMs: Math.max(0, request.timeoutMs - (performance.now() - start)),
-                  })
-                  return () => {
-                    releaseWorkspace()
-                    releaseLegacy()
-                  }
-                } catch (error) {
-                  releaseLegacy()
-                  throw error
-                }
-              },
-              invalidateContext: runtime.context.invalidate,
-              warn: ({ session, error }) =>
-                log("[atomic] OpenCode recording failed", {
-                  sessionId: session.sessionId,
-                  code: error instanceof AtomicError ? error.code : "unexpected_error",
-                }),
-            })
-            runtime.recordingHealth(runtime.checkoutRoot, (sessionId, cwd) =>
-              coordinator.isHealthy({
-                repository: runtime.ready.repositoryRoot,
-                agent: "opencode",
-                sessionId,
-                cwd,
-              }),
-            )
-            runtime.bindParentRecorder?.(
-              (scope) => coordinator.settleParent({ repository: runtime.ready.repositoryRoot, ...scope }),
-              (sessionId) => coordinator.flush({ repository: runtime.ready.repositoryRoot, sessionId, generation: 1 }),
-            )
-            return coordinator
-          })
-          .catch((error: unknown) => {
-            log("[atomic] OpenCode recording journal unavailable", { error: String(error) })
-            return undefined
-          })
-      : undefined
+    options.recordingEnabled && runtime.ready.identity === "present" ? runtime.backend.recording : undefined
   const context =
     options.contextEnabled && runtime.settings.context.enabled
       ? createAtomicContextTransform(runtime, {
@@ -143,8 +84,6 @@ export function createOpenCodeAtomicHooks(options: {
         : directory
             .then(async (cwd) => {
               if (cwd === undefined) return undefined
-              const coordinator = await recording
-              if (coordinator === undefined) return undefined
               const scope = await runtime.scope(cwd, AbortSignal.timeout(2000))
               const owner = await runtime.recordingOwner(ctx.client, cwd)
               if (owner === "conflict" || owner === "unavailable")
@@ -190,7 +129,7 @@ export function createOpenCodeAtomicHooks(options: {
                   })
                   return undefined
                 }
-                const lane = await bindWorkspaceRecording(runtime, session, scope.workspace)
+                const lane = bindWorkspaceRecording(runtime, session, scope.workspace)
                 log("[atomic] Sandbox recording binding", {
                   sessionId,
                   workspaceId: scope.workspace.workspace_id,
@@ -214,16 +153,11 @@ export function createOpenCodeAtomicHooks(options: {
                   })
                   return false
                 })
-              coordinator.restore(repository, session.checkout)
-              return coordinator.open(session)
-                ? {
-                    session,
-                    explicitFiles: explicitFiles === true,
-                    enqueue: (event: AtomicRecordingEvent) => {
-                      coordinator.enqueue(session, event)
-                    },
-                  }
-                : undefined
+              return {
+                session,
+                explicitFiles: explicitFiles === true,
+                enqueue: (event: AtomicRecordingEvent) => recording.record(session, event),
+              }
             })
             .catch((error: unknown) => {
               log("[atomic] OpenCode recording binding failed", {
@@ -255,18 +189,25 @@ export function createOpenCodeAtomicHooks(options: {
     const recordFiles = verb === "stop" ? session.turn?.files.manifest() : undefined
     const admission = session.recording.then((bound) => {
       if (bound === undefined) return
-      bound.enqueue({
-        ...ids,
-        agent: "opencode",
-        verb,
-        payload: {
-          session_id: bound.session.sessionId,
-          cwd: bound.session.cwd,
-          timestamp,
-          ...payload,
-          ...(bound.explicitFiles && recordFiles !== undefined ? { record_files: recordFiles } : {}),
-        },
-      })
+      void bound
+        .enqueue({
+          ...ids,
+          agent: "opencode",
+          verb,
+          payload: {
+            session_id: bound.session.sessionId,
+            cwd: bound.session.cwd,
+            timestamp,
+            ...payload,
+            ...(bound.explicitFiles && recordFiles !== undefined ? { record_files: recordFiles } : {}),
+          },
+        })
+        .catch((error: unknown) =>
+          log("[atomic] OpenCode recording admission failed", {
+            sessionId: bound.session.sessionId,
+            code: error instanceof AtomicError ? error.code : "unexpected_error",
+          }),
+        )
     })
     initializing.add(admission)
     void admission.then(
@@ -453,20 +394,15 @@ export function createOpenCodeAtomicHooks(options: {
   function dispose() {
     closed = true
     context?.dispose()
-    const deadline = performance.now() + 5000
-    disposing ??= Promise.allSettled(initializing)
-      .then(() =>
-        Promise.all([
-          recording?.then((coordinator) => coordinator?.drain(Math.max(0, deadline - performance.now()))),
-          ...[...sessions.keys()].map(closeWorkspaceRecording),
-        ]),
-      )
-      .then(() => undefined)
-      .catch((error: unknown) =>
-        log("[atomic] OpenCode recording shutdown failed", {
-          error: error instanceof Error ? error.name : "unknown",
-        }),
-      )
+    disposing ??= (async () => {
+      await Promise.allSettled(initializing)
+      for (const id of sessions.keys()) closeWorkspaceRecording(id)
+      await runtime.backend.close({ timeoutMs: 5000 })
+    })().catch((error: unknown) =>
+      log("[atomic] OpenCode recording shutdown failed", {
+        error: error instanceof Error ? error.name : "unknown",
+      }),
+    )
     return disposing
   }
 

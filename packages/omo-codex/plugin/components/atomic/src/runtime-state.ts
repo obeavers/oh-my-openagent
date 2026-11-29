@@ -15,7 +15,7 @@ const stateSchema = z.strictObject({
   intent: z.string().optional(),
   seen: z.array(z.string()).max(256),
   edited: z.array(z.string()).max(8).optional(),
-  cached: z.strictObject({ key: z.string(), expiresAt: z.number() }).optional(),
+  cached: z.object({ key: z.string() }).optional(),
 })
 export type SessionState = z.infer<typeof stateSchema>
 

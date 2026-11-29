@@ -5,6 +5,7 @@ import { dirname, join } from "node:path"
 
 import { artifactsMatch } from "./build-artifact.mjs"
 import {
+  ATOMIC_BROKER_NAME,
   ATOMIC_RUNTIME_NAME,
   ATOMIC_SKILL_ASSET_PATH,
   buildExtension,
@@ -74,6 +75,9 @@ export async function checkExtensionCurrent(options = {}) {
     return { ok: false, reason: "missing-output", output: rollbackRuntimeOutput }
   const currentMain = await readBuiltEntry(output)
   if (currentMain === undefined) return { ok: false, reason: "missing-output", output }
+  const brokerPath = join(dirname(output), ATOMIC_BROKER_NAME)
+  const currentBroker = await readBuiltEntry(brokerPath)
+  if (currentBroker === undefined) return { ok: false, reason: "missing-output", output: brokerPath }
   const atomicRuntime = join(dirname(output), ATOMIC_RUNTIME_NAME)
   const currentAtomicRuntime = await readBuiltEntry(atomicRuntime)
   if (currentAtomicRuntime === undefined) return { ok: false, reason: "missing-output", output: atomicRuntime }
@@ -208,6 +212,7 @@ export async function checkExtensionCurrent(options = {}) {
       [currentBunshinTs, expected.bunshinTsOutputPath, bunshinTsOutput],
       [currentOmoSdk, expected.omoSdkOutputPath, omoSdkOutput],
       [currentMain, expected.outputPath, output],
+      [currentBroker, join(tempRoot, ATOMIC_BROKER_NAME), brokerPath],
       [currentAtomicRuntime, join(tempRoot, ATOMIC_RUNTIME_NAME), atomicRuntime],
       [currentTask, expected.taskOutputPath, taskOutput],
       [currentMember, expected.memberOutputPath, memberOutput],

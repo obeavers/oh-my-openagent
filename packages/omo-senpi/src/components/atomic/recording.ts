@@ -1,55 +1,19 @@
 import type { workspaceRecordingReceipt } from "./workspace-recording-receipt"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname } from "node:path"
 import {
   AtomicError,
-  createAtomicRecordingCoordinator,
+  ATOMIC_LANE_DRAIN_MS,
   createAtomicUsageLedger,
   resolveAtomicRecordingOwner,
-  type AtomicClient,
-  type AtomicContextService,
   type AtomicHookVerb,
-  type AtomicRecordingJournal,
-  type AtomicRecordingLock,
+  type AtomicRecordingPort,
   type AtomicRecordingSession,
 } from "@oh-my-opencode/atomic-core"
-import {
-  buildLockRecord,
-  forgetLockRecord,
-  markLockRecordReleased,
-} from "@oh-my-opencode/team-core/team-state-store/lock-record"
-import { publishLockRecord } from "@oh-my-opencode/team-core/team-state-store/lock-publish"
-import { removeLockRecordIfUnchanged } from "@oh-my-opencode/team-core/team-state-store/lock-reclaim"
-import { reapStaleLock } from "@oh-my-opencode/team-core/team-state-store/locks"
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import { readAtomicSession } from "./session"
 
-const STALE_LOCK_MS = 300_000
-// F3-Gate's paired Stop + end p99 was 2381.93 ms (2728.74 ms on rerun); 3500 ms leaves about 28% headroom.
-const ATOMIC_LANE_DRAIN_MS = 3500
 // Process quit shares 2 s across handlers; legacy memory reserves 1.5 s.
 const ATOMIC_QUIT_DRAIN_MS = 250
-
-function recordingLock(logger: ComponentLogger): AtomicRecordingLock {
-  return async ({ checkout, timeoutMs, signal }) => {
-    const deadline = performance.now() + timeoutMs
-    const path = join(checkout, ".atomic", "omo-recording.lock")
-    signal.throwIfAborted()
-    const record = await buildLockRecord("omo-atomic")
-    signal.throwIfAborted()
-    if (performance.now() >= deadline || !(await publishLockRecord(path, record))) {
-      if (!signal.aborted && performance.now() < deadline) await reapStaleLock(path, STALE_LOCK_MS)
-      throw new AtomicError("lock_timeout", { operation: "recording lock", sideEffectsPossible: false })
-    }
-    return () => {
-      markLockRecordReleased(record)
-      void removeLockRecordIfUnchanged(path, record, STALE_LOCK_MS)
-        .then((result) => {
-          if (result === "removed" || result === "absent" || result === "changed") forgetLockRecord(record)
-        })
-        .catch(() => logger.warn("Atomic recording lock release failed"))
-    }
-  }
-}
 
 export function atomicRecordingOwner(
   preference: "auto" | "omo" | "external",
@@ -87,48 +51,19 @@ function numeric(value: unknown): number | undefined {
 export function registerPiRecording(
   pi: Pick<SenpiExtensionAPI, "on" | "cwd">,
   options: {
-    readonly client: AtomicClient
-    readonly context: AtomicContextService
+    readonly port: AtomicRecordingPort
+    readonly close?: (budget: { timeoutMs: number }) => Promise<void>
+    readonly lifecycleRunId?: string
     readonly logger: ComponentLogger
     readonly checkout: string
     readonly repository: string
     readonly expectedCwd?: string
     readonly timeoutMs: number
-    readonly journal: AtomicRecordingJournal
     readonly resolveOwner: (surface: Surface) => AtomicRecordingSession["owner"]
-    readonly acquireLock?: AtomicRecordingLock
     readonly awaitShutdown?: boolean
     readonly receipt?: ReturnType<typeof workspaceRecordingReceipt>
   },
 ) {
-  const outerLock = recordingLock(options.logger)
-  const coordinator = createAtomicRecordingCoordinator({
-    client: options.client,
-    journal: options.journal,
-    acquireLock: async (request) => {
-      const start = performance.now()
-      const release = await outerLock(request)
-      if (options.acquireLock === undefined) return release
-      try {
-        const mutation = await options.acquireLock({
-          ...request,
-          timeoutMs: Math.max(0, request.timeoutMs - (performance.now() - start)),
-        })
-        return () => {
-          mutation()
-          release()
-        }
-      } catch (error) {
-        release()
-        throw error
-      }
-    },
-    invalidateContext: options.context.invalidate,
-    warn: ({ error }) =>
-      options.logger.warn("Atomic recording failed", {
-        code: error instanceof AtomicError ? error.code : "unexpected_error",
-      }),
-  })
   let session: AtomicRecordingSession | undefined
   let turnId: string | undefined
   let turnNumber = 0
@@ -139,15 +74,21 @@ export function registerPiRecording(
   let assistantMessages = 0
 
   function enqueue(verb: AtomicHookVerb<"pi">, surface: Surface, data: object, toolCallId?: string): void {
-    if (session?.sessionId !== surface.id || session.cwd !== surface.cwd) return
+    if (session?.sessionId !== surface.id || session.cwd !== surface.cwd || session.owner !== "omo") return
     options.receipt?.invalidate()
-    coordinator.enqueue(session, {
-      agent: "pi",
-      verb,
-      turnId,
-      toolCallId,
-      payload: { session_id: surface.id, cwd: surface.cwd, timestamp: new Date().toISOString(), ...data },
-    })
+    void options.port
+      .record(session, {
+        agent: "pi",
+        verb,
+        turnId,
+        toolCallId,
+        payload: { session_id: surface.id, cwd: surface.cwd, timestamp: new Date().toISOString(), ...data },
+      })
+      .catch((error: unknown) =>
+        options.logger.warn("Atomic recording admission failed", {
+          code: error instanceof AtomicError ? error.code : "unexpected_error",
+        }),
+      )
   }
 
   async function issueReceipt(current: AtomicRecordingSession, signal?: AbortSignal) {
@@ -159,7 +100,8 @@ export function registerPiRecording(
   }
 
   async function flushSession(current: AtomicRecordingSession) {
-    if (await coordinator.flush(current)) await issueReceipt(current)
+    const receipt = await options.port.flush(current, { timeoutMs: options.timeoutMs })
+    if (receipt.pending === 0 && !receipt.failure && !receipt.blocked) await issueReceipt(current)
   }
 
   pi.on("session_start", (event, ctx) => {
@@ -181,9 +123,8 @@ export function registerPiRecording(
       repository: options.repository,
       timeoutMs: options.timeoutMs,
       owner,
+      lifecycleRunId: options.lifecycleRunId,
     }
-    if (owner === "omo") coordinator.restore(options.repository, options.checkout)
-    coordinator.open(session)
     const source = fields(event)["source"] === "new" ? "new" : "startup"
     enqueue("session-start", surface, { source, model: surface.model, provider: surface.provider })
   })
@@ -287,37 +228,27 @@ export function registerPiRecording(
     const deadline = performance.now() + budget
     const surface = readAtomicSession(ctx)
     if (surface !== undefined) enqueue("session-end", surface, { reason: "shutdown" })
-    closing ??= coordinator.drain(Math.max(0, Math.ceil(deadline - performance.now()))).then(async (pending) => {
-      const remaining = Math.floor(deadline - performance.now())
-      if (pending.length !== 0 || session === undefined || options.receipt === undefined || remaining <= 0) return
-      const controller = new AbortController()
-      let timer: ReturnType<typeof setTimeout> | undefined
+    const current = session
+    closing ??= (async () => {
       try {
-        await Promise.race([
-          issueReceipt(session, controller.signal),
-          new Promise<void>((resolve) => {
-            timer = setTimeout(() => {
-              controller.abort()
-              resolve()
-            }, remaining)
-          }),
-        ])
+        if (current && options.receipt && !quitting) {
+          const receipt = await options.port.flush(current, { timeoutMs: budget })
+          const remaining = Math.floor(deadline - performance.now())
+          if (!receipt.pending && !receipt.blocked && !receipt.failure && remaining > 0)
+            await issueReceipt(current, AbortSignal.timeout(remaining))
+        }
       } finally {
-        clearTimeout(timer)
+        await options.close?.({ timeoutMs: Math.max(0, Math.ceil(deadline - performance.now())) })
       }
-    })
+    })()
     if (!quitting || options.awaitShutdown === true) return closing
   })
   return {
     finish: () => closing,
-    settleParent: coordinator.settleParent,
-    flushParent: async (sessionId: string) => session?.sessionId === sessionId && coordinator.flush(session),
-    isHealthy: (sessionId: string, cwd: string) =>
-      coordinator.isHealthy({
-        repository: options.repository,
-        agent: "pi",
-        sessionId,
-        cwd,
-      }),
+    async flushParent(id: string) {
+      if (!session || session.sessionId !== id) return false
+      const receipt = await options.port.flush(session, { timeoutMs: options.timeoutMs })
+      return receipt.started && !receipt.blocked && !receipt.pending && !receipt.failure
+    },
   }
 }

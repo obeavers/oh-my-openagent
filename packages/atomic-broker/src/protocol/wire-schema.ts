@@ -24,6 +24,7 @@ const payload = {
   turnId: key.optional(),
   toolCallId: key.optional(),
   synthetic: z.boolean().optional(),
+  settleUntracked: z.array(z.string()).readonly().optional(),
   internal: z.boolean().optional(),
 }
 export const Event = z.discriminatedUnion("agent", [
@@ -140,6 +141,7 @@ export const Request = z.discriminatedUnion("method", [
   method("atomic/context", ContextParams),
   method("atomic/context.invalidate", z.object({ repository: cwd })),
   method("atomic/record", RecordParams),
+  method("atomic/record.settle", z.object({ cwd, sessionId: key, untracked: z.array(key) })),
   method("atomic/record.flush", z.object({ sessionId: key, generation: z.number().int(), timeoutMs: budget })),
   method("atomic/health", z.object({ sessionId: key.optional() })),
 ])

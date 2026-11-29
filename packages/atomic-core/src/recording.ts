@@ -22,6 +22,7 @@ const DRAIN_TIMEOUT_MS = 5000
 export type AtomicRecordingLock = (request: {
   readonly checkout: string
   readonly recordingVerb?: AtomicRecordingEvent["verb"]
+  readonly session?: AtomicRecordingSession
   readonly timeoutMs: number
   readonly signal: AbortSignal
 }) => Promise<() => void>
@@ -97,6 +98,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     const release = await options.acquireLock({
       checkout: session.checkout,
       recordingVerb: event.verb,
+      session,
       timeoutMs,
       signal: shutdown.signal,
     })
@@ -322,7 +324,10 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     transitions: options.transitions,
   })
   /** Closes admission and hands remaining events to the adapter for durable persistence. */
-  function drain(timeoutMs = DRAIN_TIMEOUT_MS): Promise<readonly AtomicPendingRecording[]> {
+  function drain(
+    timeoutMs = DRAIN_TIMEOUT_MS,
+    onWorkersSettled?: () => void,
+  ): Promise<readonly AtomicPendingRecording[]> {
     closing = true
     draining ??= new Promise((resolve, reject) => {
       const pending = () =>
@@ -342,10 +347,12 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       void Promise.all([...lanes.values()].map((lane) => lane.worker)).then(
         () => {
           clearTimeout(deadline)
+          onWorkersSettled?.()
           resolve(pending())
         },
         (error: unknown) => {
           clearTimeout(deadline)
+          onWorkersSettled?.()
           reject(error)
         },
       )
@@ -375,18 +382,18 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
         return false
       const payload = { session_id: key.sessionId, cwd: key.cwd, timestamp: new Date().toISOString() }
       // Stop and reopen the same harness turn as adjacent native segments before yielding to another tool event.
-      if (
-        enqueue(current, {
+      const admit = options.transitions ? port.record : enqueue
+      const admissions = await Promise.all([
+        admit(current, {
           agent: prompt.agent,
           verb: "stop",
           turnId: prompt.turnId,
           payload,
-          settleUntracked: key.untracked,
-        }) !== "queued"
-      )
-        return false
-      lane.current.seen.delete(JSON.stringify([prompt.verb, prompt.turnId]))
-      if (enqueue(current, { ...prompt, payload: { ...prompt.payload, ...payload } }) !== "queued") return false
+          settleUntracked: key.untracked ?? [],
+        }),
+        admit(current, { ...prompt, payload: { ...prompt.payload, ...payload } }),
+      ])
+      if (admissions.some((a) => a !== "queued")) return false
       await lane.worker
       return lane.queue.length === 0 && lane.failure === undefined
     },

@@ -1,19 +1,19 @@
 import {
-  createAtomicRecordingCoordinator,
+  type AtomicRecordingPort,
   type AtomicRecordingEvent,
   type AtomicRecordingSession,
   type AtomicWorkspaceDescriptor,
 } from "@oh-my-opencode/atomic-core"
-import { log } from "../../shared/logger"
 import { createInternalAgentTextPart } from "../../shared"
 import type { ActiveAtomicRuntime } from "./runtime"
-import { acquireOpenCodeAtomicRecordingLock } from "./recording-lock"
 
 type DrainReceipt =
-  | { readonly kind: "drained"; readonly verbs: readonly AtomicRecordingEvent["verb"][] }
+  | { readonly kind: "drained"; readonly verbs: readonly string[] }
   | { readonly kind: "not_settled"; readonly reason: string }
 
-const lanes = new Map<string, ReturnType<typeof createLane>>()
+type Lane = ReturnType<typeof createLane> & { settleDeletedTask(): Promise<void> }
+
+const lanes = new Map<string, Lane>()
 const bootstrap = new Map<string, string>()
 
 export function registerWorkspaceBootstrap(sessionId: string, prompt: string) {
@@ -27,83 +27,15 @@ export function takeWorkspaceBootstrap(sessionId: string, text: readonly string[
   return prompt
 }
 
-function createLane(
-  runtime: ActiveAtomicRuntime,
-  session: AtomicRecordingSession,
-  workspace: AtomicWorkspaceDescriptor,
-  journal: Awaited<ReturnType<ActiveAtomicRuntime["recordingJournal"]>>,
-) {
-  const verbs: AtomicRecordingEvent["verb"][] = []
-  let draining: Promise<DrainReceipt> | undefined
-  let turnOpen = false
-  let ended = false
-  const coordinator = createAtomicRecordingCoordinator({
-    journal,
-    client: {
-      agentStatus: runtime.ready.client.agentStatus,
-      async dispatchHook(call) {
-        const result = await runtime.ready.client.dispatchHook(call)
-        verbs.push(call.verb)
-        return result
-      },
-    },
-    acquireLock: async (request) => {
-      const start = performance.now()
-      const release = await acquireOpenCodeAtomicRecordingLock(request)
-      try {
-        const lock = await (
-          await runtime.workspaceService()
-        ).acquireRecordingLock({
-          ...request,
-          timeoutMs: Math.max(0, request.timeoutMs - (performance.now() - start)),
-        })
-        return () => {
-          lock()
-          release()
-        }
-      } catch (error) {
-        release()
-        throw error
-      }
-    },
-    invalidateContext: runtime.context.invalidate,
-    warn: ({ error }) =>
-      log("[atomic] sandbox recording failed", {
-        workspaceId: workspace.workspace_id,
-        error: error instanceof Error ? error.name : "unknown",
-      }),
-  })
-  coordinator.restore(session.repository, session.checkout)
-  coordinator.open(session)
-  runtime.recordingHealth(session.sessionId, () => coordinator.isHealthy(session))
+function createLane(port: AtomicRecordingPort, session: AtomicRecordingSession, workspaceId: string) {
   return {
-    workspaceId: workspace.workspace_id,
-    async settleDeletedTask() {
-      if (!/:task:[0-9a-f-]{36}$/.test(workspace.session_id)) return
-      const service = await runtime.workspaceService()
-      await service.stop(
-        workspace.workspace_id,
-        async () => {
-          if (
-            !(await coordinator.flush(session)) ||
-            (await this.drain({ timeoutMs: session.timeoutMs })).kind !== "drained"
-          )
-            throw new Error("Atomic task recorder did not drain on session deletion.")
-        },
-        session.sessionId,
-      )
-      lanes.delete(session.sessionId)
-    },
-    enqueue(event: AtomicRecordingEvent) {
-      const admitted = coordinator.enqueue(session, event)
-      if (admitted !== "queued") return
-      if (event.verb === "user-prompt") turnOpen = true
-      if (event.verb === "stop") turnOpen = false
-      if (event.verb === "session-end") ended = true
-    },
-    drain({ timeoutMs }: { readonly timeoutMs: number }): Promise<DrainReceipt> {
-      if (draining === undefined && !turnOpen && !ended) {
-        coordinator.enqueue(session, {
+    workspaceId,
+    enqueue: (event: AtomicRecordingEvent) => port.record(session, event),
+    async drain({ timeoutMs }: { readonly timeoutMs: number }): Promise<DrainReceipt> {
+      const end = performance.now() + timeoutMs
+      let receipt = await port.flush(session, { timeoutMs })
+      if (receipt.pending === 0 && !receipt.failure && !receipt.blocked && !receipt.ended && !receipt.turnOpen) {
+        await port.record(session, {
           agent: "opencode",
           verb: "session-end",
           payload: {
@@ -113,36 +45,52 @@ function createLane(
             reason: "workspace-settled",
           },
         })
+        receipt = await port.flush(session, { timeoutMs: Math.max(0, Math.floor(end - performance.now())) })
       }
-      draining ??= coordinator.drain(timeoutMs).then((pending) => {
-        if (pending.length > 0) return { kind: "not_settled", reason: "recorder_timeout" }
-        if (
-          coordinator.failure(session.repository, session.sessionId) ||
-          coordinator.correlation(session) !== "complete"
-        ) {
-          return { kind: "not_settled", reason: "recorder_failed" }
-        }
-        if (turnOpen || !verbs.includes("session-start") || !verbs.includes("session-end")) {
-          return { kind: "not_settled", reason: "in_flight_turn" }
-        }
-        return { kind: "drained", verbs: [...verbs] }
-      })
-      return draining
+      if (receipt.pending) return { kind: "not_settled", reason: "recorder_timeout" }
+      if (receipt.failure || receipt.blocked || receipt.correlation !== "complete")
+        return { kind: "not_settled", reason: "recorder_failed" }
+      if (
+        receipt.turnOpen ||
+        !receipt.ackedVerbs.includes("session-start") ||
+        !receipt.ackedVerbs.includes("session-end")
+      )
+        return { kind: "not_settled", reason: "in_flight_turn" }
+      return { kind: "drained", verbs: receipt.ackedVerbs }
     },
   }
 }
 
-export async function bindWorkspaceRecording(
+export function bindWorkspaceRecording(
   runtime: ActiveAtomicRuntime,
   session: AtomicRecordingSession,
   workspace: AtomicWorkspaceDescriptor,
 ) {
   const existing = lanes.get(session.sessionId)
   if (existing !== undefined) return existing.workspaceId === workspace.workspace_id ? existing : undefined
-  const journal = await runtime.recordingJournal()
-  const raced = lanes.get(session.sessionId)
-  if (raced !== undefined) return raced.workspaceId === workspace.workspace_id ? raced : undefined
-  const lane = createLane(runtime, { ...session, checkout: workspace.sandbox_dir }, workspace, journal)
+  const port = runtime.backend.recording
+  if (!port) return undefined
+  const recorder = createLane(
+    port,
+    { ...session, checkout: workspace.sandbox_dir, lifecycleRunId: workspace.lifecycle_run_id },
+    workspace.workspace_id,
+  )
+  const lane: Lane = {
+    ...recorder,
+    async settleDeletedTask() {
+      if (!/:task:[0-9a-f-]{36}$/.test(workspace.session_id)) return
+      const service = await runtime.workspaceService()
+      await service.stop(
+        workspace.workspace_id,
+        async () => {
+          if ((await recorder.drain({ timeoutMs: session.timeoutMs })).kind !== "drained")
+            throw new Error("Atomic task recorder did not drain on session deletion.")
+        },
+        session.sessionId,
+      )
+      lanes.delete(session.sessionId)
+    },
+  }
   lanes.set(session.sessionId, lane)
   return lane
 }
@@ -151,10 +99,7 @@ export function drainSession(sessionId: string, options: { readonly timeoutMs: n
   return lanes.get(sessionId)?.drain(options) ?? Promise.resolve({ kind: "not_settled", reason: "missing_recorder" })
 }
 
-export async function closeWorkspaceRecording(sessionId: string) {
+export function closeWorkspaceRecording(sessionId: string) {
   bootstrap.delete(sessionId)
-  const lane = lanes.get(sessionId)
-  if (lane === undefined) return
-  await lane.drain({ timeoutMs: 5000 })
   lanes.delete(sessionId)
 }

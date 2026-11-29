@@ -83,6 +83,7 @@ export function admitRecordingEvent(
     }
     case "stop":
       if (!event.turnId || event.turnId !== state.turnId) return "ignored"
+      if (event.settleUntracked) state.seen.delete(JSON.stringify(["user-prompt", event.turnId]))
       state.turnId = undefined
       return "queued"
     case "before-tool":

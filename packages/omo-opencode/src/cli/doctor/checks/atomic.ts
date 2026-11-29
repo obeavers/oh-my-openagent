@@ -6,6 +6,7 @@ import { findInstalledOpenCodeRecorder, openCodeRecordingOwner } from "../../../
 import { loadOmoOpenCodeConfigChain } from "../../../plugin-config/omo-config-chain"
 import { loadOpencodePlugins } from "../../../shared/load-opencode-plugins"
 import type { CheckResult } from "../framework/types"
+import { atomicBrokerDetails } from "./atomic-broker"
 import { atomicCapabilityDetails } from "./atomic-capability-details"
 import { atomicRecordingDetails } from "./atomic-recording"
 import { atomicPublicationDetails } from "./atomic-publication-details"
@@ -51,6 +52,7 @@ export async function checkAtomic(): Promise<CheckResult> {
   if (!policy.authorized) {
     return { name, status: "skip", message: "Atomic is not enabled in the user configuration.", issues: [] }
   }
+  const broker = await atomicBrokerDetails(cwd, policy.settings.binary_path)
   const authorization = `Authorization: ${policy.authorization_source ?? "user configuration"}`
   const signal = AbortSignal.timeout(5000)
   const ready = await probeAtomic({ cwd, policy, signal, ...atomicProcessOptions() })
@@ -63,7 +65,7 @@ export async function checkAtomic(): Promise<CheckResult> {
       name,
       status: "warn",
       message: `Atomic configured but unavailable (${error.code}).`,
-      details: [authorization],
+      details: [authorization, ...broker.details],
       issues: [{ title: error.code, description: error.recovery, severity: "warning" }],
     }
   }
@@ -97,6 +99,8 @@ export async function checkAtomic(): Promise<CheckResult> {
       description: "Vault context injection is paused until the index is current.",
       severity: "warning",
     })
+  if (!broker.healthy)
+    issues.push({ title: "broker_unhealthy", description: broker.details.join("; "), severity: "warning" })
   const recording = await atomicRecordingDetails(ready.repositoryRoot).catch((error: unknown) => {
     issues.push({ title: "recording_journal_unavailable", description: String(error), severity: "warning" })
     return undefined
@@ -126,6 +130,7 @@ export async function checkAtomic(): Promise<CheckResult> {
       ...(await atomicCapabilityDetails(ready.client)),
       ...publication.details,
       "Recording attribution in a shared checkout is approximate.",
+      ...broker.details,
       ...(recording?.details ?? []),
       ...(status === undefined
         ? []

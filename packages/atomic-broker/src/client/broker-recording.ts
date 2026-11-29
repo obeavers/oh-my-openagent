@@ -49,6 +49,10 @@ export function createBrokerRecordingPort(connection: BrokerConnection, inbox: s
       tails.set(session.sessionId, task)
       return task
     },
+    async settleParent(scope) {
+      await tails.get(scope.sessionId)
+      return z.boolean().parse(await connection.request("atomic/record.settle", scope, { mutation: true }))
+    },
     async flush(key, budget) {
       await tails.get(key.sessionId)
       return Receipt.parse(

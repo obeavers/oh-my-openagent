@@ -1,11 +1,11 @@
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { mkdir } from "node:fs/promises"
 import * as z from "zod"
 import type { AtomicClient } from "./client"
 import { workspaceCommands } from "./client-workspace"
 import { atomicHash, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 import { verifiedSandbox } from "./workspace-owner"
-import { directory, workspaceError } from "./workspace-paths"
+import { directory, workspaceError, workspaceRoots } from "./workspace-paths"
 import { fileProjection, reviewedPaths, sameSet, sourceFilesVerified, viewSnapshot } from "./workspace-snapshot"
 import { readWorkspaceFile, writeDurable, type WorkspaceStore } from "./workspace-store"
 
@@ -25,12 +25,25 @@ type Run = z.infer<typeof Run>
 function refuse(message: string): never {
   throw workspaceError("ownership_mismatch", "run integration", message)
 }
-function paths(store: WorkspaceStore, id: string) {
+function paths(store: Pick<WorkspaceStore, "roots">, id: string) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) refuse("Invalid run identifier.")
   const view = `omo-run-${id}`
   const base = join(store.roots.sandboxes, view)
   return { view, base, cwd: join(base, "tree"), file: join(base, "run.json") }
 }
+export async function ownsRunCheckout(input: { home: string; repository: string; checkout: string }) {
+  const name = basename(dirname(input.checkout))
+  if (!/^omo-run-[a-zA-Z0-9_-]{1,128}$/.test(name)) return false
+  const id = name.slice("omo-run-".length)
+  const path = paths({ roots: await workspaceRoots(input) }, id)
+  if (input.checkout !== path.cwd || !(await directory(path.base)) || !(await directory(path.cwd))) return false
+  const run = Run.parse(JSON.parse(await readWorkspaceFile(path.file)))
+  const marker = z
+    .object({ canonical: z.literal(input.repository), view: z.literal(path.view) })
+    .safeParse(JSON.parse(await readWorkspaceFile(join(path.cwd, ".atomic-sandbox"))))
+  return run.id === id && run.lead !== name && marker.success
+}
+
 export type RunBinding = {
   runId: string
   sessionId: string
