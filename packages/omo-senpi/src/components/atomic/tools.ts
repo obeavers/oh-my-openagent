@@ -2,15 +2,21 @@ import { Type, type TProperties } from "@sinclair/typebox"
 import {
   AtomicError,
   atomicOperationMutates,
+  atomicRecordingKeyPattern,
   type AtomicContextScope,
   type createAtomicOperations,
 } from "@oh-my-opencode/atomic-core"
 import type { SenpiExtensionAPI } from "../../extension/types"
+import { atomicWorkspaceParameters, type registerAtomicWorkspaces } from "./workspaces"
 
 const text = Type.String({ minLength: 1 })
 const operation = (...names: readonly string[]) => Type.Union(names.map((name) => Type.Literal(name)))
 const limit = Type.Optional(Type.Integer({ minimum: 1, maximum: 100 }))
 const shape = <T extends TProperties>(value: T) => Type.Object(value, { additionalProperties: false })
+const recovery = shape({
+  operation: Type.Literal("discard_recording"),
+  recording_key: Type.String({ pattern: atomicRecordingKeyPattern.source }),
+})
 
 const tools = {
   atomic_vcs: {
@@ -115,9 +121,28 @@ export function registerAtomicTools(
       readonly operations: ReturnType<typeof createAtomicOperations>
     }>
     readonly saveAssignment: (intentId: string) => void
+    readonly workspaceOperation?: Awaited<ReturnType<typeof registerAtomicWorkspaces>>["workspaceOperation"]
   },
 ): void {
-  for (const [name, tool] of Object.entries(tools)) {
+  const workspace = session.workspaceOperation
+  for (const [name, tool] of Object.entries({
+    ...tools,
+    atomic_workspace: {
+      description:
+        workspace === undefined
+          ? "Discard an in-flight Atomic recording entry after verifying its session."
+          : "Inspect, promote, or clean up an owned Atomic workspace, or discard an in-flight recording entry.",
+      parameters:
+        workspace === undefined
+          ? recovery
+          : shape({
+              operation: Type.Union([recovery.properties.operation, atomicWorkspaceParameters.properties.operation]),
+              recording_key: Type.Optional(recovery.properties.recording_key),
+              workspace_id: Type.Optional(atomicWorkspaceParameters.properties.workspace_id),
+            }),
+      sequential: true,
+    },
+  })) {
     if (session.mutationRefusal !== undefined && name === "atomic_sync") continue
     pi.registerTool({
       name,
@@ -130,6 +155,15 @@ export function registerAtomicTools(
           if (session.mutationRefusal !== undefined && atomicOperationMutates(name, input)) {
             throw new AtomicError(session.mutationRefusal, { operation: name, sideEffectsPossible: false })
           }
+          if (
+            name === "atomic_workspace" &&
+            workspace !== undefined &&
+            typeof input === "object" &&
+            input !== null &&
+            "operation" in input &&
+            input.operation !== "discard_recording"
+          )
+            return await workspace(input, eventCtx)
           const { operations, scope } = await session.resolve(eventCtx, signal)
           const previous = operations.assignedIntent()
           const result = await operations.execute({ tool: name, input, scope, signal })

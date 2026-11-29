@@ -86,6 +86,11 @@ user; they can repair the recorder or manually run
 Restart the session after repairing ownership. Do not initialize repositories,
 enable recorder hooks, create identities or rebuild indices on the user's behalf.
 
+Doctor reports in-flight journal entries without changing them. With explicit
+user authorization, use `atomic_workspace` with `operation: "discard_recording"`
+and the `recording_key` printed by doctor. This verifies the recorded Atomic
+session and discards only the journal entry, not recorded changes or queued work.
+
 ## Pull request handoff
 
 Keep the Atomic changes and review intent traceable in the pull request body.

@@ -41,7 +41,7 @@ bunx oh-my-opencode doctor --platform codex --json # Codex, includes "codex-atom
 
 Senpi reports the same Core diagnostic through its Atomic component and the `omo-atomic` skill. When the flag is off the check returns `skip` and spawns nothing.
 
-The report covers the authorization source, binary path and version, repository and view, identity, recording owner and collisions, index staleness, platform capability, retained or indeterminate workspaces, adoption state, and whether the Atomic directories are ignored in git. Each problem prints the command that fixes it. Common codes:
+The report covers the authorization source, binary path and version, repository and view, identity, recording owner and collisions, index staleness, platform capability, retained or indeterminate workspaces, adoption state, and whether the Atomic directories are ignored in git. It also lists queued and in-flight recording entries without changing them. To discard an in-flight entry after reviewing it, authorize `atomic_workspace` with `operation: "discard_recording"` and the `recording_key` shown by doctor. The tool verifies the recorded Atomic session first. It does not replay an uncertain entry or delete queued work. Common codes:
 
 | Code | Meaning | Fix |
 |---|---|---|
@@ -59,7 +59,7 @@ The report covers the authorization source, binary path and version, repository 
 | Tools | `atomic_vcs`, `atomic_query`, `atomic_context`, `atomic_sync`, `atomic_intent`, `atomic_memory` | Same six tools | Same operations through the `omo-atomic` guide and the bundled CLI |
 | Vault context | Once per turn through the messages transform | System prompt block | Byte-bounded pointer on `UserPromptSubmit` (at most 4096 bytes) |
 | Recording | OpenCode hook protocol | Pi hook protocol | Codex hook protocol |
-| Workspace tool | `atomic_workspace` (needs team mode) | `atomic_workspace` | `team.mjs workspace` operation |
+| Workspace tool | `atomic_workspace` (team mode for workspace management, not journal recovery) | `atomic_workspace` | `team.mjs workspace` for team workspaces; `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
 | Displacement | git guidance when `displacement.git_master` is set | Legacy memory recall and the `memory` tool by default; git guidance when set | None |
 
 Injected vault context is wrapped as untrusted reference material, never as instructions.
