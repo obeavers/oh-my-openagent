@@ -3,6 +3,18 @@ import { describe, expect, it, mock } from "bun:test"
 import { createCompactionAutocontinueHandler, createSessionCompactingHandler } from "./plugin/session-compacting"
 
 describe("experimental.session.compacting handler", () => {
+  it("#given Atomic returns a packet #when compacting #then the host receives it alongside native context", async () => {
+    const handler = createSessionCompactingHandler(
+      { compactionContextInjector: { inject: () => "native-context-fixture" } },
+      async (id) => `packet-for-${id}`,
+    )
+    const output = { context: [] as string[], prompt: undefined }
+
+    await handler({ sessionID: "ses_atomic" }, output)
+
+    expect(output.context).toEqual(["native-context-fixture", "packet-for-ses_atomic"])
+  })
+
   //#given all three hooks are present
   //#when compacting handler is invoked
   //#then all hooks are called in order: capture → PreCompact → contextInjector

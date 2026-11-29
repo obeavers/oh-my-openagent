@@ -54,7 +54,7 @@ export type ActiveAtomicRuntime = {
   readonly scope: (
     cwd: string,
     signal?: AbortSignal,
-  ) => Promise<AtomicContextScope & { workspace?: AtomicWorkspaceDescriptor }>
+  ) => Promise<AtomicContextScope & { clean: boolean; workspace?: AtomicWorkspaceDescriptor }>
   readonly workspaceService: () => Promise<AtomicWorkspaceService>
   readonly workspaceActive: boolean
   readonly recordingJournal: () => ReturnType<typeof openAtomicRecordingJournal>
@@ -166,6 +166,7 @@ export async function createOpenCodeAtomicRuntime(
         repository: repositoryRoot,
         view: resolved.status.view,
         state: resolved.status.state,
+        clean: resolved.status.clean,
         needsReindex: resolved.status.needs_reindex,
         workspace: resolved.descriptor,
       }
@@ -182,6 +183,7 @@ export async function createOpenCodeAtomicRuntime(
       repository: repositoryRoot,
       view: status.view,
       state: status.state,
+      clean: status.clean,
       needsReindex: status.needs_reindex,
     }
   }

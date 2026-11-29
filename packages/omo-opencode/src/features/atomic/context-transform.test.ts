@@ -54,7 +54,7 @@ function setup(needsReindex = false) {
     {
       settings,
       context,
-      scope: async (cwd) => ({ cwd, repository: cwd, view: "dev", needsReindex }),
+      scope: async (cwd) => ({ cwd, repository: cwd, view: "dev", needsReindex, clean: true }),
       sessionOperations: async () => ({
         assignedIntent: () => undefined,
         execute: async () => {

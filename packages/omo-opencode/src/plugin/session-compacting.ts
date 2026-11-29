@@ -91,7 +91,10 @@ function unrefTimer(timer: TimerHandleWithOptionalUnref, sessionID: string): voi
   }
 }
 
-export function createSessionCompactingHandler(hooks: CompactionHookDependencies): SessionCompactingHook {
+export function createSessionCompactingHandler(
+  hooks: CompactionHookDependencies,
+  atomicPacket?: (sessionID: string) => Promise<string | undefined>,
+): SessionCompactingHook {
   return async (input: SessionCompactingInput, output: SessionCompactingOutput): Promise<void> => {
     recordCompactionStart(input.sessionID)
     await runCompactionStep("compactionContextInjector.capture", input.sessionID, async () => {
@@ -116,6 +119,12 @@ export function createSessionCompactingHandler(hooks: CompactionHookDependencies
         output.context.push(context)
       }
     })
+    if (atomicPacket !== undefined) {
+      await runCompactionStep("atomicCompactionPacket", input.sessionID, async () => {
+        const packet = await atomicPacket(input.sessionID)
+        if (packet !== undefined) output.context.push(packet)
+      })
+    }
   }
 }
 
