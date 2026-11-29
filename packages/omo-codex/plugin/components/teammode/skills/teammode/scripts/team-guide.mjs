@@ -33,7 +33,9 @@ function memberEndpoint(member, v2) {
 }
 
 function memberLine(member, v2) {
-  const wt = member.worktree?.path ? ` | worktree ${member.worktree.path}` : ""
+  const wt = member.workspace
+    ? ` | Atomic sandbox ${member.workspace.sandbox_dir} | view ${member.workspace.view} | phase ${member.workspace.phase}`
+    : member.worktree?.path ? ` | worktree ${member.worktree.path}` : ""
   const name = member.name ? ` "${member.name}"` : ""
   return `- **${member.id}**${name} (${member.lens}) - ${member.focus}${member.deliverable ? ` -> ${member.deliverable}` : ""}${memberEndpoint(member, v2)}${wt} [${member.status}]`
 }
@@ -55,11 +57,21 @@ then bind that real id and send the bootstrap.`
 }
 
 function worktreeSection(team) {
+  const atomic = team.members.filter((member) => member.workspace)
+  const sandboxes = atomic.length ? `## Atomic sandboxes
+
+Members with an Atomic sandbox work only in the assigned sandbox directory. Verify that your
+session cwd matches your row above before editing. Do not use the copied Git metadata.
+The managed Codex Stop hook records work on the assigned view, and the leader integrates it
+only after Atomic review approves the recorded changes. Do not delete, move, or switch the sandbox.
+
+` : ""
   const v2 = isMultiAgentV2(team)
   if (!team.worktree?.enabled) {
-    return `## Worktrees
+    if (atomic.length === team.members.length && atomic.length > 0) return sandboxes.trimEnd()
+    return `${sandboxes}## Worktrees
 
-This team does not use isolated git worktrees. Work in the shared repository checkout
+Members without a sandbox or Git worktree use the shared repository checkout
 the leader is running from. If your changes would collide with another member's files,
 that is a coordination signal: mark yourself \`blocked\` and tell the leader at once.`
   }
@@ -69,9 +81,9 @@ that is a coordination signal: mark yourself \`blocked\` and tell the leader at 
       const bindHint = v2 ? "(assign with bind-agent --cwd)" : "(assign with bind-thread --cwd)"
       return `- **${m.id}**: worktree \`${m.worktree.path ?? bindHint}\` on branch \`${m.worktree.branch ?? team.worktree.baseBranch}\`${worktreeMemberEndpoint(m, v2)}`
     })
-  return `## Worktrees (ISOLATION IS ON - this is not optional for you)
+  return `${sandboxes}## Worktrees (ISOLATION IS ON - this is not optional for you)
 
-This team runs each member in its own git worktree branched off \`${team.worktree.baseBranch}\`.
+Git-isolated members use their own worktree branched off \`${team.worktree.baseBranch}\`.
 **You MUST work only inside your own worktree.** The very first thing you do is \`cd\` into it;
 every edit, command, and commit happens there. Never touch another member's worktree, and
 never edit files outside your assigned scope. Commit your work so the leader can integrate it.
@@ -206,7 +218,9 @@ export function buildMemberPrompt(team, id) {
     : team.worktree?.enabled
       ? "Wait for the leader to bind your worktree cwd before editing."
       : "Work from the repository root unless your manual assigns a worktree."
-  const readiness = team.worktree?.enabled
+  const readiness = member.workspace
+    ? "\nVerify your native session cwd matches the assigned sandbox before editing; do not use its copied Git metadata."
+    : team.worktree?.enabled
     ? "\nBefore editing, verify that your assigned worktree exists and contains repo files. If this prompt arrived before your Codex worktree checkout is ready, or the path is missing, empty, or not a git worktree/repository yet, report `BLOCKED: worktree not ready` to the leader and wait."
     : ""
   return `You are member ${member.id}${member.name ? ` (${member.name})` : ""} of team ${team.teamName} - owner of: ${member.focus}. ${memberIdentityLine(team, member)}
