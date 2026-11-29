@@ -78,7 +78,8 @@ export async function main(args: readonly string[]): Promise<void> {
     if (command === "broker") {
       const repository = args.find((arg) => arg.startsWith("--repository="))?.slice(13)
       if (!repository || !isAbsolute(repository)) throw invalidInput()
-      const policy = readCodexAtomicPolicy({ cwd: repository })
+      const profile = args.find((arg) => arg.startsWith("--profile="))?.slice(10)
+      const policy = readCodexAtomicPolicy({ cwd: repository, profile })
       if (!policy.authorized || !policy.settings.enabled) return
       const binaryPath = args.find((arg) => arg.startsWith("--binary-path="))?.slice(14)
       if (binaryPath !== policy.settings.binary_path) throw invalidInput()

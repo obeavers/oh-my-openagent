@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url"
 import { connectAtomicBackend, type AtomicBackend } from "../../../../../atomic-broker/src/index"
 import { atomicEnvironment, probeAtomic, spawnAtomicProcess } from "../../../../../atomic-core/src/index"
-import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
+import { resolveOmoProfileName, type ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
 
 export function codexAtomicEnvironment(): Readonly<Record<string, string>> {
   return atomicEnvironment(process.env)
@@ -19,6 +19,7 @@ export function probeCodexAtomic(cwd: string, policy: ResolvedOmoAtomicPolicy, s
 }
 
 export function codexBackendInvocation() {
+  const profile = resolveOmoProfileName()
   let backend: Promise<AtomicBackend> | undefined
   return {
     get(cwd: string, policy: ResolvedOmoAtomicPolicy, signal?: AbortSignal) {
@@ -31,7 +32,10 @@ export function codexBackendInvocation() {
         platform: process.platform,
         spawn: spawnAtomicProcess,
         readyTimeoutMs: 1500,
-        daemon: { executable: process.execPath, args: [fileURLToPath(import.meta.url), "broker", "daemon"] },
+        daemon: {
+          executable: process.execPath,
+          args: [fileURLToPath(import.meta.url), "broker", "daemon", ...(profile ? [`--profile=${profile}`] : [])],
+        },
       })
       return backend
     },
