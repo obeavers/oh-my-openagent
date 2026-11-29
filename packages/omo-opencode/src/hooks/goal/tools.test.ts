@@ -102,6 +102,27 @@ describe("createGoalTools", () => {
     expect(result).toContain("New")
   })
 
+  test("#given an Atomic goal and a mutation-refused runtime #when update_goal changes the objective #then the intent_id is kept", async () => {
+    // given: a refused runtime offers completion but no kickoff
+    const setCalls: [string, string, string | undefined][] = []
+    const setGoal = (sessionID: string, objective: string, intentId?: string) => {
+      setCalls.push([sessionID, objective, intentId])
+      return makeGoal({ objective, intent_id: intentId })
+    }
+    const getGoal = () => makeGoal({ intent_id: "intent-1" })
+    const deps = {
+      ...makeDeps({ setGoal, getGoal }, "s1"),
+      completeAtomic: async <T>(_intent: string, commit: () => T | Promise<T>) => commit(),
+    }
+    const tools = createGoalTools(deps)
+
+    // when
+    await tools.update_goal.execute({ objective: "New" }, { sessionID: "s1" } as never)
+
+    // then
+    expect(setCalls).toEqual([["s1", "New", "intent-1"]])
+  })
+
   test("get_goal returns current goal", async () => {
     const getCalls: string[] = []
     const getGoal = (sessionID: string) => {
