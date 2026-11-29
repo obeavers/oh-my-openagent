@@ -229,6 +229,7 @@ describe("validatePluginConfig", () => {
           enabled: true,
           teams: false,
           tasks: true,
+          subagents: true,
           timeout_ms: 120_000,
           lease_seconds: 3600,
           promotion: "manual",

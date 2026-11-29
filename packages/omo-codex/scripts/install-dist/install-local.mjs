@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:bb1c282c536bb151f0b794647c5ad4123830e8265f40ec5d2945180ad9f30733:4882196ff2a5d7e3bab5a9682675ed3f67bc88ad9bb5bf0f8ce26e1627c1fff6
+// omo-codex-install:7b6c3dfe7ca1d28fe5729ddc907dbb51d789416697839a97b96ed29d6afa7ec2:e3f8a26f6ccbcba5402c8a8e7a64a3ca7f5c90dadd9025f509d5d9ece6b3e47b
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6357,6 +6357,10 @@ var init_atomic = __esm(() => {
     enabled: boolean2(),
     teams: boolean2(),
     tasks: boolean2(),
+    subagents: boolean2(),
+    sandbox_root: string2().min(1).refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
+      message: "sandbox_root must be an absolute directory path"
+    }),
     timeout_ms: number2().int().min(1000).max(600000),
     lease_seconds: number2().int().min(60).max(86400),
     promotion: _enum(["manual", "on_success"])
@@ -6366,6 +6370,8 @@ var init_atomic = __esm(() => {
     enabled: OmoAtomicIsolationShape.enabled.default(true),
     teams: OmoAtomicIsolationShape.teams.default(true),
     tasks: OmoAtomicIsolationShape.tasks.default(true),
+    subagents: OmoAtomicIsolationShape.subagents.default(true),
+    sandbox_root: OmoAtomicIsolationShape.sandbox_root.optional(),
     timeout_ms: OmoAtomicIsolationShape.timeout_ms.default(120000),
     lease_seconds: OmoAtomicIsolationShape.lease_seconds.default(86400),
     promotion: OmoAtomicIsolationShape.promotion.default("manual")

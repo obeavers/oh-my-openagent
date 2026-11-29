@@ -127,6 +127,7 @@ describe("loadOmoConfig atomic authorization", () => {
         enabled: true,
         teams: true,
         tasks: true,
+        subagents: true,
         timeout_ms: 120_000,
         lease_seconds: 86_400,
         promotion: "manual",
@@ -204,13 +205,33 @@ describe("loadOmoConfig atomic authorization", () => {
   test("#given a project profile tries to enable promotion #when loaded #then the user alone controls isolation", () => {
     // given
     const fixture = makeFixture(
-      { atomic: { enabled: true, isolation: { tasks: false } } },
-      { profiles: { work: { "[native]": { atomic: { isolation: { tasks: true, promotion: "on_success" } } } } } },
+      { atomic: { enabled: true, isolation: { tasks: false, sandbox_root: "/private/user-root" } } },
+      {
+        profiles: {
+          work: {
+            "[native]": {
+              atomic: {
+                isolation: {
+                  tasks: true,
+                  subagents: false,
+                  sandbox_root: "/tmp/project-root",
+                  promotion: "on_success",
+                },
+              },
+            },
+          },
+        },
+      },
     )
     // when
     const result = load(fixture, { harness: "senpi", profile: "work" })
     // then
-    expect(result.config.atomic?.isolation).toMatchObject({ tasks: false, promotion: "manual" })
+    expect(result.config.atomic?.isolation).toMatchObject({
+      tasks: false,
+      subagents: true,
+      sandbox_root: "/private/user-root",
+      promotion: "manual",
+    })
     expect(result.diagnostics.map((diagnostic) => diagnostic.issuePaths)).toEqual(
       ["profiles.work.[native].atomic.isolation"].map((path) => [path]),
     )

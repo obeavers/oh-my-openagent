@@ -2877,6 +2877,7 @@
             "enabled": true,
             "teams": true,
             "tasks": true,
+            "subagents": true,
             "timeout_ms": 120000,
             "lease_seconds": 86400,
             "promotion": "manual"
@@ -2894,6 +2895,14 @@
             "tasks": {
               "default": true,
               "type": "boolean"
+            },
+            "subagents": {
+              "default": true,
+              "type": "boolean"
+            },
+            "sandbox_root": {
+              "type": "string",
+              "minLength": 1
             },
             "timeout_ms": {
               "default": 120000,
@@ -5571,6 +5580,13 @@
                 "tasks": {
                   "type": "boolean"
                 },
+                "subagents": {
+                  "type": "boolean"
+                },
+                "sandbox_root": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "timeout_ms": {
                   "type": "integer",
                   "minimum": 1000,
@@ -8236,6 +8252,13 @@
                 "tasks": {
                   "type": "boolean"
                 },
+                "subagents": {
+                  "type": "boolean"
+                },
+                "sandbox_root": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "timeout_ms": {
                   "type": "integer",
                   "minimum": 1000,
@@ -10900,6 +10923,13 @@
                 },
                 "tasks": {
                   "type": "boolean"
+                },
+                "subagents": {
+                  "type": "boolean"
+                },
+                "sandbox_root": {
+                  "type": "string",
+                  "minLength": 1
                 },
                 "timeout_ms": {
                   "type": "integer",
@@ -13572,6 +13602,13 @@
                   "tasks": {
                     "type": "boolean"
                   },
+                  "subagents": {
+                    "type": "boolean"
+                  },
+                  "sandbox_root": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "timeout_ms": {
                     "type": "integer",
                     "minimum": 1000,
@@ -16236,6 +16273,13 @@
                       },
                       "tasks": {
                         "type": "boolean"
+                      },
+                      "subagents": {
+                        "type": "boolean"
+                      },
+                      "sandbox_root": {
+                        "type": "string",
+                        "minLength": 1
                       },
                       "timeout_ms": {
                         "type": "integer",
@@ -18902,6 +18946,13 @@
                       "tasks": {
                         "type": "boolean"
                       },
+                      "subagents": {
+                        "type": "boolean"
+                      },
+                      "sandbox_root": {
+                        "type": "string",
+                        "minLength": 1
+                      },
                       "timeout_ms": {
                         "type": "integer",
                         "minimum": 1000,
@@ -21566,6 +21617,13 @@
                       },
                       "tasks": {
                         "type": "boolean"
+                      },
+                      "subagents": {
+                        "type": "boolean"
+                      },
+                      "sandbox_root": {
+                        "type": "string",
+                        "minLength": 1
                       },
                       "timeout_ms": {
                         "type": "integer",
@@ -31607,6 +31665,13 @@
                 },
                 "tasks": {
                   "type": "boolean"
+                },
+                "subagents": {
+                  "type": "boolean"
+                },
+                "sandbox_root": {
+                  "type": "string",
+                  "minLength": 1
                 },
                 "timeout_ms": {
                   "type": "integer",

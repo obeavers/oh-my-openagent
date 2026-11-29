@@ -20,6 +20,7 @@ const DEFAULT_ATOMIC_SETTINGS: OmoAtomicSettings = {
     enabled: true,
     teams: true,
     tasks: true,
+    subagents: true,
     timeout_ms: 120_000,
     lease_seconds: 86_400,
     promotion: "manual",
@@ -85,6 +86,7 @@ describe("atomic settings schema", () => {
     [{ isolation: { timeout_ms: 600_001 } }],
     [{ isolation: { promotion: "always" } }],
     [{ isolation: { backend: "atomic" } }],
+    [{ isolation: { sandbox_root: "relative/path" } }],
     [{ binary_path: "" }],
     [{ binary_path: "bin/atomic" }],
   ])("#given the invalid block %j #when parsed #then both schemas reject it", (block) => {
