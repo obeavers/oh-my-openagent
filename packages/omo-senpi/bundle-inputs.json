@@ -40,6 +40,7 @@
     "packages/atomic-core/src/probe.ts",
     "packages/atomic-core/src/process.ts",
     "packages/atomic-core/src/promotion.ts",
+    "packages/atomic-core/src/publication-policy.ts",
     "packages/atomic-core/src/recording-session.ts",
     "packages/atomic-core/src/recording-usage.ts",
     "packages/atomic-core/src/recording.ts",
