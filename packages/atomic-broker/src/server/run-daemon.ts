@@ -1,3 +1,4 @@
+import { createMergeQueue } from "./merge-queue"
 import {
   writePrivateFile,
   setPrivateFileMode,
@@ -50,6 +51,7 @@ export async function runBrokerDaemon(input: {
   let server: Awaited<ReturnType<typeof listenBroker>> | undefined
   let timer: ReturnType<typeof setInterval> | undefined
   let recording: Awaited<ReturnType<typeof createRecordingHost>> | undefined
+  let merge: ReturnType<typeof createMergeQueue> | undefined
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined
   const retire = () => {
     void close().catch(fail)
@@ -61,6 +63,7 @@ export async function runBrokerDaemon(input: {
     process.off("SIGTERM", retire)
     process.off("SIGINT", retire)
     try {
+      await merge?.close()
       await recording?.close()
       await server?.close()
       await journal?.compact()
@@ -121,6 +124,12 @@ export async function runBrokerDaemon(input: {
       async route(r, s) {
         if (closing) throw new AtomicError("broker_unavailable", { operation: "retire", sideEffectsPossible: false })
         if (!route) throw new AtomicError("broker_unavailable", { operation: "startup", sideEffectsPossible: false })
+        if (
+          (r.method === "atomic/exec" && r.params.command.mutation) ||
+          r.method === "atomic/record" ||
+          r.method === "atomic/record.settle"
+        )
+          await merge?.ready
         return route(r, s)
       },
     })
@@ -138,7 +147,20 @@ export async function runBrokerDaemon(input: {
     }
     journal = await openJournal(paths.journal, owner, fence)
     recording = await createRecordingHost(paths, client, journal, gate, scope.invalidate)
-    route = createRequestRouter(paths, { scope, context, probe, exec, recording })
+    merge = createMergeQueue({
+      client,
+      journal,
+      guard: recording.guard,
+      slot: recording.slot,
+      gate,
+      recovered: recording.ready,
+      invalidate: () => {
+        scope.invalidate()
+        context.invalidate()
+      },
+    })
+    void merge.ready.catch((error: unknown) => process.emitWarning("Run queue recovery failed: " + String(error)))
+    route = createRequestRouter(paths, { scope, context, probe, exec, recording, merge })
     serviceReady = true
     const self = await pingDaemon(paths, VERSION, lease.token)
     if (!self || self.nonce !== owner.nonce || !sameEndpoint(self.endpoint, owner.endpoint))
@@ -150,7 +172,7 @@ export async function runBrokerDaemon(input: {
       const a = server?.activity()
       if (!a || !journal || !recording) return
       const j = journal.counts()
-      if (!mayExitIdle({ ...a, ...j, rechecking: recording.rechecking() })) idleAt = Date.now()
+      if (!mayExitIdle({ ...a, ...j, rechecking: recording.rechecking() || !!merge?.busy() })) idleAt = Date.now()
       else if (Date.now() - Math.max(idleAt, a.lastActive) >= 600000) retire()
     }, 30000)
     timer.unref()

@@ -1,3 +1,4 @@
+import { queueStatus } from "../protocol/merge-state"
 import { readAuthToken, pingDaemon } from "@oh-my-opencode/daemon-core"
 import { createBrokerConnection } from "./broker-connection"
 import { readJournal } from "../server/journal-replay"
@@ -19,6 +20,7 @@ export async function inspectAtomicBroker(paths: BrokerPaths) {
         pid: ping.pid,
         protocol: VERSION,
         retained,
+        queue: queueStatus(state),
         health: Health.parse(await connection.request("atomic/health", {})),
       }
     } finally {
@@ -27,6 +29,7 @@ export async function inspectAtomicBroker(paths: BrokerPaths) {
   }
   return {
     retained,
+    queue: queueStatus(state),
     running: false as const,
     corrupt: state.corrupt,
     queued: live.filter((w) => w.state === "queued").length,
