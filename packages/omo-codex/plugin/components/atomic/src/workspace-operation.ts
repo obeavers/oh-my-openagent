@@ -138,7 +138,13 @@ export async function runWorkspace(
     assertWorkspaceOwner(input)
     const actual = await service.load(input.descriptor.workspace_id)
     readyDescriptor(input.descriptor, actual)
-    if (input.operation === "inspect") return actual
+    if (input.operation === "inspect")
+      return {
+        ...actual,
+        ...(actual.run_id && backend.inspectRunChild
+          ? { mergeQueue: await backend.inspectRunChild(actual.workspace_id) }
+          : {}),
+      }
     if (input.operation === "cleanup") return service.cleanup(actual.workspace_id)
     return service.promote(actual.workspace_id)
   }
