@@ -32,7 +32,7 @@ function setup(respond: (request: AtomicSpawnRequest) => ReturnType<typeof exite
   }
 }
 
-test("refuses to create an intent when the session already has an assignment", async () => {
+test("refuses an implicit second primary intent", async () => {
   // given
   const { execute, requests } = setup(() => exited("unexpected spawn"), intentId)
   // when / then
@@ -40,6 +40,23 @@ test("refuses to create an intent when the session already has an assignment", a
     code: "ownership_mismatch", sideEffectsPossible: false,
   })
   expect(requests).toHaveLength(0)
+})
+
+test.each(["review", "remediation"] as const)("authors a %s intent without replacing the primary assignment", async (kind) => {
+  // given
+  const primary = "FIXT::fixture-author::7"
+  const { execute, assignedIntent, requests } = setup(({ args }) => {
+    if (args[1] === "new" && args.includes(`--kind=${kind}`)) return exited(readFixture("intent-new.txt"))
+    if (args[1] === "list") return exited(readFixture("intent-list-json.txt").replace('"feature"', `"${kind}"`))
+    return exited(readFixture("vault-context-json.txt"))
+  }, primary)
+  // when
+  const result = await execute("atomic_intent", { operation: "new", title: "Fixture intent", kind })
+  await execute("atomic_context", {})
+  // then
+  expect(result).toMatchObject({ id: intentId, kind })
+  expect(assignedIntent()).toBe(primary)
+  expect(requests.at(-1)?.args).toContain(`--intent=${primary}`)
 })
 
 test("concurrent intent creation assigns exactly one intent and context reuses it", async () => {
