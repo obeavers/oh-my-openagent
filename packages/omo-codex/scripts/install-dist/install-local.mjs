@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:bb1c282c536bb151f0b794647c5ad4123830e8265f40ec5d2945180ad9f30733:4882196ff2a5d7e3bab5a9682675ed3f67bc88ad9bb5bf0f8ce26e1627c1fff6
+// omo-codex-install:0e1a19b0b17ddec4f734eb3d64e252a5ef5a2c2cbcc6ae39ad6b7581851ef977:cec0d09ee7da5b39517d2e1fcf6b94c19d83fc3954e8941a8d0e45a5aa4d85f0
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6330,7 +6330,7 @@ var init_agent = __esm(() => {
 
 // packages/omo-config-core/src/schema/atomic.ts
 import { posix, win32 } from "node:path";
-var AtomicBinaryPathSchema, OmoAtomicContextShape, OmoAtomicRecordingShape, OmoAtomicDisplacementShape, OmoAtomicIsolationShape, OmoAtomicIsolationLayerSchema, OmoAtomicIsolationSchema, OmoAtomicDisplacementLayerSchema, OmoAtomicDisplacementSchema, OmoAtomicContextSettingsLayerSchema, OmoAtomicContextSettingsSchema, OmoAtomicRecordingSettingsLayerSchema, OmoAtomicRecordingSettingsSchema, OmoAtomicSettingsLayerSchema, OmoAtomicSettingsSchema;
+var AtomicBinaryPathSchema, OmoAtomicContextShape, OmoAtomicRecordingShape, OmoAtomicDisplacementShape, AtomicMemoryScopeSchema, OmoAtomicEnrichShape, OmoAtomicEnrichLayerSchema, OmoAtomicEnrichSchema, OmoAtomicIsolationShape, OmoAtomicIsolationLayerSchema, OmoAtomicIsolationSchema, OmoAtomicDisplacementLayerSchema, OmoAtomicDisplacementSchema, OmoAtomicContextSettingsLayerSchema, OmoAtomicContextSettingsSchema, OmoAtomicRecordingSettingsLayerSchema, OmoAtomicRecordingSettingsSchema, OmoAtomicSettingsLayerSchema, OmoAtomicSettingsSchema;
 var init_atomic = __esm(() => {
   init_zod();
   AtomicBinaryPathSchema = string2().min(1).refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
@@ -6353,6 +6353,16 @@ var init_atomic = __esm(() => {
     memory_tool: boolean2(),
     git_master: boolean2()
   };
+  AtomicMemoryScopeSchema = _enum(["project_only", "all"]);
+  OmoAtomicEnrichShape = {
+    enabled: boolean2(),
+    debounce_ms: number2().int().min(100).max(60000)
+  };
+  OmoAtomicEnrichLayerSchema = object(OmoAtomicEnrichShape).partial().strict();
+  OmoAtomicEnrichSchema = object({
+    enabled: OmoAtomicEnrichShape.enabled.default(false),
+    debounce_ms: OmoAtomicEnrichShape.debounce_ms.default(5000)
+  }).strict();
   OmoAtomicIsolationShape = {
     enabled: boolean2(),
     teams: boolean2(),
@@ -6397,7 +6407,9 @@ var init_atomic = __esm(() => {
     why_timeout_ms: number2().int().min(1).max(1500),
     recording: OmoAtomicRecordingSettingsLayerSchema,
     isolation: OmoAtomicIsolationLayerSchema,
-    displacement: OmoAtomicDisplacementLayerSchema
+    displacement: OmoAtomicDisplacementLayerSchema,
+    memory_scope: AtomicMemoryScopeSchema,
+    enrich: OmoAtomicEnrichLayerSchema
   }).partial().strict();
   OmoAtomicSettingsSchema = object({
     enabled: boolean2().default(false),
@@ -6406,7 +6418,9 @@ var init_atomic = __esm(() => {
     why_timeout_ms: number2().int().min(1).max(1500).default(1500),
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
     isolation: OmoAtomicIsolationSchema.default(() => OmoAtomicIsolationSchema.parse({})),
-    displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({}))
+    displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({})),
+    memory_scope: AtomicMemoryScopeSchema.default("project_only"),
+    enrich: OmoAtomicEnrichSchema.default(() => OmoAtomicEnrichSchema.parse({}))
   }).strict();
 });
 
@@ -7988,7 +8002,16 @@ var init_atomic_policy = __esm(() => {
   init_layer_validation();
   init_merge();
   init_resolution();
-  USER_ONLY_KEYS = ["enabled", "binary_path", "recording", "isolation", "displacement", "why_timeout_ms"];
+  USER_ONLY_KEYS = [
+    "enabled",
+    "binary_path",
+    "recording",
+    "isolation",
+    "displacement",
+    "why_timeout_ms",
+    "memory_scope",
+    "enrich"
+  ];
   NARROWABLE_CONTEXT_LIMITS = ["limit", "budget_chars", "timeout_ms", "cache_ttl_ms"];
 });
 
