@@ -26,7 +26,7 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
       details: diagnostics,
       issues: [],
     }
-  const broker = await atomicBrokerDetails(cwd, policy.settings.binary_path, inspectAtomicBroker)
+  const broker = await atomicBrokerDetails(cwd, policy.settings, inspectAtomicBroker)
   const authorization = `Authorization: ${policy.authorization_source ?? "user configuration"}`
   const probe = await probeCodexAtomic(cwd, policy)
   if (probe.kind !== "ready") {
