@@ -12,6 +12,7 @@ const stateSchema = z.strictObject({
   repository: z.string(),
   recording: z.enum(["disabled", "recording_owner_unknown", "omo"]),
   ended: z.boolean(),
+  compacted: z.boolean().optional(),
   intent: z.string().optional(),
   seen: z.array(z.string()).max(256),
   edited: z.array(z.string()).max(8).optional(),

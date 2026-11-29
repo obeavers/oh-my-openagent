@@ -14,6 +14,7 @@ const hookEvents = {
   "user-prompt-submit": "UserPromptSubmit",
   "pre-tool-use": "PreToolUse",
   "post-tool-use": "PostToolUse",
+  "post-compact": "PostCompact",
   stop: "Stop",
   "session-end": "SessionEnd",
 } as const
@@ -78,7 +79,10 @@ export async function main(args: readonly string[]): Promise<void> {
       const parsed = hookInput.safeParse(await readJson())
       if (!parsed.success || parsed.data.hook_event_name !== event) return
       const policy = readCodexAtomicPolicy({ cwd: parsed.data.cwd })
-      const recording = await recordManagedHook(parsed.data, policy)
+      const recording =
+        parsed.data.hook_event_name === "PostCompact"
+          ? undefined
+          : await recordManagedHook({ ...parsed.data, hook_event_name: parsed.data.hook_event_name }, policy)
       const output = await runAtomicHook(parsed.data, policy, recording === true)
       if (output) process.stdout.write(output)
       return

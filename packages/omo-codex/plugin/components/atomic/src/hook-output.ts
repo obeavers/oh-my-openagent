@@ -6,11 +6,18 @@ import type { SessionState } from "./runtime-state"
 const MAX_HOOK_BYTES = 4096
 const guide = fileURLToPath(new URL("../guide/omo-atomic.md", import.meta.url))
 
+export function serializeAtomicCompaction(event: "SessionStart" | "UserPromptSubmit", packet?: string): string {
+  if (packet === undefined) return ""
+  const output = `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: packet } })}\n`
+  return Buffer.byteLength(output, "utf8") <= MAX_HOOK_BYTES ? output : ""
+}
+
 export function serializeAtomicPointer(input: {
   readonly sessionId: string
   readonly recording: SessionState["recording"]
   readonly contextPath?: string
   readonly stale: boolean
+  readonly packet?: string
 }): string {
   const additionalContext = [
     "<omo-atomic>",
@@ -30,6 +37,12 @@ export function serializeAtomicPointer(input: {
   ]
     .filter(Boolean)
     .join("\n")
-  const serialized = `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`
-  return Buffer.byteLength(serialized, "utf8") <= MAX_HOOK_BYTES ? serialized : ""
+  return (
+    serializeAtomicCompaction(
+      "UserPromptSubmit",
+      input.packet === undefined ? additionalContext : `${input.packet}\n${additionalContext}`,
+    ) ||
+    serializeAtomicCompaction("UserPromptSubmit", additionalContext) ||
+    serializeAtomicCompaction("UserPromptSubmit", input.packet)
+  )
 }

@@ -54,6 +54,7 @@ test("#given only project authorization and a pending legacy migration #when Cod
     const lock = await readJson("package-lock.json")
     assert.ok(!Object.values(lock.packages).some((entry) => entry.link && entry.resolved === "components/atomic"))
     assert.deepEqual(hooks.map(({ eventName }) => eventName).sort(), [
+      "PostCompact",
       "PostToolUse",
       "PreToolUse",
       "SessionEnd",
@@ -63,7 +64,7 @@ test("#given only project authorization and a pending legacy migration #when Cod
     ])
     assert.deepEqual(
       outputs.map(({ status, stdout, stderr }) => [status, stdout, stderr]),
-      Array(6).fill([0, "", ""]),
+      Array(7).fill([0, "", ""]),
     )
     assert.equal(existsSync(join(codex, "omo-atomic")), false)
     assert.equal(existsSync(join(home, ".omo", "omo.jsonc")), false)

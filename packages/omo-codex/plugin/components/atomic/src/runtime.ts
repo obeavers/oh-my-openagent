@@ -3,13 +3,14 @@ import { realpath } from "node:fs/promises"
 import { isAbsolute } from "node:path"
 import {
   AtomicError,
+  buildAtomicCompactionPacket,
   createAtomicContextService,
   createAtomicEditedFiles,
   createAtomicOperations,
   formatAtomicContextReference,
 } from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
-import { serializeAtomicPointer } from "./hook-output"
+import { serializeAtomicCompaction, serializeAtomicPointer } from "./hook-output"
 import { codexRecordingState, probeCodexAtomic } from "./runtime-probe"
 import { digest, type SessionState, withSession, writePrivate } from "./runtime-state"
 import { runCodexWhyInjector } from "./why-injector"
@@ -40,6 +41,7 @@ async function scopeFor(cwd: string, policy: Policy) {
       repository: await realpath(status.repository_root),
       view: status.view,
       state: status.state,
+      clean: status.clean,
       needsReindex: status.needs_reindex,
     },
   }
@@ -49,6 +51,16 @@ export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording
   if (!policy.authorized || !isAbsolute(hook.cwd)) return ""
   const { hook_event_name: event, session_id: sessionId, turn_id: turnId } = hook
   if (event === "PreToolUse") return runCodexWhyInjector(hook, policy)
+  if (event === "PostCompact") {
+    if (!policy.settings.context.enabled) return ""
+    return withSession(sessionId, async (store) => {
+      const state = await store.read()
+      if (state && !state.ended && state.cwd === (await realpath(hook.cwd))) {
+        await store.save({ ...state, compacted: true })
+      }
+      return ""
+    })
+  }
   if (event === "SessionEnd") {
     return withSession(sessionId, async (store) => {
       const state = await store.read()
@@ -76,11 +88,19 @@ export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording
   return withSession(sessionId, async (store) => {
     const cwd = await realpath(hook.cwd)
     const previous = await store.read()
-    if (event === "SessionStart" && previous && previous.cwd === cwd && (!previous.ended || hook.source !== "resume"))
+    const compactStart = event === "SessionStart" && hook.source === "compact" && policy.settings.context.enabled
+    if (
+      event === "SessionStart" &&
+      !compactStart &&
+      previous &&
+      previous.cwd === cwd &&
+      (!previous.ended || hook.source !== "resume")
+    )
       return ""
     if (event === "UserPromptSubmit" && (previous?.ended || (turnId && previous?.seen.includes(turnId)))) return ""
     const { probe, scope } = await scopeFor(cwd, policy)
     const sameRepository = previous?.repository === scope.repository
+    const sameCheckout = sameRepository && previous.cwd === cwd
     const state: SessionState = {
       cwd,
       repository: scope.repository,
@@ -90,12 +110,29 @@ export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording
       intent: sameRepository ? previous.intent : undefined,
       edited: sameRepository ? previous.edited : undefined,
     }
+    const settings = policy.settings.context
+    const packet =
+      compactStart || (sameCheckout && previous.compacted && settings.enabled)
+        ? await buildAtomicCompactionPacket({
+            client: probe.client,
+            policy: settings,
+            scope,
+            sessionId,
+            harness: "codex",
+            intentId: sameCheckout && !previous.ended ? state.intent : undefined,
+            signal: AbortSignal.timeout(settings.timeout_ms),
+            jsonBudgetBytes: compactStart ? 3900 : 2400,
+          })
+        : undefined
     if (event === "SessionStart" || turnId === undefined) {
+      if (compactStart && sameCheckout && !previous.ended) {
+        await store.save({ ...previous, compacted: undefined })
+        return serializeAtomicCompaction("SessionStart", packet)
+      }
       await store.clearContext()
       await store.save(state)
-      return ""
+      return compactStart ? serializeAtomicCompaction("SessionStart", packet) : ""
     }
-    const settings = policy.settings.context
     const query = hook.prompt?.trim().replace(/\s+/g, " ").slice(0, 4096)
     const files = state.edited ?? []
     const context = createAtomicContextService({ client: probe.client, policy: settings, warn: () => undefined })
@@ -130,6 +167,7 @@ export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording
       sessionId,
       recording: state.recording,
       stale: scope.needsReindex,
+      packet,
       ...(reference || cached ? { contextPath: store.contextPath } : {}),
     })
   })
