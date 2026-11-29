@@ -144,7 +144,8 @@ export async function main(args: readonly string[]): Promise<void> {
         : error instanceof SyntaxError
           ? invalidInput()
           : new AtomicError("command_failed", { operation: "Codex component", sideEffectsPossible: true })
-    const details = command === "workspace" ? { message: failure.message } : {}
+    const evidence = failure.code === "evidence_view_drift" || failure.code === "evidence_artifact_drift"
+    const details = command === "workspace" || evidence ? { message: failure.message } : {}
     process.stdout.write(`${JSON.stringify({ ok: false, error: { ...publicError(failure), ...details } })}\n`)
     process.exitCode = 1
   } finally {

@@ -20,14 +20,33 @@ const recovery = shape({
 
 const tools = {
   atomic_vcs: {
-    description:
-      "Inspect Atomic status, diff, log, a recorded change with its provenance, or a view's review candidates.",
+    description: "Read Atomic history and review candidates, or capture, verify or render Merkle-pinned QA evidence.",
     parameters: shape({
-      operation: operation("status", "diff", "log", "change", "candidates"),
+      operation: operation(
+        "status",
+        "diff",
+        "log",
+        "change",
+        "candidates",
+        "evidence_manifest",
+        "evidence_verify",
+        "evidence_render",
+      ),
       limit,
       change_hash: Type.Optional(text),
       view: Type.Optional(text),
       into: Type.Optional(text),
+      evidence_dir: Type.Optional(
+        Type.String({ description: "Repository-relative subdirectory under .omo/evidence/." }),
+      ),
+      manifest: Type.Optional(
+        shape({
+          view: text,
+          view_state: text,
+          change_hashes: Type.Array(text),
+          files: Type.Array(shape({ path: text, sha256: text })),
+        }),
+      ),
     }),
   },
   atomic_query: {
@@ -202,7 +221,13 @@ export function registerAtomicTools(
           return { content: [{ type: "text", text: JSON.stringify(result ?? null) }], details: result }
         } catch (error) {
           if (!(error instanceof AtomicError)) throw error
-          const details = { code: error.code, operation: error.operation, recovery: error.recovery }
+          const evidence = error.code === "evidence_view_drift" || error.code === "evidence_artifact_drift"
+          const details = {
+            code: error.code,
+            operation: error.operation,
+            recovery: error.recovery,
+            ...(evidence ? { message: error.message } : {}),
+          }
           return { content: [{ type: "text", text: JSON.stringify(details) }], details, isError: true }
         }
       },

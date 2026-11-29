@@ -2,6 +2,7 @@ import type { AtomicClient } from "./client"
 import type { AtomicCallOptions } from "./client-runner"
 import type { AtomicContextScope, AtomicContextService } from "./context"
 import { AtomicError } from "./errors"
+import { createEvidenceManifest, renderEvidenceProof, verifyEvidenceManifest } from "./evidence"
 import { authorAtomicIntent } from "./intent-author"
 import {
   prepareAtomicIntentAttestation,
@@ -24,7 +25,7 @@ type OperationsOptions = {
 type OperationCall = {
   readonly tool: string
   readonly input: unknown
-  readonly scope: AtomicContextScope
+  readonly scope: AtomicContextScope & { readonly workspace?: { readonly sandbox_dir: string } }
   readonly signal?: AbortSignal
 }
 
@@ -76,6 +77,19 @@ export function createAtomicOperations(options: OperationsOptions) {
             return client.change({ ...call, hash: args.change_hash })
           case "candidates":
             return client.triageCandidates({ ...call, view: args.view, into: args.into })
+          case "evidence_manifest":
+          case "evidence_verify": {
+            const evidence = {
+              ...call,
+              repository: scope.workspace?.sandbox_dir ?? scope.repository,
+              evidenceDir: args.evidence_dir,
+            }
+            return args.operation === "evidence_manifest"
+              ? createEvidenceManifest(client, { ...evidence, limit: args.limit })
+              : verifyEvidenceManifest(client, { ...evidence, manifest: args.manifest })
+          }
+          case "evidence_render":
+            return { markdown: renderEvidenceProof(args.manifest) }
           default: {
             const unreachable: never = args
             return unreachable

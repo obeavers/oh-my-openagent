@@ -83,6 +83,7 @@
     "packages/atomic-core/src/edited-files.ts",
     "packages/atomic-core/src/environment.ts",
     "packages/atomic-core/src/errors.ts",
+    "packages/atomic-core/src/evidence.ts",
     "packages/atomic-core/src/executable.ts",
     "packages/atomic-core/src/human-assisted-review.ts",
     "packages/atomic-core/src/index.ts",

@@ -3,6 +3,7 @@ import * as z from "zod"
 import { AtomicQueryDepthSchema, AtomicQueryPlanInputSchema } from "./contracts/query"
 import { ATOMIC_INTENT_KINDS, ATOMIC_MEMORY_KINDS } from "./contracts/vault"
 import { AtomicError } from "./errors"
+import { AtomicEvidenceManifestSchema, AtomicEvidencePathSchema } from "./evidence"
 import { atomicIntentAuthorInput, reviewTarget } from "./intent-author"
 
 const text = z.string().refine((value) => value.trim() !== "" && !value.includes("\0"))
@@ -27,6 +28,17 @@ export const atomicOperationInputs = {
     z.strictObject({ operation: z.literal("log"), limit: listLimit }),
     z.strictObject({ operation: z.literal("change"), change_hash: text }),
     z.strictObject({ operation: z.literal("candidates"), view: viewName.optional(), into: viewName.optional() }),
+    z.strictObject({
+      operation: z.literal("evidence_manifest"),
+      evidence_dir: AtomicEvidencePathSchema,
+      limit: listLimit,
+    }),
+    z.strictObject({
+      operation: z.literal("evidence_verify"),
+      evidence_dir: AtomicEvidencePathSchema,
+      manifest: AtomicEvidenceManifestSchema,
+    }),
+    z.strictObject({ operation: z.literal("evidence_render"), manifest: AtomicEvidenceManifestSchema }),
   ]),
   atomic_query: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.literal("search"), query: text, limit: listLimit }),
