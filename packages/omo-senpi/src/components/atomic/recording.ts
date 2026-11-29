@@ -4,6 +4,7 @@ import { basename, dirname, join } from "node:path"
 import {
   AtomicError,
   createAtomicRecordingCoordinator,
+  createAtomicUsageLedger,
   resolveAtomicRecordingOwner,
   type AtomicClient,
   type AtomicContextService,
@@ -67,8 +68,12 @@ async function persistPending(directory: string, events: readonly AtomicPendingR
 
 type Surface = NonNullable<ReturnType<typeof readAtomicSession>>
 
-function fields(value: unknown): Record<string, unknown> {
+export function fields(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {}
+}
+
+function numeric(value: unknown): number | undefined {
+  return typeof value === "number" ? value : undefined
 }
 
 export function registerPiRecording(pi: SenpiExtensionAPI, options: {
@@ -93,6 +98,8 @@ export function registerPiRecording(pi: SenpiExtensionAPI, options: {
   let closing: Promise<void> | undefined
   let pendingPrompt: { readonly text: string; readonly previousId: string | undefined } | undefined
   const toolStarts = new Map<string, number>()
+  const usage = createAtomicUsageLedger()
+  let assistantMessages = 0
 
   function enqueue(verb: AtomicHookVerb<"pi">, surface: Surface, data: object, toolCallId?: string): void {
     if (session?.sessionId !== surface.id || session.cwd !== surface.cwd) return
@@ -141,6 +148,18 @@ export function registerPiRecording(pi: SenpiExtensionAPI, options: {
 
   // The assistant begins only after the user message has a durable transcript entry.
   // This also covers process children that skip the native input hook.
+  pi.on("message_end", (event) => {
+    const message = fields(fields(event)["message"])
+    if (message["role"] !== "assistant") return
+    const reported = fields(message["usage"])
+    const stopReason = message["stopReason"]
+    usage.record(`assistant-${++assistantMessages}`, {
+      input: numeric(reported["input"]), output: numeric(reported["output"]),
+      cacheRead: numeric(reported["cacheRead"]), cacheWrite: numeric(reported["cacheWrite"]),
+      costUsd: numeric(fields(reported["cost"])["total"]),
+      finishReason: typeof stopReason === "string" ? stopReason : undefined,
+    })
+  })
   pi.on("message_start", (event, ctx) => {
     if (pendingPrompt === undefined || fields(fields(event)["message"])["role"] !== "assistant") return
     const surface = readAtomicSession(ctx)
@@ -170,9 +189,12 @@ export function registerPiRecording(pi: SenpiExtensionAPI, options: {
     const surface = readAtomicSession(ctx)
     if (surface === undefined) return
     admitPersistedPrompt(surface)
-    enqueue("stop", surface, { turn_number: turnNumber, model: surface.model, provider: surface.provider })
+    enqueue("stop", surface, {
+      turn_number: turnNumber, model: surface.model, provider: surface.provider, ...usage.stopFields(),
+    })
     turnId = undefined
     toolStarts.clear()
+    usage.clear()
   }, { hookLabel: "atomic.recording", settleDelivery: true })
   pi.on("session_shutdown", (_event, ctx) => {
     const surface = readAtomicSession(ctx)
