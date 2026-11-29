@@ -37,6 +37,7 @@ export type ActiveAtomicRuntime = {
   readonly teamIsolation: boolean
   readonly leaseSeconds: number
   readonly isSandbox: boolean
+  readonly checkoutRoot: string
   readonly recordingOwner: (client: PluginContext["client"], cwd: string) => Promise<ReturnType<typeof openCodeRecordingOwner>>
   readonly sessionOperations: (sessionId: string) => Promise<ReturnType<typeof createAtomicOperations>>
   readonly mutationRefusal: AtomicErrorCode | undefined
@@ -127,6 +128,7 @@ export async function createOpenCodeAtomicRuntime(
   return {
     kind: "active" as const, ready: { ...ready, repositoryRoot }, settings, context, scope, sessionOperations, mutationRefusal,
     workspaceService, leaseSeconds: isolation.leaseSeconds, isSandbox: binding.kind === "registered",
+    checkoutRoot: binding.kind === "registered" ? binding.descriptor.sandbox_dir : repositoryRoot,
     teamIsolation: isolation.enabled,
     workspaceActive: isolation.enabled && settings.recording.enabled && recordingHookEnabled && mutationRefusal === undefined,
     async recordingOwner(hostClient, directory) {

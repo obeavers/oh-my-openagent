@@ -2,7 +2,7 @@
 
 import { isAbsolute } from "node:path"
 import * as z from "zod"
-import { AtomicError, atomicOperationInputs } from "../../../../../atomic-core/src/index"
+import { AtomicError, atomicOperationInputs, atomicOperationMutates } from "../../../../../atomic-core/src/index"
 import { isCliEntry } from "../../../scripts/entry-guard.mjs"
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
 import { executeAtomicTool, runAtomicHook } from "./runtime"
@@ -25,6 +25,8 @@ const hookInput = z.looseObject({
   source: z.string().optional(),
   turn_id: z.string().min(1).max(256).optional(),
   prompt: z.string().optional(),
+  tool_name: z.string().max(128).optional(),
+  tool_input: z.unknown().optional(),
 })
 const MAX_INPUT_BYTES = 256 * 1024
 
@@ -90,9 +92,7 @@ export async function main(args: readonly string[]): Promise<void> {
     const [tool, schema] = entry
     const parsed = schema.safeParse(await readJson(inline))
     if (!parsed.success) throw invalidInput()
-    const mutation = tool === "atomic_sync" || tool === "atomic_memory" ||
-      (tool === "atomic_intent" && "operation" in parsed.data &&
-        !["list", "show", "validate"].includes(parsed.data.operation))
+    const mutation = atomicOperationMutates(tool, parsed.data)
     const result = await executeAtomicTool({
       sessionId: session.data, tool, args: parsed.data, mutation, policy: readCodexAtomicPolicy(),
     })

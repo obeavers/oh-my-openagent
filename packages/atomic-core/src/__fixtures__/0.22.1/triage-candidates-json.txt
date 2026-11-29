@@ -1,0 +1,9 @@
+{
+  "feature": "fixture-feature",
+  "target": "dev",
+  "only_in_feature": [
+    "KPUTAGOX5WHTFN5YNSYWQM7V4SRWISLQ6RHOZDFT7HNYQFTCPOSQ"
+  ],
+  "closure_additions": [],
+  "baggage": []
+}

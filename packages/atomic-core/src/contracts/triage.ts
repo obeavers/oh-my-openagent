@@ -35,4 +35,13 @@ export const AtomicTriageReviewSchema = z.object({
   walkthrough: z.array(z.record(z.string(), z.unknown())),
 })
 
+export const AtomicTriageCandidatesSchema = z.object({
+  feature: z.string(),
+  target: z.string(),
+  only_in_feature: z.array(z.string()),
+  closure_additions: z.array(z.string()),
+  baggage: z.array(z.string()),
+})
+
 export type AtomicTriageReview = z.infer<typeof AtomicTriageReviewSchema>
+export type AtomicTriageCandidates = z.infer<typeof AtomicTriageCandidatesSchema>

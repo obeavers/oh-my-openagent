@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url"
 import {
   AtomicError,
   createAtomicContextService,
+  createAtomicEditedFiles,
   createAtomicOperations,
   createAtomicWorkspaceService,
   OMO_ATOMIC_SKILL_PATH,
@@ -16,7 +17,7 @@ import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
 import { composeAtomicPrompt } from "./prompt"
-import { atomicRecordingOwner, registerPiRecording } from "./recording"
+import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicTools } from "./tools"
 import { registerAtomicWorkspaces } from "./workspaces"
@@ -61,6 +62,23 @@ export async function registerAtomicRuntime(
     },
   }
   const lifetime = new AbortController()
+  const edited = new Map<string, ReturnType<typeof createAtomicEditedFiles>>()
+  const pendingEdits = new Map<string, { readonly tool: string; readonly input: unknown }>()
+
+  pi.on("tool_execution_start", (event) => {
+    const { toolName, toolCallId, args } = fields(event)
+    if (typeof toolName === "string" && typeof toolCallId === "string") pendingEdits.set(toolCallId, { tool: toolName, input: args })
+  })
+  pi.on("tool_execution_end", (event, eventCtx) => {
+    const { toolCallId, isError } = fields(event)
+    const started = typeof toolCallId === "string" ? pendingEdits.get(toolCallId) : undefined
+    if (typeof toolCallId === "string") pendingEdits.delete(toolCallId)
+    const surface = readAtomicSession(eventCtx)
+    if (started === undefined || isError === true || surface === undefined || surface.cwd !== cwd) return
+    const files = edited.get(surface.id) ?? createAtomicEditedFiles()
+    edited.set(surface.id, files)
+    files.note({ repository: repositoryRoot, cwd, ...started })
+  })
 
   async function resolve(eventCtx: unknown, signal?: AbortSignal) {
     const surface = readAtomicSession(eventCtx)
@@ -151,6 +169,7 @@ export async function registerAtomicRuntime(
       const { operations, scope } = await resolve(eventCtx, signal)
       const reference = await context.inject({
         scope, signal, sessionId: surface.id, query: event.prompt.slice(0, 4096), intentId: operations.assignedIntent(),
+        files: edited.get(surface.id)?.list() ?? [],
       })
       if (reference === undefined) {
         preview.delete(surface.id)
@@ -174,5 +193,6 @@ export async function registerAtomicRuntime(
     context.forgetSession(surface.id)
     sessions.delete(surface.id)
     preview.delete(surface.id)
+    edited.delete(surface.id)
   })
 }

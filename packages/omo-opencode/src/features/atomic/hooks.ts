@@ -1,4 +1,12 @@
-import { AtomicError, createAtomicRecordingCoordinator, type AtomicHookVerb, type AtomicRecordingEvent, type AtomicRecordingSession } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicError,
+  createAtomicEditedFiles,
+  createAtomicRecordingCoordinator,
+  type AtomicEditedFiles,
+  type AtomicHookVerb,
+  type AtomicRecordingEvent,
+  type AtomicRecordingSession,
+} from "@oh-my-opencode/atomic-core"
 import type { Hooks } from "@opencode-ai/plugin"
 import type { PluginContext } from "../../plugin/types"
 import { isRealUserTextPart } from "../../shared"
@@ -25,6 +33,7 @@ type Session = {
   } | undefined>
   readonly seen: Set<string>
   readonly tools: Map<string, string>
+  readonly edited: AtomicEditedFiles
   turn?: Turn
 }
 
@@ -64,10 +73,13 @@ export function createOpenCodeAtomicHooks(options: {
       })
     : undefined
   const context = options.contextEnabled && runtime.settings.context.enabled
-    ? createAtomicContextTransform(runtime, async (sessionId) => getSession(sessionId)?.directory)
+    ? createAtomicContextTransform(runtime, {
+        directoryFor: async (sessionId) => getSession(sessionId)?.directory,
+        filesFor: (sessionId) => sessions.get(sessionId)?.edited.list() ?? [],
+      })
     : undefined
 
-  function getSession(sessionId: string, observedDirectory?: string): Session | undefined {
+  function getSession(sessionId: string, observedDirectory = runtime.isSandbox ? ctx.directory : undefined): Session | undefined {
     if (closed || deleted.has(sessionId)) return undefined
     const existing = sessions.get(sessionId)
     if (existing !== undefined) return existing
@@ -105,7 +117,7 @@ export function createOpenCodeAtomicHooks(options: {
       })
       return undefined
     })
-    const session: Session = { directory, recording: binding, seen: new Set(), tools: new Map() }
+    const session: Session = { directory, recording: binding, seen: new Set(), tools: new Map(), edited: createAtomicEditedFiles() }
     sessions.set(sessionId, session)
     enqueue(session, "session-start", { source: "startup" })
     return session
@@ -136,7 +148,7 @@ export function createOpenCodeAtomicHooks(options: {
 
   const onPrompt: NonNullable<Hooks["chat.message"]> = async (input, output) => {
     if (recording === undefined) return
-    const session = getSession(input.sessionID, runtime.isSandbox ? ctx.directory : undefined)
+    const session = getSession(input.sessionID)
     if (session === undefined) return
     const real = output.parts.filter(isRealUserTextPart)
     const delegated = takeWorkspaceBootstrap(input.sessionID, output.parts.flatMap((part) =>
@@ -168,13 +180,21 @@ export function createOpenCodeAtomicHooks(options: {
   }
 
   const afterTool: NonNullable<Hooks["tool.execute.after"]> = async (input, output) => {
-    const session = sessions.get(input.sessionID)
-    const turn = session?.turn
-    if (session === undefined || turn === undefined) return
-    enqueue(session, "after-tool", {
-      tool_name: input.tool, tool_call_id: input.callID, tool_input: input.args ?? {},
-      tool_output: output.output.slice(0, 8192), title: output.title, status: "completed",
-    }, { turnId: session.tools.get(input.callID) ?? turn.id, toolCallId: input.callID })
+    const session = context === undefined ? sessions.get(input.sessionID) : getSession(input.sessionID)
+    if (session === undefined) return
+    const turn = session.turn
+    if (turn !== undefined) {
+      enqueue(session, "after-tool", {
+        tool_name: input.tool, tool_call_id: input.callID, tool_input: input.args ?? {},
+        tool_output: output.output.slice(0, 8192), title: output.title, status: "completed",
+      }, { turnId: session.tools.get(input.callID) ?? turn.id, toolCallId: input.callID })
+    }
+    if (context !== undefined) {
+      const cwd = await session.directory
+      if (cwd !== undefined) {
+        session.edited.note({ repository: runtime.checkoutRoot, cwd, tool: input.tool, input: input.args })
+      }
+    }
   }
 
   function onEvent(event: NativeEvent) {

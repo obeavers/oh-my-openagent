@@ -60,10 +60,32 @@ export const AtomicIntentDocumentSchema = z.looseObject({
 
 export const AtomicMemoryCreatedSchema = z.object({ file: z.string(), id: z.string(), kind: z.string() })
 
+export const AtomicMemoryListSchema = z.array(
+  z.object({
+    about: z.number(),
+    attested: z.string(),
+    id: z.string(),
+    kind: z.string(),
+    status: z.string(),
+    verifies: z.string(),
+  }),
+)
+
+export const AtomicMemoryDocumentSchema = z.looseObject({
+  "@id": z.string(),
+  "@type": z.literal("Memory"),
+  memoryKind: z.string(),
+  status: z.string(),
+  text: z.string(),
+})
+
 export type AtomicVaultContext = z.infer<typeof AtomicVaultContextSchema>
 export type AtomicIntentSummary = z.infer<typeof AtomicIntentListSchema>[number]
 export type AtomicIntentDocument = z.infer<typeof AtomicIntentDocumentSchema>
 export type AtomicMemoryCreated = z.infer<typeof AtomicMemoryCreatedSchema>
+export type AtomicMemorySummary = z.infer<typeof AtomicMemoryListSchema>[number]
+export type AtomicMemoryDocument = z.infer<typeof AtomicMemoryDocumentSchema>
+export type AtomicMemoryVerification = { readonly id: string; readonly author: string }
 
 export type AtomicConformance = {
   readonly conforms: boolean
@@ -71,11 +93,18 @@ export type AtomicConformance = {
 }
 
 const CREATED_INTENT = /^Created intent: (\S+)$/m
+const VERIFIED_MEMORY = /^Verified memory: (\S+)\n[ \t]+author: (\S+)$/m
 const CONFORMS_LINE = /^conforms: (yes|no)(?: \((\d+) violation\(s\)\))?$/m
 const VIOLATION_LINE = /^[ \t]+\u2717 (.+)$/gm
 
 export function parseCreatedIntentId(stdout: string): string | undefined {
   return CREATED_INTENT.exec(stdout)?.[1]
+}
+
+/** `memory verify` prints this only for a valid signature; any other outcome exits non-zero. */
+export function parseMemoryVerification(stdout: string): AtomicMemoryVerification | undefined {
+  const match = VERIFIED_MEMORY.exec(stdout)
+  return match === null ? undefined : { id: match[1] ?? "", author: match[2] ?? "" }
 }
 
 /** Reads the `conforms:` verdict that validate and attest print; validate exits zero for either verdict. */

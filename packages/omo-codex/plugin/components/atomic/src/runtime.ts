@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path"
 import {
   AtomicError,
   createAtomicContextService,
+  createAtomicEditedFiles,
   createAtomicOperations,
 } from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
@@ -19,6 +20,8 @@ type Hook = {
   readonly source?: string | undefined
   readonly turn_id?: string | undefined
   readonly prompt?: string | undefined
+  readonly tool_name?: string | undefined
+  readonly tool_input?: unknown
 }
 
 async function scopeFor(cwd: string, policy: Policy) {
@@ -46,6 +49,20 @@ export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording
       return ""
     })
   }
+  if (event === "PostToolUse") {
+    if (!hook.tool_name || !policy.settings.context.enabled) return ""
+    const tool = hook.tool_name
+    return withSession(sessionId, async (store) => {
+      const state = await store.read()
+      const cwd = await realpath(hook.cwd)
+      if (!state || state.ended || state.cwd !== cwd) return ""
+      const edited = createAtomicEditedFiles(undefined, state.edited)
+      edited.note({ repository: state.repository, cwd, tool, input: hook.tool_input })
+      const files = [...edited.list()]
+      if (files.join("\0") !== (state.edited ?? []).join("\0")) await store.save({ ...state, edited: files })
+      return ""
+    })
+  }
   if (event !== "SessionStart" && (event !== "UserPromptSubmit" || !turnId || hook.prompt === undefined)) return ""
   return withSession(sessionId, async (store) => {
     const cwd = await realpath(hook.cwd)
@@ -58,6 +75,7 @@ export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording
     const state: SessionState = {
       cwd, repository: scope.repository, recording: managedRecording ? "omo" : codexRecordingState(policy), ended: false,
       seen: sameRepository ? previous.seen : [], intent: sameRepository ? previous.intent : undefined,
+      edited: sameRepository ? previous.edited : undefined,
     }
     if (event === "SessionStart" || turnId === undefined) {
       await store.clearContext()
@@ -66,11 +84,12 @@ export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording
     }
     const settings = policy.settings.context
     const query = hook.prompt?.trim().replace(/\s+/g, " ").slice(0, 4096)
-    const key = digest(JSON.stringify([scope, state.intent, query, settings]))
+    const files = state.edited ?? []
+    const key = digest(JSON.stringify([scope, state.intent, query, files, settings]))
     const cached = settings.enabled && sameRepository && previous.cached?.key === key && previous.cached.expiresAt > Date.now()
       && existsSync(store.contextPath) ? previous.cached : undefined
     const context = createAtomicContextService({ client: probe.client, policy: settings, warn: () => undefined })
-    const reference = cached ? undefined : await context.inject({ scope, sessionId, intentId: state.intent, query })
+    const reference = cached ? undefined : await context.inject({ scope, sessionId, intentId: state.intent, query, files })
     if (reference) await writePrivate(store.contextPath, reference.reference)
     else if (!cached) await store.clearContext()
     await store.save({
