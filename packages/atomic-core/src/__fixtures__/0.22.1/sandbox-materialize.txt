@@ -1,0 +1,1 @@
+Materialized 2 entries of view 'dev' into /tmp/atomic-qa/materialize

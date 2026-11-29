@@ -1,5 +1,6 @@
 import type { IsolationOwner, OwnerProbe } from "@oh-my-opencode/isolation-core/owner"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
+import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import type { AtomicRecordingLock } from "./recording"
 import { createAtomicMutationLock } from "./mutation-lock"
 import { promoteWorkspace } from "./promotion"
@@ -10,6 +11,7 @@ import { workspaceLeases } from "./workspace-leases"
 import { endWorkspaceLifecycle, workspaceLifecycle } from "./workspace-lifecycle"
 import { markWorkspace, verifiedSandbox, workspaceOwner } from "./workspace-owner"
 import { workspaceError, workspaceRoots } from "./workspace-paths"
+import { prepareSandboxHandoff } from "./workspace-sandbox-handoff"
 import { stoppedSourceProjection } from "./workspace-snapshot"
 import { openWorkspaceStore } from "./workspace-store"
 import { sweepWorkspace } from "./workspace-sweep"
@@ -25,6 +27,7 @@ export type AtomicWorkspaceOptions = {
   readonly invalidateContext: (repository: string) => void
   readonly warn: (message: string) => void
   readonly ownerProbe?: OwnerProbe
+  readonly isolation?: OmoAtomicSettings["isolation"]
 }
 
 export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptions) {
@@ -176,6 +179,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
         locked(async () => {
           await healthy({ cwd: request.cwd, sessionId: request.recorderSessionId ?? request.sessionId })
           await verifyNoInterruptedInsert()
+          const handoff = await prepareSandboxHandoff(client, options.isolation, request.handoff)
           const result = await allocateWorkspace(
             {
               client,
@@ -189,7 +193,8 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
           )
           active.add(result.descriptor.workspace_id)
           leases.schedule(result.descriptor.workspace_id, request.leaseSeconds)
-          return result
+          const artifact = await handoff?.(result.descriptor)
+          return artifact === undefined ? result : { ...result, handoff: artifact }
         }),
       )
     },

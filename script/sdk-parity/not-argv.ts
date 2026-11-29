@@ -8,7 +8,9 @@ type NotArgv = { readonly tokens: readonly string[]; readonly reason: string }
 export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
   "packages/atomic-core/src/capabilities.ts": {
     tokens: [
+      "--acting-as",
       "--can",
+      "--capability",
       "--candidates-only",
       "--dest",
       "--executor",
@@ -16,6 +18,7 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
       "--format",
       "--from",
       "--intent",
+      "--out",
       "--profile",
       "--request",
       "--run-id",
@@ -23,6 +26,7 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
       "--status",
       "--text",
       "--to-view",
+      "--ttl",
       "--ttl-seconds",
       "--view",
       "--work-item",

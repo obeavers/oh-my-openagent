@@ -1,7 +1,9 @@
+import { createAtomicCapabilityProbe } from "./capabilities"
 import { type AtomicAgentOperations, createAgentOperations } from "./client-agent"
 import { type AtomicIntentOperations, createIntentOperations } from "./client-intent"
 import { type AtomicQueryOperations, createQueryOperations } from "./client-query"
 import { type AtomicCallOptions, createAtomicRunner } from "./client-runner"
+import { type AtomicSandboxOperations, createSandboxOperations } from "./client-sandbox"
 import { type AtomicVaultOperations, createVaultOperations } from "./client-vault"
 import { type AtomicVcsOperations, createVcsOperations } from "./client-vcs"
 import { type AtomicWorkspaceCommands, createWorkspaceCommands, workspaceCommands } from "./client-workspace"
@@ -20,6 +22,7 @@ export type AtomicClient = AtomicVcsOperations &
   AtomicQueryOperations &
   AtomicVaultOperations &
   AtomicIntentOperations &
+  AtomicSandboxOperations &
   AtomicAgentOperations & {
     readonly [workspaceCommands]: AtomicWorkspaceCommands
     readonly executable: string
@@ -70,7 +73,7 @@ export function createAtomicClient(options: AtomicProcessBinding & { readonly ve
     ...createVaultOperations(run, contracts),
     ...createIntentOperations(run, contracts),
     ...createAgentOperations(run, contracts),
+    ...createSandboxOperations(options, contracts, capabilities.supports),
     [workspaceCommands]: createWorkspaceCommands(run, contracts, capabilities.supports),
   }
 }
-import { createAtomicCapabilityProbe } from "./capabilities"

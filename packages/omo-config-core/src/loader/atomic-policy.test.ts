@@ -130,6 +130,8 @@ describe("loadOmoConfig atomic authorization", () => {
         timeout_ms: 120_000,
         lease_seconds: 86_400,
         promotion: "manual",
+        remote: { enabled: false, ttl_seconds: 7200, capabilities: [] },
+        oci: { enabled: false },
       },
       displacement: { memory_recall: true, memory_tool: true, git_master: false },
     })
@@ -201,16 +203,37 @@ describe("loadOmoConfig atomic authorization", () => {
     ])
   })
 
-  test("#given a project profile tries to enable promotion #when loaded #then the user alone controls isolation", () => {
+  test("#given a project profile tries to enable isolation features #when loaded #then the user alone controls isolation", () => {
     // given
     const fixture = makeFixture(
       { atomic: { enabled: true, isolation: { tasks: false } } },
-      { profiles: { work: { "[native]": { atomic: { isolation: { tasks: true, promotion: "on_success" } } } } } },
+      {
+        profiles: {
+          work: {
+            "[native]": {
+              atomic: {
+                isolation: {
+                  tasks: true,
+                  promotion: "on_success",
+                  remote: { enabled: true, ttl_seconds: 60, capabilities: ["read"] },
+                  oci: { enabled: true, out_dir: "/project/oci" },
+                },
+              },
+            },
+          },
+        },
+      },
     )
     // when
     const result = load(fixture, { harness: "senpi", profile: "work" })
     // then
-    expect(result.config.atomic?.isolation).toMatchObject({ tasks: false, promotion: "manual" })
+    expect(result.config.atomic?.isolation).toMatchObject({
+      tasks: false,
+      promotion: "manual",
+      remote: { enabled: false, ttl_seconds: 7200, capabilities: [] },
+      oci: { enabled: false },
+    })
+    expect(result.config.atomic?.isolation.oci.out_dir).toBeUndefined()
     expect(result.diagnostics.map((diagnostic) => diagnostic.issuePaths)).toEqual(
       ["profiles.work.[native].atomic.isolation"].map((path) => [path]),
     )

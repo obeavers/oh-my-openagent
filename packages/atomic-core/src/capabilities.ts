@@ -19,6 +19,8 @@ const helpProbes = {
   vault_candidates_only: ["vault context", "--candidates-only", "--json"],
   insert_view: ["insert view", "--to-view"],
   sandbox_create: ["sandbox create", "--dest", "--from"],
+  remote_sandbox: ["sandbox open", "<VIEW>", "--acting-as", "--ttl", "--capability"],
+  oci_stage: ["sandbox stage", "<VIEW>", "--out", "--base"],
   view_delete: ["view delete", "-f"],
   sandbox_view_release: ["view switch"],
   lifecycle_begin: [
@@ -53,6 +55,8 @@ const capabilityNames = [
   "query_plan",
   "query_validate",
   "vault_candidates_only",
+  "remote_sandbox",
+  "oci_stage",
 ] as const
 
 type DiagnosticCapability = (typeof capabilityNames)[number]
@@ -141,7 +145,13 @@ export function createAtomicCapabilityProbe(binding: AtomicProcessBinding, versi
       const outcome = await spawn([...path.split(" "), "--help"])
       if (outcome.kind !== "exited" || outcome.exitCode !== 0) return undefined
       if (parseAtomicCliDiagnostic(outcome.stderr)?.form === "usage") return undefined
-      return usageMatches(outcome.stdout, path) && markers.every((marker) => hasMarker(outcome.stdout, marker))
+      if (!usageMatches(outcome.stdout, path) || !markers.every((marker) => hasMarker(outcome.stdout, marker))) {
+        return false
+      }
+      if (name !== "remote_sandbox") return true
+      const materialize = await spawn(["sandbox", "materialize", "--help"])
+      if (materialize.kind !== "exited" || materialize.exitCode !== 0) return undefined
+      return usageMatches(materialize.stdout, "sandbox materialize") && hasMarker(materialize.stdout, "--prefix")
     })
   }
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
+import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 
 import { buildCompletionDetails, completionMessageLines } from "../completion"
 import { workspaceFixture } from "../../../atomic-core/src/workspace-test-fixture"
@@ -40,14 +41,9 @@ describe("isolated child spawn", () => {
         cwd: atomic.repository,
         atomicWorkspace: {
           service: atomic.service,
-          settings: {
-            enabled: true,
-            tasks: true,
-            teams: true,
-            lease_seconds: 3600,
-            timeout_ms: 30_000,
-            promotion: "manual",
-          },
+          settings: OmoAtomicSettingsSchema.parse({
+            isolation: { lease_seconds: 3600, timeout_ms: 30_000 },
+          }).isolation,
           resolveSource: async () => ({ cwd: atomic.repository, intent: atomic.intent }),
           recorder: () => () => undefined,
         },
@@ -131,14 +127,9 @@ describe("isolated child spawn", () => {
           },
           atomicWorkspace: {
             service: atomic.service,
-            settings: {
-              enabled: true,
-              tasks: true,
-              teams: true,
-              lease_seconds: 3600,
-              timeout_ms: 30_000,
-              promotion: "on_success",
-            },
+            settings: OmoAtomicSettingsSchema.parse({
+              isolation: { lease_seconds: 3600, timeout_ms: 30_000, promotion: "on_success" },
+            }).isolation,
             resolveSource: async () => ({ cwd, intent: atomic.intent }),
             recorder: () => () => undefined,
           },

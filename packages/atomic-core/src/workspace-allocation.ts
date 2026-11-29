@@ -8,6 +8,7 @@ import { lifecycleMatches } from "./workspace-lifecycle"
 import { markWorkspace, verifiedSandbox } from "./workspace-owner"
 import { contains, digest, directory, sandboxCwd, workspaceError } from "./workspace-paths"
 import type { WorkspaceStore } from "./workspace-store"
+import type { AtomicWorkspaceHandoffRequest } from "./workspace-sandbox-handoff"
 
 export type AtomicWorkspaceRequest = {
   readonly cwd: string
@@ -19,6 +20,7 @@ export type AtomicWorkspaceRequest = {
   /** The lead's already-started intent. Creation never authors or updates it. */
   readonly workItem: string
   readonly leaseSeconds: number
+  readonly handoff?: AtomicWorkspaceHandoffRequest
 }
 
 export async function allocateWorkspace(

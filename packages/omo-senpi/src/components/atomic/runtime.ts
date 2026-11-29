@@ -47,6 +47,7 @@ const ENV_KEYS = [
   "XDG_DATA_HOME",
   "XDG_CACHE_HOME",
   "XDG_STATE_HOME",
+  "ATOMIC_DAEMON_SOCKET",
 ] as const
 const SKILL_NAME = "omo-atomic"
 const packagedSkill = fileURLToPath(new URL("./atomic/omo-atomic/SKILL.md", import.meta.url))
@@ -205,6 +206,7 @@ export async function registerAtomicRuntime(
     let recorder: ReturnType<typeof registerPiRecording> | undefined
     const serviceOptions: AtomicWorkspaceOptions = {
       authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
+      isolation: settings.isolation,
       home,
       recorderHealthy: async ({ sessionId, cwd, workspaceId }) => {
         if (owner !== "omo" && owner !== "external") return false

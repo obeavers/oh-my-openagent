@@ -49,7 +49,37 @@ const OmoAtomicIsolationShape = {
   promotion: z.enum(["manual", "on_success"]),
 }
 
-const OmoAtomicIsolationLayerSchema = z.strictObject(OmoAtomicIsolationShape).partial()
+const OmoAtomicRemoteIsolationShape = {
+  enabled: z.boolean(),
+  ttl_seconds: z.number().int().min(1).max(31_536_000),
+  capabilities: z.array(z.string().min(1)),
+}
+const OmoAtomicOciIsolationShape = {
+  enabled: z.boolean(),
+  out_dir: z
+    .string()
+    .min(1)
+    .refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
+      message: "out_dir must be an absolute path",
+    }),
+}
+const OmoAtomicRemoteIsolationSchema = z.strictObject({
+  enabled: OmoAtomicRemoteIsolationShape.enabled.default(false),
+  ttl_seconds: OmoAtomicRemoteIsolationShape.ttl_seconds.default(7200),
+  capabilities: OmoAtomicRemoteIsolationShape.capabilities.default([]),
+})
+const OmoAtomicOciIsolationSchema = z.strictObject({
+  enabled: OmoAtomicOciIsolationShape.enabled.default(false),
+  out_dir: OmoAtomicOciIsolationShape.out_dir.optional(),
+})
+
+const OmoAtomicIsolationLayerSchema = z
+  .strictObject({
+    ...OmoAtomicIsolationShape,
+    remote: z.strictObject(OmoAtomicRemoteIsolationShape).partial(),
+    oci: z.strictObject(OmoAtomicOciIsolationShape).partial(),
+  })
+  .partial()
 const OmoAtomicIsolationSchema = z.strictObject({
   enabled: OmoAtomicIsolationShape.enabled.default(true),
   teams: OmoAtomicIsolationShape.teams.default(true),
@@ -57,6 +87,8 @@ const OmoAtomicIsolationSchema = z.strictObject({
   timeout_ms: OmoAtomicIsolationShape.timeout_ms.default(120_000),
   lease_seconds: OmoAtomicIsolationShape.lease_seconds.default(86_400),
   promotion: OmoAtomicIsolationShape.promotion.default("manual"),
+  remote: OmoAtomicRemoteIsolationSchema.default(() => OmoAtomicRemoteIsolationSchema.parse({})),
+  oci: OmoAtomicOciIsolationSchema.default(() => OmoAtomicOciIsolationSchema.parse({})),
 })
 
 const OmoAtomicDisplacementLayerSchema = z.object(OmoAtomicDisplacementShape).partial().strict()
