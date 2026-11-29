@@ -1,4 +1,5 @@
 /plugin/extensions/*
+!/plugin/extensions/omo-atomic-broker.js
 !/plugin/extensions/omo-atomic.js
 !/plugin/extensions/atomic/
 !/plugin/extensions/assets.generated.json

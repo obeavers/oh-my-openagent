@@ -12,6 +12,7 @@ export function resolveBunExecutable(platform = process.platform) {
 }
 
 export const ATOMIC_SKILL_ASSET_PATH = "atomic/omo-atomic/SKILL.md"
+export const ATOMIC_BROKER_NAME = "omo-atomic-broker.js"
 export const ATOMIC_RUNTIME_NAME = "omo-atomic.js"
 
 export const SENPI_LOADER_ALIASES = [
@@ -480,6 +481,12 @@ export async function buildExtension(options = {}) {
   const bunshinTsInputs = await buildEntry(bunshinTsEntryPath, bunshinTsOutput, buildDefines, sdkExternalSpecifiers)
   const omoSdkInputs = await buildEntry(omoSdkEntryPath, omoSdkOutput, buildDefines, sdkExternalSpecifiers)
   const mainInputs = await buildEntry(entryPath, output, buildDefines)
+  const atomicBrokerInputs = await buildEntry(
+    join(repoRoot, "packages/atomic-broker/src/cli.ts"),
+    join(dirname(output), ATOMIC_BROKER_NAME),
+    buildDefines,
+    sdkExternalSpecifiers,
+  )
   const atomicInputs = await buildEntry(
     join(packageRoot, "src/components/atomic/runtime.ts"),
     join(dirname(output), ATOMIC_RUNTIME_NAME),
@@ -561,6 +568,7 @@ export async function buildExtension(options = {}) {
   return {
     mainInputs,
     atomicInputs,
+    atomicBrokerInputs,
     taskInputs,
     memberInputs,
     supervisorInputs,
