@@ -128,6 +128,7 @@ export async function createOpenCodeAtomicRuntime(
     (service ??= createAtomicWorkspaceService({
       authorization: { ...ready, repositoryRoot },
       home,
+      settleParent: async (scope) => backend.recording?.settleParent?.(scope) ?? false,
       recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
         if (!settings.recording.enabled || !recordingHookEnabled) return false
         if (!(await backend.health(workspaceId === undefined ? sessionId : undefined)).healthy) return false
@@ -149,6 +150,7 @@ export async function createOpenCodeAtomicRuntime(
         cwd: directory,
         repository: repositoryRoot,
         view: resolved.status.view,
+        state: resolved.status.state,
         needsReindex: resolved.status.needs_reindex,
         workspace: resolved.descriptor,
       }

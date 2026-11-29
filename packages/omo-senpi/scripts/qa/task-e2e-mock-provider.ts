@@ -56,6 +56,7 @@ type MockStep =
 interface MockScript {
   parentSteps: MockStep[]
   childSteps: MockStep[]
+  rpcParent?: boolean
   models?: readonly string[]
   failChildModels?: readonly string[]
   customMessages?: ReadonlyArray<{
@@ -233,7 +234,7 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
   // RPC children (--mode rpc) never see the in-process subagent identity line in their
   // message context, so argv mode is the structural child signal; the identity line stays the
   // in-process signal.
-  const isChild = messagesContainChild(context) || process.argv.includes("rpc")
+  const isChild = messagesContainChild(context) || (process.argv.includes("rpc") && script.rpcParent !== true)
   if (isChild && script.failChildModels?.includes(streamModel.id)) {
     if (process.argv.includes("rpc")) {
       queueMicrotask(() => process.exit(42))
@@ -291,7 +292,8 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
       stream.push({ type: "text_end", contentIndex: 0, content: step.text, partial: message })
     } else {
       const toolCall = message.content[0]
-      stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message, content: [] } })
+      const partial = { ...message, content: [{ ...toolCall, arguments: {} }] }
+      stream.push({ type: "toolcall_start", contentIndex: 0, partial })
       stream.push({ type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(step.arguments), partial: message })
       stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: message })
     }

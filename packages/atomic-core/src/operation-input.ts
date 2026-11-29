@@ -48,13 +48,18 @@ export const atomicOperationInputs = {
     z.strictObject({ operation: z.literal("attest_summary"), view: viewName.optional(), pending: viewName.optional() }),
   ]),
   atomic_why: z.strictObject({ path: text, line: z.number().int().positive().optional(), symbol: text.optional() }),
-  atomic_context: z.strictObject({
-    query: text.optional(),
-    intent_id: text.optional(),
-    files: z.array(text).optional(),
-    limit: z.number().int().positive().optional(),
-    budget_chars: z.number().int().positive().optional(),
-  }),
+  atomic_context: z.union([
+    z.strictObject({
+      operation: z.literal("search").optional(),
+      query: text.optional(),
+      intent_id: text.optional(),
+      files: z.array(text).optional(),
+      limit: z.number().int().positive().optional(),
+      budget_chars: z.number().int().positive().optional(),
+    }),
+    z.strictObject({ operation: z.literal("pull"), path: text, revision: text }),
+    z.strictObject({ operation: z.literal("goal_summaries"), goal: text }),
+  ]),
   atomic_sync: z.strictObject({}),
   atomic_intent: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.literal("new"), title: text, kind: z.enum(ATOMIC_INTENT_KINDS).optional() }),

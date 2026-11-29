@@ -24,6 +24,7 @@ const payload = {
   turnId: key.optional(),
   toolCallId: key.optional(),
   synthetic: z.boolean().optional(),
+  settleUntracked: z.array(z.string()).readonly().optional(),
   internal: z.boolean().optional(),
 }
 export const Event = z.discriminatedUnion("agent", [
@@ -82,6 +83,7 @@ export const ContextParams = z.object({
   sessionId: key,
   intentId: key.optional(),
   query: z.string().optional(),
+  role: z.string().optional(),
   files: z.array(z.string()),
   limit: budget.optional(),
   budgetChars: budget.optional(),
@@ -90,6 +92,7 @@ export const ContextParams = z.object({
 })
 export const ContextReply = z.object({
   reference: z.string().optional(),
+  selectedMemoryIds: z.array(key).optional(),
   stale: z.boolean(),
   diagnostic: z.enum([...ATOMIC_ERROR_CODES, "empty_context", "stale_index"]).optional(),
   cacheKey: key,
@@ -138,6 +141,7 @@ export const Request = z.discriminatedUnion("method", [
   method("atomic/context", ContextParams),
   method("atomic/context.invalidate", z.object({ repository: cwd })),
   method("atomic/record", RecordParams),
+  method("atomic/record.settle", z.object({ cwd, sessionId: key, untracked: z.array(key) })),
   method("atomic/record.flush", z.object({ sessionId: key, generation: z.number().int(), timeoutMs: budget })),
   method("atomic/health", z.object({ sessionId: key.optional() })),
 ])

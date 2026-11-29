@@ -10,8 +10,21 @@ export const PONG_TOKEN = "RESUME_PONG_TOKEN"
 export const MIDTURN_CONTINUED_TOKEN = "MIDTURN_CONTINUED_TOKEN"
 export const FINISHED_CHILD_TOKEN = "FINISHED_CHILD_DONE"
 
-const bash = (command) => ({ type: "tool_call", name: "bash", arguments: { command } })
+const wait = (command) => ({
+  type: "tool_call",
+  name: "eval",
+  arguments: {
+    language: "js",
+    summary: "Wait for the QA checkpoint",
+    code: `const result = await tool.bash({ command: ${JSON.stringify(command)} }); print(result.text)`,
+  },
+})
 const text = (value) => ({ type: "text", text: value })
+const steer = (to) => ({
+  type: "tool_call",
+  name: "task_send",
+  arguments: { to, message: `${PING_TOKEN} post-resume steerability probe` },
+})
 const spawnBackground = (prompt, name) => ({
   type: "tool_call",
   name: "task",
@@ -35,7 +48,7 @@ export function happyRun1Script(sentinel) {
     parentSteps: [
       spawnBackground("midturn-child first unit", "midchild"),
       spawnBackground("finished-child second unit", "finchild"),
-      bash(waitForFileCommand(sentinel)),
+      wait(waitForFileCommand(sentinel)),
       text("run one settled, quitting"),
     ],
   }
@@ -45,15 +58,7 @@ export function happyRun1Script(sentinel) {
 // until the driver observes the mid-turn child's continuation landing.
 export function happyRun2Script(sentinel) {
   return {
-    parentSteps: [
-      {
-        type: "tool_call",
-        name: "task_send",
-        arguments: { to: "finchild", message: `${PING_TOKEN} post-resume steerability probe` },
-      },
-      bash(waitForFileCommand(sentinel)),
-      text("run two settled, quitting"),
-    ],
+    parentSteps: [steer("finchild"), wait(waitForFileCommand(sentinel)), text("run two settled, quitting")],
   }
 }
 
@@ -65,7 +70,7 @@ export function cancelRun1Script(sentinel) {
       spawnBackground("midturn-child doomed unit", "cancelchild"),
       { type: "tool_call", name: "task_cancel", arguments: { name: "cancelchild" } },
       spawnBackground("finished-child cancel witness", "cancelwitness"),
-      bash(waitForFileCommand(sentinel)),
+      wait(waitForFileCommand(sentinel)),
       text("cancel run settled, quitting"),
     ],
   }
@@ -76,7 +81,7 @@ export function killRun1Script(sentinel) {
     parentSteps: [
       spawnBackground("finished-child external kill target", "killchild"),
       spawnBackground("finished-child kill witness", "killwitness"),
-      bash(waitForFileCommand(sentinel)),
+      wait(waitForFileCommand(sentinel)),
       text("kill run settled, quitting"),
     ],
   }
@@ -88,9 +93,9 @@ export function lruRun1Script(sandbox, sentinel) {
   return {
     parentSteps: [
       spawnBackground("lru-child oldest unit", "lruone"),
-      bash(waitForRecordStatusCommand(sandbox, "lruone", "completed")),
+      wait(waitForRecordStatusCommand(sandbox, "lruone", "completed")),
       spawnBackground("lru-child newest unit", "lrutwo"),
-      bash(waitForFileCommand(sentinel)),
+      wait(waitForFileCommand(sentinel)),
       text("lru run settled, quitting"),
     ],
   }
@@ -101,17 +106,22 @@ export function ttlRun1Script(sandbox, sentinel) {
     parentSteps: [
       spawnBackground("ttl-child expiring unit", "ttlchild"),
       spawnBackground("midturn-child ttl witness", "ttlwitness"),
-      bash(waitForRecordStatusCommand(sandbox, "ttlchild", "completed")),
-      bash(waitForFileCommand(sentinel)),
+      wait(waitForRecordStatusCommand(sandbox, "ttlchild", "completed")),
+      wait(waitForFileCommand(sentinel)),
       text("ttl run settled, quitting"),
     ],
   }
 }
 
 // Resume verification runs need no child spawns; the hold lets the witness continuation land.
-export function resumeProbeScript(sentinel) {
+export function resumeProbeScript(sentinel, completedWitness) {
   return {
-    parentSteps: [bash(waitForFileCommand(sentinel)), text("resume probe settled, quitting")],
+    parentSteps: [
+      // Completed tasks revive on task_send, not merely on reopening their parent.
+      ...(completedWitness === undefined ? [] : [steer(completedWitness)]),
+      wait(waitForFileCommand(sentinel)),
+      text("resume probe settled, quitting"),
+    ],
   }
 }
 

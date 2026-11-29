@@ -5,6 +5,7 @@ import type { BrokerConnection } from "./broker-connection"
 export type ContextWarn = (d: { sessionId: string; code: AtomicContextDiagnostic }) => void
 export function brokerContext(
   connection: BrokerConnection,
+  local: AtomicContextService,
   policy: OmoAtomicContextSettings,
   warn: ContextWarn,
 ): AtomicContextService {
@@ -24,9 +25,13 @@ export function brokerContext(
       codes.add(r.diagnostic)
       warned.set(p.sessionId, codes)
     }
-    return r.reference ? { reference: r.reference, stale: r.stale, cacheKey: r.cacheKey } : undefined
+    return r.reference
+      ? { reference: r.reference, stale: r.stale, cacheKey: r.cacheKey, selectedMemoryIds: r.selectedMemoryIds ?? [] }
+      : undefined
   }
   return {
+    prepare: local.prepare,
+    search: local.search,
     retrieve,
     inject: async (p) => (policy.enabled ? retrieve(p) : undefined),
     invalidate(repository) {

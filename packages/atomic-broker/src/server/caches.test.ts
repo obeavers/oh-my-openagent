@@ -40,7 +40,7 @@ function setup() {
       if (c.operation === "agent status") return JSON.stringify(hooks)
       if (c.operation === "vault context") {
         await block
-        return fixture("vault-context-json.txt")
+        return fixture(c.args.includes("--candidates-only") ? "vault-candidates-json.txt" : "vault-context-json.txt")
       }
       return ""
     },

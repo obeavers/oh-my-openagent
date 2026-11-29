@@ -243,5 +243,12 @@ export function registerPiRecording(
     })()
     if (!quitting || options.awaitShutdown === true) return closing
   })
-  return { finish: () => closing }
+  return {
+    finish: () => closing,
+    async flushParent(id: string) {
+      if (!session || session.sessionId !== id) return false
+      const receipt = await options.port.flush(session, { timeoutMs: options.timeoutMs })
+      return receipt.started && !receipt.blocked && !receipt.pending && !receipt.failure
+    },
+  }
 }

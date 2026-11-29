@@ -19,6 +19,7 @@ export type AtomicRecordingReceipt = {
 }
 export type RecordingKey = Pick<AtomicRecordingSession, "sessionId" | "generation">
 export type AtomicRecordingPort = {
+  settleParent?(scope: { cwd: string; sessionId: string; untracked: readonly string[] }): Promise<boolean>
   record(
     session: AtomicRecordingSession,
     event: AtomicRecordingEvent,

@@ -1,3 +1,4 @@
+import { AtomicError } from "@oh-my-opencode/atomic-core"
 import type { ExecutionMode, ManagerStartSpec } from "../manager/types"
 import { resolveDagNodeExecutionMode } from "./execution-mode"
 import { dagFingerprint, ownerFingerprintInput } from "./fingerprint"
@@ -20,6 +21,30 @@ export function startSpec(context: SchedulerContext, nodeId: DagNodeId): Manager
   if (persisted === undefined) throw new Error(`missing persisted definition for DAG node "${nodeId}"`)
   const spec: ManagerStartSpec = {
     prompt: persisted.effectivePrompt,
+    ...(record.atomic_run_view
+      ? {
+          atomicRunId: record.runId,
+          isolated: true,
+          predecessorWorkspaces: node.dependsOn.map((id) => {
+            const predecessor = nodeById(record, id)
+            const task = predecessor.taskId ? context.taskManager.get(predecessor.taskId) : undefined
+            const source = task?.workspace?.descriptor
+            if (
+              task?.owner?.runId !== record.runId ||
+              task.owner.nodeId !== id ||
+              !source ||
+              source.run_id !== record.runId ||
+              source.phase !== "integrated"
+            )
+              throw new AtomicError("promotion_conflict", {
+                operation: "DAG admission",
+                message: `Predecessor ${id} lacks its verified run receipt.`,
+                sideEffectsPossible: false,
+              })
+            return source.workspace_id
+          }),
+        }
+      : {}),
     ...(record.intent_id ? { intent_id: record.intent_id } : {}),
     ...(persisted.task_summary === undefined ? {} : { task_summary: persisted.task_summary }),
     parent_session_id: record.parentSessionId,

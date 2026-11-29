@@ -110,14 +110,16 @@ test("given an enabled repository when connecting through the public API then on
     const scope = await backend.scope(repo)
     expect(scope.state).toBe("merkle")
     const context = backend.context(settings.context, () => {})
+    const [candidate] = JSON.parse(
+      readFileSync(
+        join(import.meta.dirname, "../../../atomic-core/src/__fixtures__/0.22.1/vault-candidates-json.txt"),
+        "utf8",
+      ),
+    ).candidates
     expect(await context.retrieve({ scope, sessionId: "sess" })).toMatchObject({
       stale: false,
-      reference: JSON.parse(
-        readFileSync(
-          join(import.meta.dirname, "../../../atomic-core/src/__fixtures__/0.22.1/vault-context-json.txt"),
-          "utf8",
-        ),
-      ).context_markdown.trim(),
+      selectedMemoryIds: [candidate.memory_id],
+      reference: expect.stringContaining(candidate.revision_hash),
     })
     await expect(raw.request("atomic/scope", { cwd: home })).rejects.toMatchObject({ code: "ownership_mismatch" })
     const { createHash } = await import("node:crypto")

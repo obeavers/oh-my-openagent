@@ -1,0 +1,62 @@
+{
+  "@context": "https://atomic.dev/ns/ctx.jsonld",
+  "@id": "urn:atomic:intent:01M8K1X19TFG45XNZT61M93YJ8",
+  "@type": "Intent",
+  "createdAt": "",
+  "dependsOn": [
+    {
+      "edge": "reviews",
+      "to": "urn:atomic:intent:OPEN::p13-qa::1"
+    }
+  ],
+  "hasAcceptanceCriterion": [
+    {
+      "@id": "urn:atomic:ac:01M8K1X19TFG45XNZT61M93YJ8-ac-1",
+      "@type": "AcceptanceCriterion",
+      "acStatus": "unmet",
+      "text": "<!-- Review verdict: the reviewed work is correct, tested, in scope, and its\n     own acceptance criteria are genuinely met. A single checkable outcome. -->"
+    }
+  ],
+  "hasConstraint": [
+    {
+      "@id": "urn:atomic:constraint:01m8k1x19tfg45xnzt61m93yj8-constraint-1",
+      "@type": "Constraint",
+      "text": "<!-- A rule this review must respect. -->"
+    }
+  ],
+  "hasScopeIn": [
+    {
+      "@id": "urn:atomic:scope:01m8k1x19tfg45xnzt61m93yj8-scope-in-1",
+      "@type": "ScopeItem",
+      "text": "<!-- What this review covers. -->"
+    }
+  ],
+  "hasScopeOut": [
+    {
+      "@id": "urn:atomic:scope:01m8k1x19tfg45xnzt61m93yj8-scope-out-1",
+      "@type": "ScopeItem",
+      "text": "<!-- What this review deliberately does NOT cover. -->"
+    }
+  ],
+  "hasTask": [
+    {
+      "@id": "urn:atomic:task:01M8K1X19TFG45XNZT61M93YJ8-1",
+      "@type": "Task",
+      "satisfies": [
+        "urn:atomic:ac:01M8K1X19TFG45XNZT61M93YJ8-ac-1"
+      ],
+      "taskStatus": "open",
+      "text": "<!-- Review the target intent's work and record the findings. -->",
+      "touchesFile": [
+        "path/to/file"
+      ]
+    }
+  ],
+  "humanKey": "OPEN::p13-qa::2",
+  "kind": "review",
+  "priority": "medium",
+  "status": "backlog",
+  "title": "Review synthetic parent intent",
+  "view": "dev",
+  "why": "<!-- Why does this review matter? State what makes reviewing the target work\n     worthwhile. The content is never graded — but it must be present. -->"
+}

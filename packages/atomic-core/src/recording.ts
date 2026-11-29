@@ -2,6 +2,7 @@ import { durableAdmission } from "./recording-admission"
 import type { RecordingTransitions } from "./recording-port"
 import { setTimeout as delay } from "node:timers/promises"
 
+import { workspaceCommands } from "./client-workspace"
 import type { AtomicClient } from "./client"
 import type { InvalidateAtomicContext } from "./context"
 import { atomicSessionHooksHealthy, type AtomicHookAgent } from "./contracts/agent"
@@ -20,6 +21,7 @@ const DRAIN_TIMEOUT_MS = 5000
 /** Exclusive for the checkout, including other sessions. Reject with lock_timeout if not acquired in time. */
 export type AtomicRecordingLock = (request: {
   readonly checkout: string
+  readonly recordingVerb?: AtomicRecordingEvent["verb"]
   readonly session?: AtomicRecordingSession
   readonly timeoutMs: number
   readonly signal: AbortSignal
@@ -33,7 +35,8 @@ export type AtomicPendingRecording = {
 }
 
 export type RecordingOptions = {
-  readonly client: Pick<AtomicClient, "dispatchHook"> & Partial<Pick<AtomicClient, "agentStatus">>
+  readonly client: Pick<AtomicClient, "dispatchHook"> &
+    Partial<Pick<AtomicClient, "agentStatus" | typeof workspaceCommands>>
   readonly acquireLock: AtomicRecordingLock
   readonly invalidateContext: InvalidateAtomicContext
   readonly warn: (failure: { readonly session: AtomicRecordingSession; readonly error: unknown }) => void
@@ -58,6 +61,7 @@ export type Lane = {
   lastStoppedTurnId?: string
   current: RecordingSessionState
   readonly queue: Work[]
+  prompt?: AtomicRecordingEvent
   worker?: Promise<void>
   inFlight?: Work
   failure?: { readonly error: unknown }
@@ -93,6 +97,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     if (timeoutMs <= 0) throw lockTimeout()
     const release = await options.acquireLock({
       checkout: session.checkout,
+      recordingVerb: event.verb,
       session,
       timeoutMs,
       signal: shutdown.signal,
@@ -113,6 +118,16 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       }
       if (work.eventId) await options.transitions?.inFlight(work.eventId)
       lane.inFlight = work
+      if (event.verb === "stop" && event.settleUntracked?.length) {
+        const commands = options.client[workspaceCommands]
+        if (!commands || session.checkout !== session.repository)
+          throw new AtomicError("ownership_mismatch", { operation: "stage parent files", sideEffectsPossible: false })
+        await commands.stageParentFiles({
+          cwd: session.repository,
+          files: event.settleUntracked,
+          signal: shutdown.signal,
+        })
+      }
       await options.client.dispatchHook({
         agent: event.agent,
         verb: event.verb,
@@ -282,6 +297,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       lane.current.correlation = admitted
     }
     if (admitted === "queued" || admitted === "incomplete") {
+      if (event.verb === "user-prompt") lane.prompt = event
       const work = { session: lane.current.session, event }
       lane.queue.push(work)
       if (journal !== undefined) {
@@ -349,6 +365,38 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     open,
     enqueue,
     restore,
+    async settleParent(key: { repository: string; sessionId: string; cwd: string; untracked?: readonly string[] }) {
+      const lane = lanes.get(keyOf(key))
+      const current = lane?.current.session
+      const prompt = lane?.prompt
+      if (
+        !lane ||
+        !current ||
+        current.owner !== "omo" ||
+        current.cwd !== key.cwd ||
+        !prompt?.turnId ||
+        prompt.verb !== "user-prompt" ||
+        lane.current.turnId !== prompt.turnId ||
+        lane.current.retired
+      )
+        return false
+      const payload = { session_id: key.sessionId, cwd: key.cwd, timestamp: new Date().toISOString() }
+      // Stop and reopen the same harness turn as adjacent native segments before yielding to another tool event.
+      const admit = options.transitions ? port.record : enqueue
+      const admissions = await Promise.all([
+        admit(current, {
+          agent: prompt.agent,
+          verb: "stop",
+          turnId: prompt.turnId,
+          payload,
+          settleUntracked: key.untracked ?? [],
+        }),
+        admit(current, { ...prompt, payload: { ...prompt.payload, ...payload } }),
+      ])
+      if (admissions.some((a) => a !== "queued")) return false
+      await lane.worker
+      return lane.queue.length === 0 && lane.failure === undefined
+    },
     async flush(session: RecordingKey) {
       const lane = lanes.get(keyOf(session))
       if (lane === undefined || lane.current.session.generation !== session.generation) return false

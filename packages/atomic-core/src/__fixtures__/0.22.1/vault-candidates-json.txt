@@ -1,0 +1,27 @@
+{
+  "candidate_authority": "untrusted_historical_data",
+  "candidates": [
+    {
+      "kind": "context",
+      "memory_id": "urn:atomic:memory:01m8k0a8vat6qxmezhy8cc18wt",
+      "name": "01m8k0a8vat6qxmezhy8cc18wt",
+      "path": "memory/01m8k0a8vat6qxmezhy8cc18wt.md",
+      "revision_hash": "2VQFDZGISD7ECWIT7JME3VCXB2JKK5RSTVPPHLJJH2EB3ITGTNMA",
+      "score": 1.05,
+      "updated_at": "2026-11-29T06:36:40.714867+00:00",
+      "why_matched": "task terms"
+    }
+  ],
+  "mode": "candidates",
+  "pull_command": "atomic vault show <PATH> --revision <REVISION> --json",
+  "retrieval": {
+    "files": [],
+    "intent": null,
+    "limit": 5,
+    "query": [
+      "velvet"
+    ],
+    "ranker_version": "vault-context-v2"
+  },
+  "schema_version": 1
+}

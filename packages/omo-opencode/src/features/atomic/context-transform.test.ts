@@ -29,30 +29,24 @@ function setup(needsReindex = false) {
     policy: settings.context,
     warn: () => undefined,
     client: {
-      vaultContext: async (request) => {
+      intentShow: async () => {
+        throw stop
+      },
+      queryEntities: async () => [],
+      queryCallers: async () => {
+        throw stop
+      },
+      vaultCandidates: async (request) => {
         requests.push(request)
-        return {
-          schema_version: 1,
-          context_markdown: "sentinel",
-          memories: [
-            {
-              content_hash: "hash",
-              kind: "decision",
-              memory_id: "MEMO::test::1",
-              name: "test",
-              path: "memory/test.md",
-              preview: "sentinel",
-              recorded: false,
-              revision_hash: "revision",
-              score: 1,
-              status: "active",
-              truncated: false,
-              updated_at: "2026-11-28",
-              why_matched: "query",
-            },
-          ],
-          retrieval: { budget_chars: 8000, files: [], intent: null, limit: 5, query: [], ranker_version: "test" },
-        }
+        return [
+          {
+            kind: "decision",
+            memory_id: "MEMO::test::1",
+            path: "memory/test.md",
+            revision_hash: "revision",
+            score: 1,
+          },
+        ]
       },
     },
   })
@@ -102,7 +96,7 @@ test("#given a stale index #when OpenCode transforms a prompt #then the referenc
   expect(requests).toHaveLength(1)
   const [text] = atomicText(output)
   expect(text).toContain('<atomic-vault-reference stale="true">')
-  expect(text).toContain("The Atomic index is stale.")
+  expect(text).toContain("stale: true")
 })
 
 test("#given a fresh index #when OpenCode transforms a prompt #then the reference carries no stale marker", async () => {

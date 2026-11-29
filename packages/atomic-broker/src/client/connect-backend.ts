@@ -68,6 +68,7 @@ async function direct(o: Options): Promise<AtomicBackend> {
   if (probe.kind === "ready" && probe.capabilities.recording && o.policy.settings.recording.enabled) {
     const repository = probe.repositoryRoot
     const { recordingLock } = await createAtomicRecordingGuard({
+      client: probe.client,
       repository,
       home: o.environment.HOME ?? o.environment.USERPROFILE,
     })
@@ -214,7 +215,16 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
       async scope(cwd, signal) {
         return { ...Scope.parse(await connection.request("atomic/scope", { cwd }, { signal })), cwd }
       },
-      context: (p, w) => brokerContext(connection, p, w),
+      context: (policy, warn) => {
+        if (probe.kind !== "ready")
+          throw new AtomicError("unauthorized", { operation: "context", sideEffectsPossible: false })
+        return brokerContext(
+          connection,
+          createAtomicContextService({ client: probe.client, policy, warn }),
+          policy,
+          warn,
+        )
+      },
       async health(sessionId) {
         return Health.parse(await connection.request("atomic/health", { sessionId }))
       },

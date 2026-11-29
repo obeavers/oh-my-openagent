@@ -12,8 +12,8 @@ import { join } from "node:path"
 import { seedSandbox } from "./drive.mjs"
 import { isolatedChildEnv, sandboxStateDir } from "./sandbox-child-env.mjs"
 
-export function seedResumeProject(sandbox, omoConfig) {
-  seedSandbox(sandbox)
+export function seedResumeProject(sandbox, omoConfig, options) {
+  seedSandbox(sandbox, options)
   const omoDir = join(sandbox.cwd, ".omo")
   mkdirSync(omoDir, { recursive: true })
   writeFileSync(join(omoDir, "omo.json"), `${JSON.stringify(omoConfig, null, 2)}\n`)

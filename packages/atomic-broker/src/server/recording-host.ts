@@ -31,7 +31,7 @@ export async function createRecordingHost(
   invalidate: (checkout: string) => void,
 ) {
   const slot = createCheckoutGate(Infinity),
-    guard = await createAtomicRecordingGuard(paths)
+    guard = await createAtomicRecordingGuard({ ...paths, client })
   const acquireLock: AtomicRecordingLock = async (req) => {
     const done = await slot(paths.repository, req.timeoutMs, req.signal)
     try {
@@ -125,6 +125,7 @@ export async function createRecordingHost(
           acquire: () =>
             acquireLock({
               checkout: head.session.checkout,
+              recordingVerb: head.event.verb,
               session: head.session,
               signal: AbortSignal.timeout(head.session.timeoutMs),
               timeoutMs: head.session.timeoutMs,
@@ -195,6 +196,11 @@ export async function createRecordingHost(
         if (e instanceof BacklogFull) return "degraded"
         throw e
       }
+    },
+    async settleParent(key: { sessionId: string; cwd: string; untracked: string[] }) {
+      await ready
+      if (closing || journal.status() !== "ok") throw unavailable("parent settle")
+      return engine.settleParent({ ...key, repository: paths.repository })
     },
     async flush(key: { sessionId: string; generation: number; timeoutMs: number }, signal?: AbortSignal) {
       await ready

@@ -2,6 +2,20 @@ import * as z from "zod"
 
 export const workspaceId = z.string().regex(/^atomic-[0-9a-f]{32}$/)
 export const atomicHash = z.string().regex(/^[A-Z2-7]{52}$/)
+export const LifecycleReceiptSchema = z.object({
+  sessions: z.array(
+    z.object({
+      session_id: z.string(),
+      agent_name: z.string(),
+      view: z.string().nullable(),
+      turn_count: z.number().int().nonnegative(),
+      status: z.string(),
+      change_hashes: z.array(atomicHash),
+    }),
+  ),
+  change_hashes: z.array(atomicHash),
+  views: z.array(z.string()),
+})
 const name = z
   .string()
   .min(1)
@@ -46,7 +60,9 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
   lease_seconds: z.number().int().positive(),
   lifecycle_run_id: z.uuid().optional(),
   lifecycle_ended: z.boolean(),
+  lifecycle_receipt: LifecycleReceiptSchema.optional(),
   base_state: atomicHash,
+  run_id: z.string().optional(),
   stopped_source: z
     .strictObject({
       state: atomicHash,
@@ -62,12 +78,14 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
     "reviewing",
     "promoting",
     "promoted",
+    "integrated",
     "retained",
     "cleanup_pending",
     "cleaned",
     "indeterminate",
   ]),
   operation_id: z.uuid(),
+  integrated_generation: atomicHash.optional(),
   promoted_generation: atomicHash.optional(),
   retained_reason: z.string().optional(),
   cleanup_proof: z.strictObject({ state: atomicHash, target: name }).optional(),

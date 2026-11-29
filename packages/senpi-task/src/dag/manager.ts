@@ -128,6 +128,7 @@ export type { AmendRecord } from "./types"
 
 export type DagRunRecordV1 = DagJournalCheckpoint & {
   readonly intent_id?: string
+  readonly atomic_run_view?: string
   readonly guidance?: readonly Guidance[]
   readonly retryOnResume?: readonly DagNodeId[]
   readonly cancelRequestedNodes?: readonly DagNodeId[]
@@ -204,6 +205,7 @@ export type DagMaterializeSkills = (input: {
 }) => DagSkillMaterialization
 
 export type DagManagerOptions = {
+  readonly createRunView?: (sessionId: string, runId: string) => Promise<string | undefined>
   readonly kickoffIntent?: (sessionId: string, title: string) => Promise<string | undefined>
   readonly store: DagFileStore
   readonly newRunId?: () => DagRunId
@@ -328,6 +330,7 @@ export function createDagManager(options: DagManagerOptions): DagManager {
     start: async (params) =>
       startRun(params, {
         kickoffIntent: options.kickoffIntent,
+        createRunView: options.createRunView,
         store,
         now,
         newRunId,
@@ -408,6 +411,7 @@ export function createDagManager(options: DagManagerOptions): DagManager {
 }
 
 type StartContext = {
+  readonly createRunView?: DagManagerOptions["createRunView"]
   readonly kickoffIntent?: DagManagerOptions["kickoffIntent"]
   readonly store: DagFileStore
   readonly now: () => number
@@ -438,7 +442,9 @@ function startRun(params: DagStartParams, context: StartContext): DagStartResult
   }
 
   // (3)+(4) under the key lock so a concurrent same-key start can never create a second run.
-  function prepare(compiled: ReturnType<typeof compile>): DagStartResult | ((intentId?: string) => DagStartResult) {
+  function prepare(
+    compiled: ReturnType<typeof compile>,
+  ): DagStartResult | { runId: string; persist: (intentId?: string, view?: string) => DagStartResult } {
     const definitionFingerprint = fingerprintDefinition(definition)
     const existingKey = context.store.readKey(params.parentSessionId, definition.key)
     // A key whose run record is gone (retention pruned it) is stale, not a conflict: the key is
@@ -461,77 +467,84 @@ function startRun(params: DagStartParams, context: StartContext): DagStartResult
     const effectivePrompts = new Map(
       (materialized?.nodes ?? []).map((node) => [node.nodeId, node.effectivePrompt] as const),
     )
-    return (intentId) => {
-      const record: DagRunRecordV1 = {
-        ...(intentId ? { intent_id: intentId } : {}),
-        schemaVersion: 1,
-        checkpointSeq: 0,
-        runId,
-        runKey: definition.key,
-        name: definition.name,
-        parentSessionId: params.parentSessionId,
-        rootSessionId: params.rootSessionId,
-        definitionFingerprint,
-        definition: {
-          key: definition.key,
-          name: definition.name,
-          nodes: definition.nodes.map((node) => ({
-            ...node,
-            effectivePrompt: effectivePrompts.get(node.id) ?? node.prompt,
-          })),
-        },
-        status: "pending",
-        generation: 1,
-        createdAt: at,
-        updatedAt: at,
-        nodes: intentId ? compiled.nodes.map((node) => ({ ...node, intent_id: intentId })) : compiled.nodes,
-        edges: compiled.edges,
-        waves: compiled.waves,
-        criticalPath: compiled.criticalPath,
-        bottlenecks: compiled.bottlenecks,
-        diagnostics: [...compiled.diagnostics, ...(materialized?.diagnostics ?? [])],
-      }
-
-      // Journal skeleton first: the checkpoint must exist before the key file can point at it, so a
-      // crash between the two leaves an unkeyed run rather than a key pointing at nothing.
-      context.store.writeCheckpoint(runId, record)
-      context.store.writeKey({
-        schemaVersion: 1,
-        parentSessionId: params.parentSessionId,
-        runKey: definition.key,
-        runId,
-        definitionFingerprint,
-      })
-      const journal = createDagJournal<DagRunRecordV1>({
-        store: context.store,
-        runId,
-        initialCheckpoint: record,
-        applyEvent: applyRunEvent,
-        now: context.now,
-        skipDuplicate: skipDuplicateTerminalTransition,
-      })
-      journal.append(
-        dagRunCreatedEvent({
+    return {
+      runId,
+      persist: (intentId, view) => {
+        const record: DagRunRecordV1 = {
+          ...(intentId ? { intent_id: intentId } : {}),
+          ...(view ? { atomic_run_view: view } : {}),
+          schemaVersion: 1,
+          checkpointSeq: 0,
+          runId,
           runKey: definition.key,
           name: definition.name,
+          parentSessionId: params.parentSessionId,
+          rootSessionId: params.rootSessionId,
           definitionFingerprint,
-          nodeCount: compiled.nodes.length,
-          edgeCount: compiled.edges.length,
-        }),
-      )
-      return { reused: false, snapshot: projectSnapshot(journal.snapshot(), context.store.stateDir) }
+          definition: {
+            key: definition.key,
+            name: definition.name,
+            nodes: definition.nodes.map((node) => ({
+              ...node,
+              effectivePrompt: effectivePrompts.get(node.id) ?? node.prompt,
+            })),
+          },
+          status: "pending",
+          generation: 1,
+          createdAt: at,
+          updatedAt: at,
+          nodes: intentId ? compiled.nodes.map((node) => ({ ...node, intent_id: intentId })) : compiled.nodes,
+          edges: compiled.edges,
+          waves: compiled.waves,
+          criticalPath: compiled.criticalPath,
+          bottlenecks: compiled.bottlenecks,
+          diagnostics: [...compiled.diagnostics, ...(materialized?.diagnostics ?? [])],
+        }
+
+        // Journal skeleton first: the checkpoint must exist before the key file can point at it, so a
+        // crash between the two leaves an unkeyed run rather than a key pointing at nothing.
+        context.store.writeCheckpoint(runId, record)
+        context.store.writeKey({
+          schemaVersion: 1,
+          parentSessionId: params.parentSessionId,
+          runKey: definition.key,
+          runId,
+          definitionFingerprint,
+        })
+        const journal = createDagJournal<DagRunRecordV1>({
+          store: context.store,
+          runId,
+          initialCheckpoint: record,
+          applyEvent: applyRunEvent,
+          now: context.now,
+          skipDuplicate: skipDuplicateTerminalTransition,
+        })
+        journal.append(
+          dagRunCreatedEvent({
+            runKey: definition.key,
+            name: definition.name,
+            definitionFingerprint,
+            nodeCount: compiled.nodes.length,
+            edgeCount: compiled.edges.length,
+          }),
+        )
+        return { reused: false, snapshot: projectSnapshot(journal.snapshot(), context.store.stateDir) }
+      },
     }
   }
   const kickoff = context.kickoffIntent
-  if (kickoff)
+  if (kickoff || context.createRunView)
     return context.store.withAsyncKeyLock(params.parentSessionId, definition.key, async () => {
       const start = prepare(compile())
-      return typeof start === "function" ? start(await kickoff(params.parentSessionId, definition.name)) : start
+      if (!("persist" in start)) return start
+      const intent = await kickoff?.(params.parentSessionId, definition.name)
+      const view = await context.createRunView?.(params.parentSessionId, start.runId)
+      return start.persist(intent, view)
     })
   const compiled = compile()
   return context.store.withKeyLock(params.parentSessionId, definition.key, () => {
     const start = prepare(compiled)
-    return typeof start === "function" ? start() : start
+    return "persist" in start ? start.persist() : start
   })
 }
 

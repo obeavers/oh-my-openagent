@@ -9,6 +9,7 @@ export function createLocalRecordingPort(
   const sessions = new Map<string, AtomicRecordingSession>()
   let closed = false
   return {
+    settleParent: (scope) => engine.settleParent({ ...scope, repository: options.repository }),
     record(session, event, id) {
       if (closed) return Promise.resolve("ignored")
       if (options.journal) {

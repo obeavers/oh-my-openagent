@@ -46,6 +46,9 @@ export function createRequestRouter(
         if (session.checkout !== checkout || session.repository !== paths.repository) throw mismatch()
         return { admission: await svc.recording.record({ ...session, cwd }, event, eventId) }
       }
+      case "atomic/record.settle":
+        if ((await locate(request.params.cwd)).checkout !== paths.repository) throw mismatch()
+        return svc.recording.settleParent(request.params)
       case "atomic/record.flush":
         return svc.recording.flush(request.params, signal)
       case "atomic/health":

@@ -1,5 +1,10 @@
 import { realpath } from "node:fs/promises"
-import { AtomicError, locateAtomicRepository, locateRegisteredAtomicWorkspace } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicError,
+  ownsRunCheckout,
+  locateAtomicRepository,
+  locateRegisteredAtomicWorkspace,
+} from "@oh-my-opencode/atomic-core"
 import type { BrokerPaths } from "../protocol/broker-paths"
 export async function checkoutLocation(paths: BrokerPaths, path: string) {
   const mismatch = () =>
@@ -7,7 +12,7 @@ export async function checkoutLocation(paths: BrokerPaths, path: string) {
   const cwd = await realpath(path)
   const loc = await locateAtomicRepository(cwd)
   if (!loc || loc.repository !== paths.repository) throw mismatch()
-  if (loc.checkout !== paths.repository) {
+  if (loc.checkout !== paths.repository && !(await ownsRunCheckout({ ...paths, checkout: loc.checkout }))) {
     const registered = await locateRegisteredAtomicWorkspace({ home: paths.home, cwd })
     if (
       registered.kind !== "registered" ||

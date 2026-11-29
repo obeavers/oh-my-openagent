@@ -1,7 +1,12 @@
 import { existsSync } from "node:fs"
 import { realpath } from "node:fs/promises"
 import { isAbsolute } from "node:path"
-import { AtomicError, createAtomicEditedFiles, createAtomicOperations } from "../../../../../atomic-core/src/index"
+import {
+  AtomicError,
+  formatAtomicContextReference,
+  createAtomicEditedFiles,
+  createAtomicOperations,
+} from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
 import { serializeAtomicPointer } from "./hook-output"
 import { codexRecordingState, type CodexBackendInvocation } from "./runtime-probe"
@@ -93,7 +98,7 @@ export async function runAtomicHook(
     const key = reference && digest(JSON.stringify([reference.cacheKey, reference.reference]))
     if (reference) {
       if (key !== previous?.cached?.key || !existsSync(store.contextPath))
-        await writePrivate(store.contextPath, reference.reference)
+        await writePrivate(store.contextPath, formatAtomicContextReference({ ...reference, stale: false }))
     } else await store.clearContext()
     await store.save({
       ...state,

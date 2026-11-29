@@ -26,7 +26,12 @@ else if (name === "status")
 else if (name === "identity") console.log("Current identity: fixture")
 else if (name === "vault")
   process.stdout.write(
-    readFileSync(new URL("../../../atomic-core/src/__fixtures__/0.22.1/vault-context-json.txt", import.meta.url)),
+    readFileSync(
+      new URL(
+        `../../../atomic-core/src/__fixtures__/0.22.1/${args.includes("--candidates-only") ? "vault-candidates-json.txt" : "vault-context-json.txt"}`,
+        import.meta.url,
+      ),
+    ),
   )
 else if (name === "session") {
   if (!existsSync(landed)) process.exitCode = 128

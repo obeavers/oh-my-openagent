@@ -1,7 +1,7 @@
 import type { RuntimeState } from "@oh-my-opencode/team-core/types"
 import { transitionRuntimeState } from "@oh-my-opencode/team-core/team-state-store"
 
-import type { TaskStatus } from "../state"
+import type { TaskRecord, TaskStatus } from "../state"
 import { readMemberTaskMap } from "./member-map"
 import type { TeamCoreConfig } from "./runtime-config"
 
@@ -37,7 +37,7 @@ function assertNever(value: never): never {
 }
 
 export type MemberStatusPort = {
-  get(taskId: string): { readonly status: TaskStatus; readonly child_session_id?: string } | undefined
+  get(taskId: string): Pick<TaskRecord, "status" | "child_session_id" | "workspace"> | undefined
   getResidentHandle(taskId: string): { readonly sessionId: string | undefined } | undefined
 }
 
@@ -71,6 +71,7 @@ export async function refreshTeamMemberStatuses(
         return {
           ...member,
           status: projectMemberStatus(record.status),
+          ...(record.workspace ? { atomic_workspace: record.workspace.descriptor } : {}),
           ...(sessionId !== undefined ? { sessionId } : {}),
         }
       }),

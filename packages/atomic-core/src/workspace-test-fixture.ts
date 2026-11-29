@@ -25,11 +25,12 @@ type Branch = {
   readonly dir: string
   readonly name: string
   readonly hashes: string[]
+  readonly parent?: string
   run?: LifecycleRun
   released?: boolean
 }
 
-export async function workspaceFixture() {
+export async function workspaceFixture(settleParent?: (scope: { cwd: string; sessionId: string }) => Promise<boolean>) {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "atomic-workspace-")))
   const home = join(temp, "home")
   const repository = join(temp, "repo")
@@ -39,6 +40,8 @@ export async function workspaceFixture() {
   const patches = new Map<string, { line: number; value: string }>()
   const faults = {
     dirty: false,
+    rematerialize: true,
+    phantomDeletion: false,
     badMarker: false,
     owner: "alive" as "alive" | "dead" | "unknown",
     failCreate: false,
@@ -85,14 +88,16 @@ export async function workspaceFixture() {
         repository_root: branch.dir,
         view: branch.released ? target.name : branch.name,
         state: state(branch.released ? target : branch),
-        clean: !faults.dirty && !projectedSiblingEdit,
+        clean: !faults.dirty && !projectedSiblingEdit && !faults.phantomDeletion,
         needs_reindex: false,
         stale_index_count: 0,
-        entries: faults.dirty
-          ? [{ path: "dirty", code: "?", status: "untracked", details: null }]
-          : projectedSiblingEdit
-            ? [{ path: "turn.txt", code: "M", status: "modified", details: null }]
-            : [],
+        entries: faults.phantomDeletion
+          ? [{ path: "sibling.txt", code: "D", status: "deleted", details: null }]
+          : faults.dirty
+            ? [{ path: "dirty", code: "?", status: "untracked", details: null }]
+            : projectedSiblingEdit
+              ? [{ path: "turn.txt", code: "M", status: "modified", details: null }]
+              : [],
       })
     }
     if (command === "intent list") {
@@ -111,7 +116,7 @@ export async function workspaceFixture() {
           name: item.name,
           current: item === branch,
           scope: item === target ? "shared" : "draft",
-          parent: item === target ? null : "dev",
+          parent: item === target ? null : item.parent,
           change_count:
             item.hashes.length +
             (item === target
@@ -125,6 +130,7 @@ export async function workspaceFixture() {
       })
     }
     if (args[0] === "log") {
+      if (flag("path") === "sibling.txt") return output([])
       const hashes = branches.get(flag("view") ?? branch.name)?.hashes ?? []
       return output(
         hashes.map((hash, sequence) => ({
@@ -150,7 +156,9 @@ export async function workspaceFixture() {
     if (command === "sandbox create") {
       if (faults.failCreate) return failure("create interrupted")
       const dir = flag("dest") ?? ""
-      const member = { dir, name: last, hashes: [...target.hashes] }
+      const parent = branches.get(flag("from") ?? "dev")
+      if (!parent) return failure("unknown parent")
+      const member = { dir, name: last, hashes: [...parent.hashes], parent: parent.name }
       await cp(target.dir, dir, { recursive: true })
       await writeFile(
         join(dir, ".atomic-sandbox"),
@@ -184,7 +192,23 @@ export async function workspaceFixture() {
           if (member?.run === undefined) return failure("missing lifecycle")
           const run = member.run
           delete member.run
-          return output({ ended: true, lifecycle: run })
+          const hashes = member.hashes.filter((hash) => !branches.get(member.parent ?? "dev")?.hashes.includes(hash))
+          return output({
+            ended: true,
+            lifecycle: run,
+            sessions: [
+              {
+                session_id: run.owner_session_id,
+                agent_name: "pi",
+                view: member.name,
+                turn_count: 1,
+                status: "ended",
+                change_hashes: hashes,
+              },
+            ],
+            change_hashes: hashes,
+            views: [member.name],
+          })
         }
         case "status": {
           const lifecycles = [...branches.values()].flatMap((item) => (item.run === undefined ? [] : [item.run]))
@@ -230,6 +254,12 @@ export async function workspaceFixture() {
       })
     }
     if (command === "insert preview") return output("Changes that would be inserted (1)")
+    if (command === "view switch" && branch.parent?.startsWith("omo-run-")) {
+      const parent = branches.get(branch.parent)
+      if (faults.rematerialize && last === branch.name && parent)
+        await cp(join(parent.dir, "turn.txt"), join(branch.dir, "turn.txt"))
+      return output("")
+    }
     if (command === "view switch" && branch !== target && last === target.name) {
       branch.released = true
       return output("")
@@ -246,8 +276,8 @@ export async function workspaceFixture() {
         return output("")
       }
       if (last !== change || flag("deps") !== "false") return failure("unreviewed insertion")
-      if (faults.insert !== "missing-hash") target.hashes.unshift(change)
-      await writeFile(join(repository, "turn.txt"), faults.insert === "wrong-file" ? "wrong\n" : "synthetic fixture\n")
+      if (faults.insert !== "missing-hash") branch.hashes.unshift(change)
+      await writeFile(join(branch.dir, "turn.txt"), faults.insert === "wrong-file" ? "wrong\n" : "synthetic fixture\n")
       hasConflicts = faults.insert === "conflict-output"
       return output("")
     }
@@ -273,6 +303,7 @@ export async function workspaceFixture() {
       executable: "/test/atomic",
       capabilities: { mutations: true, recording: true },
     },
+    settleParent,
     recorderHealthy: () => true,
     warn: () => undefined,
     invalidateContext: () => undefined,

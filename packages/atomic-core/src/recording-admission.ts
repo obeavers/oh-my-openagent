@@ -43,6 +43,7 @@ export function durableAdmission(access: {
         current.correlation = admission
       if (admission === "queued" || admission === "incomplete") {
         await access.transitions?.queued({ eventId, session, event, admission })
+        if (event.verb === "user-prompt") lane.prompt = event
         lane.queue.push({ eventId, session, event })
       }
       lane.current = current

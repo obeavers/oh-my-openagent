@@ -707,7 +707,7 @@ class TaskManagerImpl implements TaskManager {
             ? {
                 ...spec,
                 cwd: isolation.cwd,
-                prompt: `${spec.prompt}\n\nAtomic work item: ${isolation.workspace.descriptor.work_item}. Link each changed file on an intent task with ::file-ref{path=...}.`,
+                prompt: `${spec.prompt}\n\nAtomic work item: ${isolation.workspace.descriptor.work_item}. Leave the inherited intent unchanged. The lead updates its file references after integration.`,
               }
             : spec,
         plan: effectivePlan,
@@ -871,6 +871,13 @@ class TaskManagerImpl implements TaskManager {
     return outcome
   }
 
+  async startAtomicRun(sessionId: string, runId: string, kind: "tasks" | "teams"): Promise<string | undefined> {
+    const atomic = this.#options.atomicWorkspace
+    if (!atomic?.settings.enabled || !atomic.settings[kind]) return undefined
+    const source = await atomic.resolveSource(this.#options.cwd, sessionId)
+    return atomic.service.createRun({ cwd: source.cwd, sessionId, runId, workItem: source.intent })
+  }
+
   async atomicTeamIsolation(sessionId: string): Promise<boolean> {
     const atomic = this.#options.atomicWorkspace
     if (atomic?.settings.enabled !== true || !atomic.settings.teams) return false
@@ -879,10 +886,11 @@ class TaskManagerImpl implements TaskManager {
   }
 
   async endTeamWorkspace(taskId: string): Promise<void> {
-    if (this.#tryLoad(taskId)?.workspace === undefined) return
+    const current = this.#tryLoad(taskId)
+    if (!current?.workspace) return
     await this.#isolation.settle(
       taskId,
-      false,
+      current.status === "completed",
       async () => {
         const destruction = this.#options.destruction
         if (destruction === undefined) throw new Error("Member destruction is unavailable.")

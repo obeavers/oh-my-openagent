@@ -57,12 +57,12 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     const service = await runtime.workspaceService()
     return {
       kind: "atomic" as const,
-      prepare: () =>
+      createRun: (runId: string) => service.createRun({ cwd, sessionId: leadSessionId, runId, workItem }),
+      prepare: (runId: string) =>
         service.prepare({
           // Atomic lifecycle begin replaces the previous run for the same owner session.
           cwd,
-          sourceView: scope.view,
-          targetView: scope.view,
+          runId,
           sessionId: `${lifecycleSessionPrefix(leadSessionId)}${randomUUID()}`,
           recorderSessionId: leadSessionId,
           executor: "opencode",
@@ -95,6 +95,7 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
       readonly sessionId?: string
       readonly taskId?: string
       readonly neverLaunched?: boolean
+      readonly deletedSession?: string
       readonly cancelTask?: BackgroundManager["cancelTask"]
     },
   ) {
@@ -111,7 +112,7 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
             source: "team-atomic-settlement",
             skipNotification: true,
           }))
-        if (!cancelled) {
+        if (!cancelled && !(child?.kind === "host-session" && child.session_path === member.deletedSession)) {
           const statuses = await client.session.status({
             query: { directory: workspace.sandbox_dir },
             signal: AbortSignal.timeout(3000),
@@ -143,5 +144,13 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     })
   }
 
-  return { startTeam, attach, stop, service: runtime.workspaceService }
+  async function settleCompleted(id: string, sessionId: string) {
+    const service = await runtime.workspaceService()
+    const source = await service.load(id)
+    if (source.owner.child?.kind !== "host-session" || source.owner.child.session_path !== sessionId)
+      throw refusal("Deleted session does not own this workspace.")
+    await stop(id, { sessionId, deletedSession: sessionId })
+    return service.integrate(id)
+  }
+  return { startTeam, attach, stop, settleCompleted, service: runtime.workspaceService }
 }

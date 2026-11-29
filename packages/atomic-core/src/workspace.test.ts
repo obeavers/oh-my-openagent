@@ -114,6 +114,55 @@ test("refuses a dirty input before allocating a sandbox or descriptor", async ()
   expect(fixture.ids()).toEqual([])
 })
 
+test("allocates after the parent recording lane settles a dirty checkout", async () => {
+  // given
+  await fixture.dispose()
+  fixture = await workspaceFixture(async ({ sessionId }) => {
+    fixture.faults.dirty = false
+    return sessionId === "lead"
+  })
+  fixture.faults.dirty = true
+  // when
+  const child = await fixture.prepare()
+  // then
+  expect(child.descriptor.phase).toBe("running")
+})
+
+for (const recovers of [false, true]) {
+  test(`dependent admission ${recovers ? "recovers" : "refuses"} a missing predecessor projection`, async () => {
+    // given
+    const runId = "chain",
+      sessionId = "lead",
+      workItem = fixture.intent,
+      cwd = fixture.repository
+    const view = await fixture.service.createRun({ cwd, sessionId, workItem, runId })
+    const prepare = (child: string, predecessorWorkspaces: string[] = []) =>
+      fixture.service.prepare({
+        cwd,
+        sessionId: child,
+        predecessorWorkspaces,
+        recorderSessionId: sessionId,
+        workItem,
+        runId,
+        executor: "pi",
+        leaseSeconds: 3600,
+      })
+    const first = await prepare("first")
+    await fixture.writeChange(first.descriptor.workspace_id)
+    const stopped = await stop(first.descriptor.workspace_id)
+    await fixture.service.integrate(first.descriptor.workspace_id)
+    fixture.faults.rematerialize = recovers
+    // when
+    const second = prepare("second", [first.descriptor.workspace_id])
+    // then
+    expect(stopped.lifecycle_receipt?.change_hashes).toHaveLength(1)
+    expect(fixture.branches.get(view)?.hashes).toContain(stopped.lifecycle_receipt?.change_hashes[0])
+    expect(fixture.branches.get("dev")?.hashes).not.toContain(stopped.lifecycle_receipt?.change_hashes[0])
+    if (recovers) expect(await readFile(join((await second).cwd, "turn.txt"), "utf8")).toBe("synthetic fixture\n")
+    else await expect(second).rejects.toMatchObject({ code: "promotion_conflict" })
+  })
+}
+
 for (const [fault, phase] of [
   ["failCreate", "allocating"],
   ["badMarker", "allocating"],
@@ -132,6 +181,22 @@ for (const [fault, phase] of [
     expect(descriptor.lifecycle_run_id).toBeUndefined()
   })
 }
+
+test("refuses a child Stop that would record a sibling-only file deletion", async () => {
+  // given
+  const { descriptor } = await fixture.prepare()
+  fixture.faults.phantomDeletion = true
+  // when
+  const attempt = fixture.service.acquireRecordingLock({
+    checkout: descriptor.sandbox_dir,
+    recordingVerb: "stop",
+    timeoutMs: 500,
+    signal: AbortSignal.timeout(1000),
+  })
+  // then
+  await expect(attempt).rejects.toMatchObject({ code: "promotion_conflict" })
+  expect((await fixture.service.load(descriptor.workspace_id)).lifecycle_ended).toBe(false)
+})
 
 test("locks independently attached services to the same canonical repository", async () => {
   // given

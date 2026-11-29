@@ -1,8 +1,15 @@
+import type { AtomicClient } from "./client"
+import { resolveAtomicWorkspaceCheckout } from "./workspace-owner"
+import { verifyChildDeletions } from "./workspace-snapshot"
 import { createAtomicMutationLock } from "./mutation-lock"
 import type { AtomicRecordingLock } from "./recording"
 import { workspaceRoots, workspaceError } from "./workspace-paths"
 import { openWorkspaceStore } from "./workspace-store"
-export async function createAtomicRecordingGuard(input: { readonly home: string; readonly repository: string }) {
+export async function createAtomicRecordingGuard(input: {
+  readonly client: AtomicClient
+  readonly home: string
+  readonly repository: string
+}) {
   const store = await openWorkspaceStore(await workspaceRoots(input))
   const acquire = await createAtomicMutationLock(input)
   async function verifyNoInterruptedInsert() {
@@ -20,6 +27,19 @@ export async function createAtomicRecordingGuard(input: { readonly home: string;
     const release = await acquire(request)
     try {
       await verifyNoInterruptedInsert()
+      if (
+        request.checkout !== input.repository &&
+        (request.recordingVerb === "stop" || request.recordingVerb === "session-end")
+      ) {
+        const descriptor = await resolveAtomicWorkspaceCheckout({
+          client: input.client,
+          home: input.home,
+          checkout: request.checkout,
+        })
+        if (!descriptor)
+          throw workspaceError("ownership_mismatch", "child settle", "Child no longer owns its recording checkout.")
+        await verifyChildDeletions(input.client, descriptor)
+      }
       return release
     } catch (error) {
       release()

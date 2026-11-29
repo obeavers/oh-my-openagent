@@ -122,20 +122,22 @@ export function findTaskIds(events) {
   return [...new Set(matches)]
 }
 
-// The idle-wake completion is injected as a NEW turn carrying friendly task-completion rows. Proof for
-// the unconditional-wake contract: the notification names the finished task_id, terminal status, and
-// task_send continuation hint (messageability = continuable). Returns each fact for precise failure attribution.
-export function findWakeNotification(events, taskId) {
-  const hay = JSON.stringify(events)
-  const hasNotification = hay.includes("task completion") && hay.includes("status:completed")
-  const namesTask = typeof taskId === "string" && taskId.length > 0 && hay.includes(taskId)
-  const hasContinuationHint = hay.includes("task_send(")
-  return {
-    hasNotification,
-    namesTask,
-    hasContinuationHint,
-    ok: hasNotification && namesTask && hasContinuationHint,
-  }
+export function isCompletedTaskWake(event, taskId) {
+  const message = event?.message
+  return (
+    event?.type === "message_end" &&
+    message?.customType === "omo-senpi:wake" &&
+    message.details?.producerDetails?.some(
+      (producer) =>
+        producer.customType === "senpi-task.completion" &&
+        producer.details?.some(
+          (detail) =>
+            detail.status === "completed" &&
+            (taskId === undefined || detail.task_id === taskId) &&
+            detail.continuation_hint?.includes("task_send("),
+        ),
+    ) === true
+  )
 }
 
 // task_send on a completed-resident child REVIVES it. Proof is the send tool

@@ -94,6 +94,8 @@ export async function adoptWorkspace(
     phase: "running",
     lifecycle_ended: false,
     lifecycle_run_id: undefined,
+    lifecycle_receipt: undefined,
+    stopped_source: undefined,
   } as const
   const run = await adoptLifecycle(client, item, next, interrupted)
   const descriptor = await store.save(
@@ -141,7 +143,7 @@ async function adoptLifecycle(
   }
   if (run !== undefined) {
     const ended = await commands.lifecycleEnd({ cwd, run: run.run_id })
-    if (ended.run_id !== run.run_id || !lifecycleMatches(ended, binding))
+    if (ended.lifecycle.run_id !== run.run_id || !lifecycleMatches(ended.lifecycle, binding))
       throw mismatch("Invalid lifecycle end receipt.")
   }
   const created = await commands.lifecycleBegin({
