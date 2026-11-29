@@ -463,12 +463,23 @@ describe("atomic client failure mapping", () => {
     expect(replay.requests).toHaveLength(2)
   })
 
-  test("#given a store that stays busy and a cancelled call #when a mutation runs #then it is lock_timeout with no side effects", async () => {
+  test("#given a store that stays busy and a caller that gives up meanwhile #when a mutation runs #then it is lock_timeout with no side effects", async () => {
     // given
-    const { client, requests } = clientReplaying(exited("", 3, readFixture("store-busy.stderr.txt")))
+    const controller = new AbortController()
+    const replay = createReplaySpawn(() => {
+      controller.abort()
+      return exited("", 3, readFixture("store-busy.stderr.txt"))
+    })
+    const client = createAtomicClient({
+      executable: "/opt/atomic/bin/atomic",
+      spawn: replay.spawn,
+      environment: {},
+      version: SUPPORTED,
+    })
+    const { requests } = replay
 
     // when
-    const error = await rejection(client.opUndo({ ...call, id: "ABCD", signal: AbortSignal.abort() }))
+    const error = await rejection(client.opUndo({ ...call, id: "ABCD", signal: controller.signal }))
 
     // then
     expect([error.code, error.sideEffectsPossible, error.retryable]).toEqual(["lock_timeout", false, true])
