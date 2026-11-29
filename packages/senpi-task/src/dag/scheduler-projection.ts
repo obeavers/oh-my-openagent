@@ -47,7 +47,13 @@ function projectSchedulerEvent(
         updatedAt: event.at,
       }
     case "dag.run.completed":
-      return { ...record, status: "completed", completedAt: event.at, updatedAt: event.at }
+      return {
+        ...record,
+        ...(event.atomic_promotion ? { atomic_promotion: event.atomic_promotion } : {}),
+        status: "completed",
+        completedAt: event.at,
+        updatedAt: event.at,
+      }
     case "dag.run.failed":
       return { ...record, status: "failed", completedAt: event.at, updatedAt: event.at }
     case "dag.run.cancelled":
@@ -85,11 +91,14 @@ function projectSchedulerEvent(
             event.to === "running" ? clearHeldTrigger(node) : node,
             event.to,
             event.at,
-            pendingErrors.get(event.nodeId),
+            event.atomic_error ?? pendingErrors.get(event.nodeId),
           )
-          if (persisted?.kind !== "persisted") return transitioned
+          const outcome = event.atomic_receipt
+            ? { ...transitioned, atomic_receipt: event.atomic_receipt }
+            : transitioned
+          if (persisted?.kind !== "persisted") return outcome
           return {
-            ...transitioned,
+            ...outcome,
             resultArtifact: persisted.artifact,
             ...(outputText === undefined
               ? {}
@@ -152,6 +161,7 @@ function projectSchedulerEvent(
     case "dag.diagnostic.added":
       return applyDiagnostic(record, event)
     case "dag.run.created":
+      return applyDagRunMutation(record, event)
     case "dag.run.paused":
     case "dag.wave.started":
     case "dag.wave.completed":
@@ -235,6 +245,7 @@ function transitionedNode(node: DagNode, state: DagNodeState, at: string, error?
 
 function clearedTerminalOutcome(node: DagNodeWithResult): DagNode {
   const {
+    atomic_receipt: _receipt,
     error: _error,
     completedAt: _completedAt,
     runStats: _runStats,

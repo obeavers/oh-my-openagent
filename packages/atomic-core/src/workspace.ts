@@ -3,8 +3,9 @@ import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identi
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import type { AtomicRecordingLock } from "./recording"
 import { createAtomicMutationLock } from "./mutation-lock"
-import { createRunView, integrateRunChild, type RunBinding } from "./run-view"
+import { createRunView, integrateRunChild, loadRunView, verifyPredecessors, type RunBinding } from "./run-view"
 import { promoteWorkspace } from "./promotion"
+import { finishRunView, type RunCompletion } from "./run-promotion"
 import type { AtomicReadyProbe } from "./probe"
 import { adoptWorkspace, type AtomicWorkspaceAdoption } from "./workspace-adoption"
 import { allocateWorkspace, type AtomicWorkspaceRequest } from "./workspace-allocation"
@@ -67,7 +68,12 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
   }
   async function verifyNoInterruptedInsert() {
     for (const id of await store.ids()) {
-      if ((await store.load(id)).phase === "promoting") {
+      const item = await store.load(id)
+      if (item.phase === "promoting" && item.run_id && item.integration_before) {
+        await integrateRunChild(client, store, item)
+        continue
+      }
+      if (item.phase === "promoting") {
         throw workspaceError(
           "operation_indeterminate",
           "repository lock",
@@ -275,12 +281,29 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
         })
       })
     },
+    finishRun(request: RunCompletion) {
+      admission()
+      return track(() =>
+        locked(async () => {
+          await verifyNoInterruptedInsert()
+          const result = await finishRunView(client, store, request)
+          if (result === "promoted") options.invalidateContext(repository)
+          return result
+        }),
+      )
+    },
     integrate(id: string) {
       admission()
       return track(() =>
         locked(async () => {
           await verifyNoInterruptedInsert()
-          const descriptor = await integrateRunChild(client, store, await store.load(id))
+          const child = await store.load(id)
+          if (child.phase === "integrated" && child.run_id) {
+            const target = await loadRunView(client, store, child.run_id)
+            await verifyPredecessors(store, target.run, [id])
+            return child
+          }
+          const descriptor = await integrateRunChild(client, store, child)
           options.invalidateContext(repository)
           return descriptor
         }),

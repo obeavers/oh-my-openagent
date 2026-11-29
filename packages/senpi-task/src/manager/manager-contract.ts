@@ -1,4 +1,5 @@
 import type { DagTaskOwner, DagTaskOwnerKey, DagTaskOwnerScope, OwnedStartResult } from "../dag/owner"
+import type { DagPromotion } from "../dag/types"
 import type { ResumeCredential } from "../pause/admission-barrier"
 import type { PauseParticipant } from "../pause/registry"
 import type { LiveRunStats, TaskRecord, TaskRunStats } from "../state"
@@ -26,6 +27,12 @@ export type TaskManager = {
   findTaskByChildSession?(sessionId: string): TaskRecord | undefined
   start(spec: ManagerStartSpec): Promise<StartResult>
   startAtomicRun?(sessionId: string, runId: string, kind: "tasks" | "teams"): Promise<string | undefined>
+  finishAtomicRun?(run: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly workspaces: readonly string[]
+  }): Promise<DagPromotion>
+  recoverAtomicCompletion?(record: TaskRecord): Promise<TaskRecord>
   atomicTeamIsolation?(sessionId: string): Promise<boolean>
   endTeamWorkspace?(taskId: string): Promise<void>
   // Settles once the task's in-flight launch settles (a `starting` result keeps launching, #10042).

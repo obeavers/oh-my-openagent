@@ -1,3 +1,4 @@
+import type { DagIntegrationReceipt } from "./atomic-integration"
 import type {
   DagDiagnostic,
   DagEventLane,
@@ -6,6 +7,7 @@ import type {
   DagNodeId,
   DagNodeState,
   DagNodeTransitionReason,
+  DagPromotion,
   DagRunEventPayload,
   DagRunId,
 } from "./types"
@@ -56,6 +58,7 @@ export function dagRunCreatedEvent(input: {
   definitionFingerprint: string
   nodeCount: number
   edgeCount: number
+  atomic_run_view?: string
 }): DagRunEventPayload {
   return {
     type: "dag.run.created",
@@ -64,6 +67,7 @@ export function dagRunCreatedEvent(input: {
     definitionFingerprint: input.definitionFingerprint,
     nodeCount: input.nodeCount,
     edgeCount: input.edgeCount,
+    ...(input.atomic_run_view ? { atomic_run_view: input.atomic_run_view } : {}),
   }
 }
 
@@ -85,8 +89,15 @@ export function dagRunResumedEvent(input: { generation: number }): DagRunEventPa
   return { type: "dag.run.resumed", generation: input.generation }
 }
 
-export function dagRunCompletedEvent(input: { counts: DagNodeCounts }): DagRunEventPayload {
-  return { type: "dag.run.completed", counts: input.counts }
+export function dagRunCompletedEvent(input: {
+  counts: DagNodeCounts
+  atomic_promotion?: DagPromotion
+}): DagRunEventPayload {
+  return {
+    type: "dag.run.completed",
+    counts: input.counts,
+    ...(input.atomic_promotion ? { atomic_promotion: input.atomic_promotion } : {}),
+  }
 }
 
 export function dagRunFailedEvent(input: { error: DagNodeError; counts: DagNodeCounts }): DagRunEventPayload {
@@ -112,6 +123,8 @@ export function dagNodeTransitionedEvent(input: {
   from: DagNodeState
   to: DagNodeState
   reason: DagNodeTransitionReason
+  atomic_receipt?: DagIntegrationReceipt
+  atomic_error?: DagNodeError
 }): DagRunEventPayload {
   return {
     type: "dag.node.transitioned",
@@ -119,6 +132,8 @@ export function dagNodeTransitionedEvent(input: {
     from: input.from,
     to: input.to,
     reason: input.reason,
+    ...(input.atomic_receipt ? { atomic_receipt: input.atomic_receipt } : {}),
+    ...(input.atomic_error ? { atomic_error: input.atomic_error } : {}),
   }
 }
 

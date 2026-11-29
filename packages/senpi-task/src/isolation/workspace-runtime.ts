@@ -185,10 +185,49 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
         save(taskId, promotion.descriptor)
       }
     },
+    async recoverCompletion(record: TaskRecord): Promise<TaskRecord> {
+      const workspace = record.workspace
+      if (
+        !atomic ||
+        !workspace ||
+        !record.owner ||
+        !workspace.descriptor.run_id ||
+        record.owner.runId !== workspace.descriptor.run_id ||
+        !record.final_response ||
+        workspace.settling_epoch !== record.notification.run_epoch ||
+        record.cancel_requested ||
+        !(
+          ["running", "lost", "interrupted"].includes(record.status) ||
+          (record.status === "error" && record.failure_kind === "suspended_unresumable")
+        )
+      )
+        return record
+      const id = workspace.descriptor.workspace_id
+      const current = await atomic.service.load(id)
+      if (!["integrated", "promoting", "stopped"].includes(current.phase)) return record
+      const descriptor = await atomic.service.integrate(id)
+      if (descriptor.phase !== "integrated") return record
+      return (
+        ports.store.mutate(record.task_id, (fresh) =>
+          fresh.workspace?.descriptor.workspace_id === id &&
+          fresh.notification.run_epoch === workspace.settling_epoch &&
+          fresh.status === record.status &&
+          !fresh.cancel_requested
+            ? {
+                ...fresh,
+                status: "completed",
+                workspace: { ...fresh.workspace, descriptor },
+                terminal_at: fresh.terminal_at ?? new Date().toISOString(),
+              }
+            : fresh,
+        ) ?? record
+      )
+    },
     async recover(record: TaskRecord): Promise<TaskRecord | undefined> {
       const workspace = record.workspace
       if (workspace === undefined) return record
       if (atomic === undefined || record.spawn_spec === undefined || !isSpawnSpecV1(record.spawn_spec)) return undefined
+      if (workspace.settling_epoch === record.notification.run_epoch && record.final_response) return undefined
       const { descriptor } = workspace
       const sessionId =
         descriptor.session_id === record.parent_session_id

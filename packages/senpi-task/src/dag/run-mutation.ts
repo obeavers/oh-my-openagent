@@ -20,13 +20,19 @@ export function applyDagRunMutation(record: DagRunRecordV1, event: DagRunEvent):
   if (isPausedDagEvent(event)) return applyPausedDagEvent(record, event)
   const paused = applyRunPause(record, event)
   if (paused !== undefined) return paused
-  if (event.type === "dag.run.created") return { ...record, updatedAt: event.at }
+  if (event.type === "dag.run.created")
+    return {
+      ...record,
+      ...(event.atomic_run_view ? { atomic_run_view: event.atomic_run_view } : {}),
+      updatedAt: event.at,
+    }
   if (event.type === "dag.node.retried") {
     return {
       ...record,
       nodes: record.nodes.map((node) => {
         if (node.id !== event.nodeId) return node
         const {
+          atomic_receipt: _receipt,
           error: _error,
           resultArtifact: _resultArtifact,
           runStats: _runStats,

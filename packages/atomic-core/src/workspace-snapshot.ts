@@ -23,6 +23,7 @@ export async function viewSnapshot(
   cwd: string,
   view: string,
   receipt?: AtomicWorkspaceDescriptor["stopped_source"],
+  fork?: Pick<AtomicWorkspaceDescriptor, "base_state" | "run_base_count" | "source_view">,
 ) {
   const listing = await client.viewList({ cwd })
   const matches = listing.views.filter((item) => item.name === view)
@@ -43,8 +44,17 @@ export async function viewSnapshot(
   const hashes = log.map((entry) => entry.hash)
   // Atomic 0.22.1 can count the current parent's history for a draft whose log is still anchored.
   const matchesStoppedSource = receipt?.state === item.state && sameSet(receipt.hashes, hashes)
+  const anchoredFork =
+    fork?.run_base_count !== undefined &&
+    item.parent === fork.source_view &&
+    item.scope === "draft" &&
+    Number.isSafeInteger(item.own_change_count) &&
+    item.own_change_count >= 0 &&
+    hashes.length === fork.run_base_count + item.own_change_count &&
+    log[0]?.state === item.state &&
+    log[item.own_change_count]?.state === fork.base_state
   if (
-    (hashes.length !== item.change_count && !matchesStoppedSource) ||
+    (hashes.length !== item.change_count && !matchesStoppedSource && !anchoredFork) ||
     new Set(hashes).size !== hashes.length ||
     !hashes.every((hash) => atomicHash.safeParse(hash).success)
   ) {
@@ -90,7 +100,7 @@ export async function stoppedSourceProjection(
 ) {
   if (!status.clean || status.entries.length !== 0) return undefined
   const cwd = descriptor.repository_root
-  const source = await viewSnapshot(client, cwd, descriptor.view)
+  const source = await viewSnapshot(client, cwd, descriptor.view, undefined, descriptor)
   const target = new Set((await viewSnapshot(client, cwd, descriptor.target_view)).hashes)
   if (status.state !== source.state) {
     throw workspaceError("promotion_conflict", "stop", "The sandbox and source view states do not agree.")

@@ -99,7 +99,7 @@ function driveSenpi(senpiBin, scenario, prompt, pids, sessionId) {
       cwd: scenario.sandbox.cwd,
       env: taskParentEnv(scenario),
       encoding: "utf8",
-      timeout: 120_000,
+      timeout: process.env.TASK_E2E_ATOMIC_DIAMOND === "1" ? 300_000 : 120_000,
       maxBuffer: 64 * 1024 * 1024,
     },
   )

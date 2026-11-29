@@ -26,9 +26,9 @@ function triageBlocker(review: AtomicTriageReview) {
   return { triage_code: triageCode, ...(target ? { triage_review_target: target } : {}) }
 }
 
-function verdict(
+export function promotionVerdict(
   review: AtomicTriageReview,
-  descriptor: AtomicWorkspaceDescriptor,
+  descriptor: Pick<AtomicWorkspaceDescriptor, "view" | "target_view">,
   state: string,
   candidates: readonly string[],
 ) {
@@ -94,7 +94,7 @@ export async function promoteWorkspace(
     const candidates = before.source.hashes.filter((hash) => !target.has(hash)).reverse()
     const initialReview = await client.triageReview(reviewCall)
     await store.event(current, initialReview)
-    if (verdict(initialReview, descriptor, before.source.state, candidates) === "blocked") {
+    if (promotionVerdict(initialReview, descriptor, before.source.state, candidates) === "blocked") {
       current = await store.save({
         ...current,
         phase: "stopped",
@@ -131,7 +131,7 @@ export async function promoteWorkspace(
       throw workspaceError("promotion_conflict", "promotion", "A view changed during review. Start a new review.")
     }
     const finalReview = await client.triageReview(reviewCall)
-    if (verdict(finalReview, descriptor, before.source.state, candidates) === "blocked") {
+    if (promotionVerdict(finalReview, descriptor, before.source.state, candidates) === "blocked") {
       current = await store.save(
         { ...current, phase: "stopped", retained_reason: "review_blocked", ...triageBlocker(finalReview) },
         finalReview,

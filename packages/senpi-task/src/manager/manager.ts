@@ -875,7 +875,27 @@ class TaskManagerImpl implements TaskManager {
     const atomic = this.#options.atomicWorkspace
     if (!atomic?.settings.enabled || !atomic.settings[kind]) return undefined
     const source = await atomic.resolveSource(this.#options.cwd, sessionId)
-    return atomic.service.createRun({ cwd: source.cwd, sessionId, runId, workItem: source.intent })
+    return atomic.service.createRun({
+      cwd: source.cwd,
+      sessionId,
+      runId,
+      workItem: source.intent,
+      ...(kind === "tasks" ? { promotion: atomic.settings.promotion } : {}),
+    })
+  }
+
+  async finishAtomicRun(run: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly workspaces: readonly string[]
+  }) {
+    const atomic = this.#options.atomicWorkspace
+    if (!atomic?.settings.enabled || !atomic.settings.tasks) throw new Error("The Atomic run service is unavailable.")
+    return atomic.service.finishRun(run)
+  }
+
+  recoverAtomicCompletion(record: TaskRecord): Promise<TaskRecord> {
+    return this.#isolation.recoverCompletion(record)
   }
 
   async atomicTeamIsolation(sessionId: string): Promise<boolean> {

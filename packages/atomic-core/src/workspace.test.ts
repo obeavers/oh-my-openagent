@@ -300,6 +300,102 @@ for (const recovers of [false, true]) {
   })
 }
 
+test("an indeterminate child does not block independent admission from the unchanged draft", async () => {
+  // given
+  const binding = { cwd: fixture.repository, sessionId: "lead", workItem: fixture.intent, runId: "continue" }
+  await fixture.service.createRun(binding)
+  const prepare = (sessionId: string, predecessorWorkspaces: string[]) =>
+    fixture.service.prepare({
+      ...binding,
+      sessionId,
+      recorderSessionId: "lead",
+      executor: "pi",
+      leaseSeconds: 60,
+      predecessorWorkspaces,
+    })
+  const id = (await prepare("C", [])).descriptor.workspace_id
+  await fixture.writeChange(id)
+  await stop(id)
+  // when
+  fixture.faults.insert = "timeout"
+  await expect(fixture.service.integrate(id)).rejects.toBeInstanceOf(Error)
+  // then
+  expect((await fixture.service.load(id)).phase).toBe("indeterminate")
+  await expect(prepare("D", [id])).rejects.toMatchObject({ code: "ownership_mismatch" })
+  expect((await prepare("E", [])).descriptor.phase).toBe("running")
+})
+
+test("reconstructs the child receipt after a crash between exact insert and run checkpoint", async () => {
+  // given an inserted change with only the pre-insert receipts left durable
+  const binding = {
+    cwd: fixture.repository,
+    sessionId: "lead",
+    workItem: fixture.intent,
+    runId: "resume",
+    promotion: "on_success" as const,
+  }
+  const view = await fixture.service.createRun(binding)
+  const child = await fixture.service.prepare({
+    ...binding,
+    sessionId: "worker",
+    recorderSessionId: "lead",
+    executor: "pi",
+    leaseSeconds: 60,
+  })
+  const id = child.descriptor.workspace_id
+  const file = join(child.descriptor.base_dir, "..", view, "run.json")
+  const before = await readFile(file, "utf8")
+  await fixture.writeChange(id)
+  const stopped = await stop(id)
+  await fixture.service.integrate(id)
+  await writeFile(file, before)
+  await writeFile(
+    join(state(), id + ".json"),
+    JSON.stringify({ ...stopped, phase: "promoting", integration_before: stopped.base_state }),
+  )
+  // when
+  const recovered = await fixture.service.integrate(id)
+  // then
+  expect(recovered.phase).toBe("integrated")
+  expect(fixture.insertCount()).toBe(1)
+  const finish = { ...binding, workspaces: [id] }
+  fixture.faults.verdict = "blocked"
+  expect(await fixture.service.finishRun(finish)).toBe("review_required")
+  expect(fixture.insertCount()).toBe(1)
+  fixture.faults.verdict = "ready"
+  expect(await fixture.service.finishRun(finish)).toBe("promoted")
+  expect(await fixture.service.finishRun(finish)).toBe("promoted")
+  expect(fixture.insertCount()).toBe(2)
+})
+
+test("a manual run verifies its children and leaves the lead view for the human", async () => {
+  // given
+  const binding = {
+    cwd: fixture.repository,
+    sessionId: "lead",
+    workItem: fixture.intent,
+    runId: "manual",
+    promotion: "manual" as const,
+  }
+  await fixture.service.createRun(binding)
+  const prepare = (sessionId: string) =>
+    fixture.service.prepare({ ...binding, sessionId, recorderSessionId: "lead", executor: "pi", leaseSeconds: 60 })
+  const id = (await prepare("worker")).descriptor.workspace_id
+  await fixture.writeChange(id)
+  const stopped = await stop(id)
+  await fixture.service.integrate(id)
+  const unsettled = (await prepare("sibling")).descriptor.workspace_id
+  // when
+  const finished = await fixture.service.finishRun({ ...binding, workspaces: [id] })
+  // then
+  expect(finished).toBe("manual")
+  expect(fixture.insertCount()).toBe(1)
+  expect(fixture.branches.get("dev")?.hashes).not.toContain(stopped.lifecycle_receipt?.change_hashes[0])
+  await expect(fixture.service.finishRun({ ...binding, workspaces: [id, unsettled] })).rejects.toMatchObject({
+    code: "ownership_mismatch",
+  })
+})
+
 for (const [fault, phase] of [
   ["failCreate", "allocating"],
   ["badMarker", "allocating"],

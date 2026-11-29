@@ -383,6 +383,34 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
         }
 
         ports.releaseSlot(taskId, model, epoch)
+        if (
+          owned.owner?.kind === "dag" &&
+          owned.workspace?.descriptor.run_id &&
+          outcome.status === "completed" &&
+          outcome.finalResponse.length > 0
+        ) {
+          try {
+            const staged = ports.store.mutate(taskId, (record) =>
+              record.workspace && record.notification.run_epoch === epoch
+                ? {
+                    ...record,
+                    workspace: { ...record.workspace, settling_epoch: epoch },
+                    final_response: outcome.finalResponse,
+                    ...(runStats ? { run_stats: runStats } : {}),
+                  }
+                : record,
+            )
+            if (staged?.workspace?.settling_epoch !== epoch) return
+          } catch (error) {
+            await settleIsolationFor(ports, owned, false)
+            persistTerminal(taskId, owned, timestamp, {
+              type: "fail",
+              timestamp,
+              error_message: "Could not persist the Atomic runner result: " + String(error),
+            })
+            return
+          }
+        }
         const settling = settleIsolationFor(
           ports,
           owned,
