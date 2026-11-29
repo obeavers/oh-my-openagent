@@ -24,6 +24,7 @@ export type AtomicHookDispatch<A extends AtomicHookAgent> = AtomicCallOptions & 
 
 export type AtomicAgentOperations = {
   agentStatus(call: AtomicCallOptions): Promise<AtomicAgentStatus>
+  agentRepairVerify(call: AtomicCallOptions & { readonly sessionId: string }): Promise<void>
   sessionShow(call: AtomicCallOptions & { readonly sessionId: string }): Promise<AtomicSessionLedger>
   attestSummary(
     call: AtomicCallOptions & { readonly view: string; readonly pending?: string },
@@ -47,6 +48,16 @@ export function createAgentOperations(run: AtomicRunner, contracts: AtomicContra
         operation: "agent status",
         sideEffectsPossible: false,
       })
+    },
+    async agentRepairVerify(call) {
+      await run(
+        {
+          operation: "agent repair verify",
+          args: ["agent", "repair", "--verify-only", "--", call.sessionId],
+          mutation: false,
+        },
+        call,
+      )
     },
     async sessionShow(call) {
       const args = ["session", "show", "--json", "--", call.sessionId]

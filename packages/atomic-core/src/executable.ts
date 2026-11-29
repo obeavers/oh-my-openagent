@@ -2,7 +2,7 @@ import { constants } from "node:fs"
 import { access, realpath, stat } from "node:fs/promises"
 import { dirname, isAbsolute, join, relative } from "node:path"
 
-const REPOSITORY_MARKERS = [".atomic", ".atomic-sandbox", ".git"] as const
+import { REPOSITORY_MARKERS } from "./repository-locator"
 
 export type AtomicExecutableSearch = {
   readonly binaryPath: string | undefined

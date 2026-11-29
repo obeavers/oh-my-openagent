@@ -1,23 +1,25 @@
 import { isAbsolute } from "node:path"
 import type { AtomicCapability } from "./capabilities"
-import type { AtomicProcessBinding } from "./client"
 import { type AtomicCallOptions, createAtomicRunner, requireRepositoryRelativePath } from "./client-runner"
 import type { AtomicContracts } from "./contracts/families"
 import { AtomicError } from "./errors"
+import { createCliTransport, type AtomicProcessBinding, type AtomicTransport } from "./transport"
 
 type SandboxCapability = "remote_sandbox" | "oci_stage"
 type SandboxView = AtomicCallOptions & { readonly view: string }
 
 export function createSandboxOperations(
-  binding: AtomicProcessBinding,
+  { binding, transport }: { readonly binding: AtomicProcessBinding; readonly transport: AtomicTransport },
   contracts: AtomicContracts,
   supports: (capability: AtomicCapability) => Promise<boolean | undefined>,
 ) {
-  const run = createAtomicRunner({ ...binding, gate: supports })
-  // A grant issued by the CLI's embedded service dies with that CLI process.
+  const run = createAtomicRunner({ transport, gate: supports })
+  // A grant issued by the CLI's embedded service dies with that CLI process, so it cannot share the client's transport.
   const openRemote = createAtomicRunner({
-    ...binding,
-    environment: { ...binding.environment, ATOMIC_SERVICE: "reactor" },
+    transport: createCliTransport({
+      ...binding,
+      environment: { ...binding.environment, ATOMIC_SERVICE: "reactor" },
+    }),
     gate: supports,
   })
 

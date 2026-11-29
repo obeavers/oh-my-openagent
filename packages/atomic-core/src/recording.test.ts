@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
 import { createAtomicClient } from "./client"
 import { AtomicAgentStatusSchema } from "./contracts"
+import { createLocalRecordingPort } from "./recording-local"
 import { AtomicError } from "./errors"
 import { createAtomicRecordingCoordinator, type AtomicRecordingLock } from "./recording"
 import type { AtomicSpawnOutcome, AtomicSpawnRequest } from "./process"
@@ -289,4 +290,79 @@ test("native hook failures affect the matching session until the verb reports su
 
   // then
   expect([failing, neighbor, await coordinator.isHealthy(affected)]).toEqual([false, true, true])
+})
+
+test("given a duplicated event when its journal append is pending then the hook starts once and only after the durable claim", async () => {
+  const append = Promise.withResolvers<void>(),
+    claim = Promise.withResolvers<void>(),
+    received = Promise.withResolvers<void>(),
+    claimed = Promise.withResolvers<void>()
+  const seen: string[] = []
+  const engine = createAtomicRecordingCoordinator({
+    client: {
+      async dispatchHook(call) {
+        seen.push(call.verb)
+        call.onSpawn?.(99)
+      },
+    },
+    async acquireLock() {
+      return () => {}
+    },
+    warn: () => {},
+    invalidateContext: () => {},
+    transitions: {
+      async queued() {
+        received.resolve()
+        await append.promise
+      },
+      async inFlight() {
+        claimed.resolve()
+        await claim.promise
+      },
+      spawned: (_, pid) => seen.push(String(pid)),
+      async acknowledged() {
+        seen.push("ack")
+      },
+      async uncertain() {},
+      async requeued() {},
+    },
+  })
+  const event = { ...base, verb: "session-start" } as const
+  const a = engine.record(session, event, "same"),
+    b = engine.record(session, event, "same")
+  await received.promise
+  expect(seen).toEqual([])
+  append.resolve()
+  expect(await Promise.all([a, b])).toEqual(["queued", "queued"])
+  await claimed.promise
+  expect(seen).toEqual([])
+  claim.resolve()
+  expect(await engine.flushReceipt(session, 1000)).toMatchObject({
+    pending: 0,
+    blocked: false,
+    started: true,
+    ackedVerbs: ["session-start"],
+  })
+  expect(seen).toEqual(["session-start", "99", "ack"])
+})
+
+test("given local admission still pending when closed then already submitted hooks retain FIFO and later admission is refused", async () => {
+  const verbs: string[] = []
+  const port = createLocalRecordingPort({
+    client: {
+      async dispatchHook(c) {
+        verbs.push(c.verb)
+      },
+    },
+    repository: session.repository,
+    acquireLock: async () => () => {},
+    invalidateContext: () => {},
+    warn: () => {},
+  })
+  const start = port.record(session, { ...base, verb: "session-start" })
+  const prompt = port.record(session, { ...base, verb: "user-prompt" })
+  await port.close({ timeoutMs: 1000 })
+  expect(await Promise.all([start, prompt])).toEqual(["queued", "queued"])
+  expect(verbs).toEqual(["session-start", "user-prompt"])
+  expect(await port.record(session, { ...base, verb: "stop" })).toBe("ignored")
 })

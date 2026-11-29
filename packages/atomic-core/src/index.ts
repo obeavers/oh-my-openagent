@@ -1,4 +1,4 @@
-export { type AtomicClient, type AtomicProcessBinding, createAtomicClient } from "./client"
+export { type AtomicClient, type AtomicProcessBinding, readAtomicVersion, createAtomicClient } from "./client"
 export type { AtomicHookDispatch } from "./client-agent"
 export { createIntentKickoff, intentKickoffReceipts } from "./intent-kickoff"
 export type { AtomicIntentStatusChange } from "./client-intent"
@@ -73,5 +73,36 @@ export {
   type AtomicCompletionStatus,
 } from "./workspace-completion"
 export { resolveAtomicWorkspaceCheckout } from "./workspace-owner"
-export { resolveAtomicWorkspaceForCwd } from "./workspace-resolve"
+export { resolveAtomicWorkspaceForCwd, locateRegisteredAtomicWorkspace } from "./workspace-resolve"
 export { createAtomicWhyInjector, loadAtomicWhyCard, withinAtomicWhyBudget } from "./why-injector"
+
+export {
+  createCliTransport,
+  type AtomicTransport,
+  type AtomicCommand,
+  type AtomicTransportCommand,
+  ATOMIC_READ_TIMEOUT_MS,
+} from "./transport"
+export {
+  readyProbeFromSnapshot,
+  probeAtomicTransport,
+  type AtomicProbeBackend,
+  type AtomicProbeSnapshot,
+  type AtomicReadyProbe,
+} from "./probe"
+export { locateAtomicRepository } from "./repository-locator"
+export { atomicEnvironment } from "./environment"
+export { resolveAtomicExecutable } from "./executable"
+export { workspaceCommands } from "./client-workspace"
+export { ATOMIC_ERROR_CODES } from "./errors"
+export { createAtomicRecordingGuard } from "./recording-guard"
+export { createLocalRecordingPort } from "./recording-local"
+export { ATOMIC_LANE_DRAIN_MS } from "./recording-budgets"
+export type {
+  AtomicRecordingPort,
+  AtomicRecordingReceipt,
+  DurableRecordingEntry,
+  RecordingTransitions,
+  RecordingSnapshot,
+} from "./recording-port"
+export { admitRecordingEvent, type RecordingSessionState } from "./recording-session"

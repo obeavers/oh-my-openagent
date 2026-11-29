@@ -133,3 +133,11 @@ When something is unavailable, OmO keeps every unrelated feature working:
 - **Senpi uses the `pi` agent key.** Atomic has no `senpi` registry entry, so Senpi records through the Pi protocol and appears as `pi` in `atomic agent status`.
 - **Codex hook entries are static.** Codex's aggregate hook manifest always lists the Atomic hooks. With the flag off they exit immediately and print nothing, but `hook/started` and `hook/completed` notifications still appear.
 - **Deep swap isn't available.** Moving memory or Boulder state onto the Atomic vault is a later series; its flags aren't accepted.
+
+## Local broker
+
+The `atomic-broker` package provides a private socket for one canonical repository, Atomic identity environment and binary path. Adapters in this release still probe and run Atomic directly. Calling the broker backend starts it only for an enabled, user-authorized repository on a supported platform. Windows uses the direct backend.
+
+State lives under `~/.omo/atomic-broker/<key>/`. An absolute `OMO_ATOMIC_BROKER_DIR` redirects the root for isolated testing. The authenticated socket accepts probe, scope, context, command, recording, health and retirement requests. `atomic/record` acknowledges the journal append, not hook completion; `atomic/record.flush` reports the lane receipt. Health distinguishes Atomic hook failures from a blocked lane or a failed journal. `inspectAtomicBroker` reads pending counts even when the daemon is offline and does not start one. Adapter doctor integration is a separate change.
+
+Use `omo/retire` on the authenticated connection, or send SIGTERM to the verified broker owner, to stop it gracefully. An unused broker exits after ten minutes. The private journal can contain prompt and tool payloads until the associated records are compacted. Disabling Atomic does not erase an existing journal. Do not remove pending records until you have reconciled them with the session ledger.

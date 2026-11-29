@@ -1,8 +1,7 @@
 import type { IsolationOwner, OwnerProbe } from "@oh-my-opencode/isolation-core/owner"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
-import type { AtomicRecordingLock } from "./recording"
-import { createAtomicMutationLock } from "./mutation-lock"
+import { createAtomicRecordingGuard } from "./recording-guard"
 import { createRunView, integrateRunChild, loadRunView, verifyPredecessors, type RunBinding } from "./run-view"
 import { promoteWorkspace } from "./promotion"
 import { finishRunView, type RunCompletion } from "./run-promotion"
@@ -12,11 +11,10 @@ import { allocateWorkspace, type AtomicWorkspaceRequest } from "./workspace-allo
 import { workspaceLeases } from "./workspace-leases"
 import { endWorkspaceLifecycle, workspaceLifecycle } from "./workspace-lifecycle"
 import { createWorkspaceCompletion } from "./workspace-completion"
-import { markWorkspace, resolveAtomicWorkspaceCheckout, verifiedSandbox, workspaceOwner } from "./workspace-owner"
-import { workspaceError, workspaceRoots } from "./workspace-paths"
+import { markWorkspace, verifiedSandbox, workspaceOwner } from "./workspace-owner"
+import { workspaceError } from "./workspace-paths"
 import { prepareSandboxHandoff } from "./workspace-sandbox-handoff"
-import { sameSet, stoppedSourceProjection, verifyChildDeletions } from "./workspace-snapshot"
-import { openWorkspaceStore } from "./workspace-store"
+import { sameSet, stoppedSourceProjection } from "./workspace-snapshot"
 import { sweepWorkspace } from "./workspace-sweep"
 
 export type AtomicWorkspaceOptions = {
@@ -44,9 +42,12 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     throw workspaceError("unsupported_platform", "workspace", "Atomic workspace mutations are unavailable.")
   if (identity !== "present")
     throw workspaceError("identity_missing", "workspace", "Atomic workspace requires a configured identity.")
-  const roots = { home, repository, sandboxRoot: options.sandboxRoot }
-  const store = await openWorkspaceStore(await workspaceRoots(roots))
-  const acquire = await createAtomicMutationLock(roots)
+  const { store, acquire, verifyNoInterruptedInsert, recordingLock } = await createAtomicRecordingGuard({
+    client,
+    home,
+    repository,
+    sandboxRoot: options.sandboxRoot,
+  })
   const ownerProbe = options.ownerProbe ?? processOwnerProbe
   const pending = new Set<Promise<unknown>>()
   const active = new Set<string>()
@@ -64,22 +65,6 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
   const healthy = async (scope: Parameters<AtomicWorkspaceOptions["recorderHealthy"]>[0]) => {
     if (!(await options.recorderHealthy(scope))) {
       throw workspaceError("recording_owner_conflict", "workspace", "The selected Atomic recorder is not healthy.")
-    }
-  }
-  async function verifyNoInterruptedInsert() {
-    for (const id of await store.ids()) {
-      const item = await store.load(id)
-      if (item.phase === "promoting" && item.run_id && item.integration_before) {
-        await integrateRunChild(client, store, item)
-        continue
-      }
-      if (item.phase === "promoting") {
-        throw workspaceError(
-          "operation_indeterminate",
-          "repository lock",
-          "A previous repository insertion has no receipt; reconcile it before admitting another writer.",
-        )
-      }
     }
   }
   async function locked<T>(operation: () => Promise<T>): Promise<T> {
@@ -242,30 +227,6 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     )
   }
 
-  const recordingLock: AtomicRecordingLock = async (request) => {
-    const release = await acquire(request)
-    try {
-      await verifyNoInterruptedInsert()
-      if (
-        request.checkout !== repository &&
-        (request.recordingVerb === "stop" || request.recordingVerb === "session-end")
-      ) {
-        const descriptor = await resolveAtomicWorkspaceCheckout({
-          client,
-          home,
-          checkout: request.checkout,
-          sandboxRoot: options.sandboxRoot,
-        })
-        if (!descriptor)
-          throw workspaceError("ownership_mismatch", "child settle", "Child no longer owns its recording checkout.")
-        await verifyChildDeletions(client, descriptor)
-      }
-      return release
-    } catch (error) {
-      release()
-      throw error
-    }
-  }
   return {
     load: store.load,
     completion: createWorkspaceCompletion(store, locked),

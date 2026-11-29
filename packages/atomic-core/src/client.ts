@@ -10,14 +10,8 @@ import { type AtomicWorkspaceCommands, createWorkspaceCommands, workspaceCommand
 import { type AtomicCompatibility, type AtomicVersion, classifyAtomicVersion, parseAtomicVersion } from "./contracts"
 import { contractsForAtomicVersion } from "./contracts/families"
 import { AtomicError } from "./errors"
-import type { AtomicSpawn } from "./process"
-
-export type AtomicProcessBinding = {
-  readonly executable: string
-  readonly spawn: AtomicSpawn
-  readonly environment: Readonly<Record<string, string>>
-}
-
+import { createCliTransport, type AtomicProcessBinding, type AtomicTransport } from "./transport"
+export type { AtomicProcessBinding } from "./transport"
 export type AtomicClient = AtomicVcsOperations &
   AtomicQueryOperations &
   AtomicVaultOperations &
@@ -33,10 +27,10 @@ export type AtomicClient = AtomicVcsOperations &
   }
 
 export async function readAtomicVersion(
-  binding: AtomicProcessBinding,
+  binding: AtomicTransport | AtomicProcessBinding,
   call: AtomicCallOptions,
 ): Promise<AtomicVersion> {
-  const run = createAtomicRunner(binding)
+  const run = createAtomicRunner({ transport: "kind" in binding ? binding : createCliTransport(binding) })
   const stdout = await run({ operation: "version", args: ["--version"], mutation: false }, call)
   const version = parseAtomicVersion(stdout)
   if (version === undefined) {
@@ -50,7 +44,13 @@ export async function readAtomicVersion(
   return version
 }
 
-export function createAtomicClient(options: AtomicProcessBinding & { readonly version: AtomicVersion }): AtomicClient {
+/**
+ * Commands go through `transport` (the CLI over this binding unless one is given). Capability probes and the
+ * remote sandbox grant need their own working directory or environment, so they spawn through the binding itself.
+ */
+export function createAtomicClient(
+  options: AtomicProcessBinding & { readonly version: AtomicVersion; readonly transport?: AtomicTransport },
+): AtomicClient {
   const compatibility = classifyAtomicVersion(options.version)
   if (compatibility === "unsupported") {
     throw new AtomicError("version_unsupported", {
@@ -59,8 +59,9 @@ export function createAtomicClient(options: AtomicProcessBinding & { readonly ve
       message: `atomic ${options.version.text} is older than the supported 0.22.1`,
     })
   }
+  const transport = options.transport ?? createCliTransport(options)
   const capabilities = createAtomicCapabilityProbe(options, options.version)
-  const run = createAtomicRunner({ ...options, gate: compatibility === "degraded" ? capabilities.supports : undefined })
+  const run = createAtomicRunner({ transport, gate: compatibility === "degraded" ? capabilities.supports : undefined })
   const contracts = contractsForAtomicVersion(options.version)
   return {
     executable: options.executable,
@@ -73,7 +74,7 @@ export function createAtomicClient(options: AtomicProcessBinding & { readonly ve
     ...createVaultOperations(run, contracts),
     ...createIntentOperations(run, contracts),
     ...createAgentOperations(run, contracts),
-    ...createSandboxOperations(options, contracts, capabilities.supports),
+    ...createSandboxOperations({ binding: options, transport }, contracts, capabilities.supports),
     [workspaceCommands]: createWorkspaceCommands(run, contracts, capabilities.supports),
   }
 }

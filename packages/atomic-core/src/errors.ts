@@ -1,4 +1,5 @@
-const ATOMIC_ERROR_CODES = [
+export const ATOMIC_ERROR_CODES = [
+  "broker_unavailable",
   "binary_missing",
   "version_unsupported",
   "unsupported_platform",
@@ -30,6 +31,10 @@ export type AtomicErrorCode = (typeof ATOMIC_ERROR_CODES)[number]
 type ErrorPolicy = { readonly transient: boolean; readonly recovery: string }
 
 const ERROR_POLICY: Readonly<Record<AtomicErrorCode, ErrorPolicy>> = {
+  broker_unavailable: {
+    transient: true,
+    recovery: "Reconnect to the broker and inspect recording health before retrying a mutation.",
+  },
   binary_missing: {
     transient: false,
     recovery: "Install Atomic 0.22.x or set atomic.binary_path in the user omo.json.",

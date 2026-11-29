@@ -1,6 +1,8 @@
 import { lstat, realpath } from "node:fs/promises"
 import { basename, dirname, join, resolve } from "node:path"
-import * as z from "zod"
+import { AtomicSandboxMarker } from "./repository-locator"
+import { atomicEnvironment } from "./environment"
+import { createCliTransport } from "./transport"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import { createAtomicClient, readAtomicVersion, type AtomicClient } from "./client"
 import { resolveAtomicExecutable } from "./executable"
@@ -9,8 +11,6 @@ import { AtomicWorkspaceDescriptorSchema, workspaceId } from "./workspace-descri
 import { verifiedSandbox, workspaceOwner } from "./workspace-owner"
 import { absent, contains, digest, directory, matchesSandboxLayout, sandboxCwd } from "./workspace-paths"
 import { readWorkspaceFile } from "./workspace-store"
-
-const Marker = z.object({ canonical: z.string(), view: workspaceId })
 
 async function markedCheckout(cwd: string): Promise<string | undefined> {
   for (let at = cwd; ; at = dirname(at)) {
@@ -26,11 +26,7 @@ async function markedCheckout(cwd: string): Promise<string | undefined> {
 }
 
 async function defaultClient(home: string, cwd: string) {
-  const environment: Record<string, string> = { HOME: home, USERPROFILE: home }
-  for (const key of ["PATH", "Path", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP"]) {
-    const value = process.env[key]
-    if (value !== undefined) environment[key] = value
-  }
+  const environment = atomicEnvironment({ ...process.env, HOME: home, USERPROFILE: home })
   const executable = await resolveAtomicExecutable({
     cwd,
     platform: process.platform,
@@ -39,15 +35,12 @@ async function defaultClient(home: string, cwd: string) {
   })
   if (!executable) return
   const binding = { executable, environment, spawn: spawnAtomicProcess }
-  return createAtomicClient({ ...binding, version: await readAtomicVersion(binding, { cwd }) })
+  const transport = createCliTransport(binding)
+  return createAtomicClient({ ...binding, transport, version: await readAtomicVersion(transport, { cwd }) })
 }
 
 /** Resolve only registered workspaces. A sandbox-looking miss must not bind as an independent checkout. */
-export async function resolveAtomicWorkspaceForCwd(input: {
-  readonly home: string
-  readonly cwd: string
-  readonly client?: AtomicClient
-}) {
+export async function locateRegisteredAtomicWorkspace(input: { readonly home: string; readonly cwd: string }) {
   let sandbox = true
   const notRegistered = () => ({ kind: "not_registered" as const, sandbox })
   try {
@@ -67,7 +60,7 @@ export async function resolveAtomicWorkspaceForCwd(input: {
     const key = basename(sandboxes)
     const worktrees = dirname(sandboxes)
     await directory(sandboxDir)
-    const marker = Marker.parse(JSON.parse(await readWorkspaceFile(join(sandboxDir, ".atomic-sandbox"))))
+    const marker = AtomicSandboxMarker.parse(JSON.parse(await readWorkspaceFile(join(sandboxDir, ".atomic-sandbox"))))
     const repository = await realpath(marker.canonical)
     if (
       marker.view !== id ||
@@ -102,6 +95,23 @@ export async function resolveAtomicWorkspaceForCwd(input: {
     sandboxCwd(sandboxDir, descriptor.relative_cwd)
     const owner = await workspaceOwner(descriptor, processOwnerProbe)
     if (owner !== "live" && owner !== "dead") return notRegistered()
+    return { kind: "registered" as const, descriptor, cwd, home }
+  } catch (error) {
+    if (error instanceof Error) return notRegistered()
+    throw error
+  }
+}
+
+export async function resolveAtomicWorkspaceForCwd(input: {
+  readonly home: string
+  readonly cwd: string
+  readonly client?: AtomicClient
+}) {
+  const result = await locateRegisteredAtomicWorkspace(input)
+  if (result.kind !== "registered") return result
+  const { home, cwd, descriptor } = result
+  const notRegistered = () => ({ kind: "not_registered" as const, sandbox: true })
+  try {
     const client = input.client ?? (await defaultClient(home, cwd))
     if (!client) return notRegistered()
     const status = await verifiedSandbox(client, descriptor)

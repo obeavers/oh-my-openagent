@@ -1,3 +1,5 @@
+import { durableAdmission } from "./recording-admission"
+import type { RecordingTransitions } from "./recording-port"
 import { setTimeout as delay } from "node:timers/promises"
 
 import { workspaceCommands } from "./client-workspace"
@@ -31,12 +33,13 @@ export type AtomicPendingRecording = {
   readonly state: "queued" | "in_flight"
 }
 
-type RecordingOptions = {
+export type RecordingOptions = {
   readonly client: Pick<AtomicClient, "dispatchHook"> &
     Partial<Pick<AtomicClient, "agentStatus" | typeof workspaceCommands>>
   readonly acquireLock: AtomicRecordingLock
   readonly invalidateContext: InvalidateAtomicContext
   readonly warn: (failure: { readonly session: AtomicRecordingSession; readonly error: unknown }) => void
+  readonly transitions?: RecordingTransitions
   readonly journal?: AtomicRecordingJournal
 }
 
@@ -50,9 +53,11 @@ export type AtomicRecordingJournal = {
   release(id: number): void
 }
 
-type Work = Omit<AtomicPendingRecording, "state"> & { readonly id?: number }
-type RecordingKey = Pick<AtomicRecordingSession, "repository" | "sessionId" | "generation">
-type Lane = {
+type Work = Omit<AtomicPendingRecording, "state"> & { readonly id?: number; readonly eventId?: string }
+export type RecordingKey = Pick<AtomicRecordingSession, "repository" | "sessionId" | "generation">
+export type Lane = {
+  ackedVerbs: Set<string>
+  lastStoppedTurnId?: string
   current: RecordingSessionState
   readonly queue: Work[]
   prompt?: AtomicRecordingEvent
@@ -109,6 +114,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
             break
         }
       }
+      if (work.eventId) await options.transitions?.inFlight(work.eventId)
       lane.inFlight = work
       if (event.verb === "stop" && event.settleUntracked?.length) {
         const commands = options.client[workspaceCommands]
@@ -126,8 +132,28 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
         payload: event.payload,
         cwd: session.cwd,
         timeoutMs: dispatchBudget,
+        onSpawn: work.eventId
+          ? (pid) => {
+              if (work.eventId) options.transitions?.spawned(work.eventId, pid)
+            }
+          : undefined,
         signal: shutdown.signal,
       })
+      if (work.eventId) {
+        try {
+          await options.transitions?.acknowledged(work.eventId)
+        } catch (error) {
+          throw new AtomicError("operation_indeterminate", {
+            operation: "recording acknowledgement",
+            sideEffectsPossible: true,
+            diagnostic: String(error),
+          })
+        }
+      }
+      if (session.generation === lane.current.session.generation) {
+        lane.ackedVerbs.add(event.verb)
+        if (event.verb === "stop") lane.lastStoppedTurnId = event.turnId
+      }
       if (work.id !== undefined) journal?.acknowledge(work.id)
       if (event.verb === "stop") options.invalidateContext(session.repository)
       return true
@@ -153,8 +179,8 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
   }
 
   async function runHead(lane: Lane, work: Work) {
-    const deadline = performance.now() + work.session.timeoutMs
-    let backoffMs = 10
+    const deadline = performance.now() + Math.min(work.session.timeoutMs, work.eventId ? 30000 : Infinity)
+    let backoffMs = work.eventId ? 100 : 10
     for (;;) {
       try {
         return await dispatch(lane, work, deadline)
@@ -163,6 +189,21 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
         if (lane.inFlight !== undefined && work.id !== undefined) {
           if (safe) journal?.requeue(work.id)
           else journal?.release(work.id)
+        }
+        if (shutdown.signal.aborted && work.eventId) return false
+        if (work.eventId && lane.inFlight) {
+          try {
+            if (safe) await options.transitions?.requeued(work.eventId)
+            else
+              await options.transitions?.uncertain(
+                work.eventId,
+                error instanceof AtomicError ? error.code : "operation_indeterminate",
+              )
+          } catch (transitionError) {
+            lane.failure = { error: transitionError }
+            options.warn({ session: work.session, error: transitionError })
+            return false
+          }
         }
         if (safe) lane.inFlight = undefined
         if (shutdown.signal.aborted) return false
@@ -179,7 +220,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
         await delay(Math.min(backoffMs, remaining), undefined, { signal: shutdown.signal }).catch((abort: unknown) => {
           if (!shutdown.signal.aborted) throw abort
         })
-        backoffMs = Math.min(backoffMs * 2, MAX_RETRY_DELAY_MS)
+        backoffMs = Math.min(backoffMs * 2, work.eventId ? 1000 : MAX_RETRY_DELAY_MS)
         if (shutdown.signal.aborted) return false
         if (deadline - performance.now() <= 1) {
           options.warn({ session: work.session, error })
@@ -237,8 +278,12 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       retired: false,
       correlation: "complete",
     }
-    if (lane === undefined) lanes.set(key, { current, queue: [] })
-    else lane.current = current
+    if (lane === undefined) lanes.set(key, { current, queue: [], ackedVerbs: new Set() })
+    else {
+      lane.current = current
+      lane.ackedVerbs.clear()
+      delete lane.lastStoppedTurnId
+    }
     return true
   }
 
@@ -269,6 +314,13 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     return admitted
   }
 
+  const port = durableAdmission({
+    lane: (s) => lanes.get(keyOf(s)),
+    open,
+    start,
+    closing: () => closing,
+    transitions: options.transitions,
+  })
   /** Closes admission and hands remaining events to the adapter for durable persistence. */
   function drain(timeoutMs = DRAIN_TIMEOUT_MS): Promise<readonly AtomicPendingRecording[]> {
     closing = true
@@ -302,6 +354,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
   }
 
   return {
+    ...port,
     open,
     enqueue,
     restore,

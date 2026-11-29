@@ -104,6 +104,20 @@ export function createWorkspaceCommands(
       })
       return parseJsonContract(contracts.lifecycleRun, stdout, { operation, sideEffectsPossible: true })
     },
+    async lifecycleResume(call: Lease) {
+      await mutate(call, {
+        operation: "agent lifecycle resume",
+        capability: "lifecycle_resume",
+        args: ["agent", "lifecycle", "resume", "--json", `--run-id=${call.run}`, `--ttl-seconds=${call.ttlSeconds}`],
+      })
+    },
+    async lifecycleAbandon(call: Omit<Lease, "ttlSeconds">) {
+      await mutate(call, {
+        operation: "agent lifecycle abandon",
+        capability: "lifecycle_abandon",
+        args: ["agent", "lifecycle", "abandon", "--json", `--run-id=${call.run}`],
+      })
+    },
     async lifecycleEnd(call: Omit<Lease, "ttlSeconds">) {
       const operation = "agent lifecycle end"
       const stdout = await mutate(call, {

@@ -54,7 +54,10 @@ export const AtomicAgentStatusSchema = z.object({
         agent: z.string(),
         session_id: z.string(),
         health: z.looseObject({
-          verbs: z.record(z.string(), z.looseObject({ outcome: z.string() })),
+          verbs: z.record(
+            z.string(),
+            z.looseObject({ outcome: z.string(), last_ok: z.string().nullish(), last_fired: z.string().nullish() }),
+          ),
         }),
       }),
     )
@@ -84,7 +87,16 @@ export const AtomicLifecycleStatusSchema = z.object({
   interrupted: z.boolean(),
   lifecycles: z.array(z.record(z.string(), z.unknown())),
   stale_lifecycles: z.array(z.record(z.string(), z.unknown())),
-  turns: z.array(z.record(z.string(), z.unknown())),
+  turns: z.array(
+    z.looseObject({
+      run_id: z.string(),
+      session_id: z.string(),
+      turn_number: z.number().int(),
+      generation: z.number().int(),
+      state: z.string(),
+      resumable: z.boolean(),
+    }),
+  ),
 })
 
 export const AtomicSessionLedgerSchema = z.tuple([

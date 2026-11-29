@@ -36,6 +36,8 @@ const helpProbes = {
   ],
   lifecycle_renew: ["agent lifecycle renew", "--run-id", "--ttl-seconds", "--json"],
   lifecycle_end: ["agent lifecycle end", "--run-id", "--json"],
+  lifecycle_resume: ["agent lifecycle resume", "--run-id", "--ttl-seconds", "--json"],
+  lifecycle_abandon: ["agent lifecycle abandon", "--run-id", "--json"],
   vault_sync: ["vault sync"],
   memory_new: ["memory new", "--kind", "--text", "--json"],
   memory_attest: ["memory attest", "<ID>"],

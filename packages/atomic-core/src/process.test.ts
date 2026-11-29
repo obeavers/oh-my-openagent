@@ -165,3 +165,12 @@ describe("spawnAtomicProcess", () => {
     expect(outcome).toEqual({ kind: "cancelled" })
   })
 })
+
+test("given a process-backed call when it starts then the reported pid belongs to that child", async () => {
+  const pids: number[] = []
+  const result = await spawnAtomicProcess(
+    script("process.stdout.write(String(process.pid))", { onSpawn: (pid) => pids.push(pid) }),
+  )
+  expect(result.kind).toBe("exited")
+  if (result.kind === "exited") expect(pids).toEqual([Number(result.stdout)])
+})

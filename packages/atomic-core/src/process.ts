@@ -12,6 +12,7 @@ export type AtomicSpawnRequest = {
   readonly environment: Readonly<Record<string, string>>
   readonly stdin?: string
   readonly timeoutMs: number
+  readonly onSpawn?: (pid: number) => void
   readonly signal?: AbortSignal
   readonly outputLimitBytes: number
 }
@@ -55,6 +56,8 @@ export const spawnAtomicProcess: AtomicSpawn = (request) => {
       windowsHide: true,
       stdio: [request.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     })
+
+    if (child.pid !== undefined) request.onSpawn?.(child.pid)
 
     let termination: Termination | undefined
     let spawnError: Error | undefined
