@@ -4,6 +4,13 @@ import { needsCrashSalvage, salvageCrashedIsolation, sweepIsolations } from "../
 import { TERMINAL_STATUSES, type LifecycleContext } from "./context"
 
 export async function reclaimIsolations(context: LifecycleContext): Promise<void> {
+  if (context.atomicWorkspace !== undefined) {
+    try {
+      await context.atomicWorkspace.service.sweep()
+    } catch (error) {
+      log("senpi-task Atomic workspace sweep failed", { error: String(error) })
+    }
+  }
   const runtime = context.isolation
   if (runtime === undefined) return
   const records = context.store.list().records

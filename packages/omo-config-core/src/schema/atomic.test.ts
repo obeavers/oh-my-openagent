@@ -15,6 +15,7 @@ const DEFAULT_ATOMIC_SETTINGS: OmoAtomicSettings = {
   enabled: false,
   context: { enabled: true, limit: 5, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
   recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
+  isolation: { enabled: true, teams: true, tasks: true, timeout_ms: 120_000, lease_seconds: 86_400, promotion: "manual" },
   displacement: { memory_recall: true, memory_tool: true, git_master: false },
 }
 
@@ -42,7 +43,7 @@ describe("atomic settings schema", () => {
     expect(parsed).toEqual({ context: { limit: 3 } })
   })
 
-  test.each([["isolation"], ["experimental"], ["unknown_switch"]])(
+  test.each([["experimental"], ["unknown_switch"]])(
     "#given atomic.%s #when parsed #then strict validation rejects the key",
     (key) => {
       // given
@@ -70,6 +71,10 @@ describe("atomic settings schema", () => {
     [{ context: { cache_ttl_ms: -1 } }],
     [{ recording: { owner: "nobody" } }],
     [{ recording: { timeout_ms: 999 } }],
+    [{ isolation: { lease_seconds: 59 } }],
+    [{ isolation: { timeout_ms: 600_001 } }],
+    [{ isolation: { promotion: "always" } }],
+    [{ isolation: { backend: "atomic" } }],
     [{ binary_path: "" }],
     [{ binary_path: "bin/atomic" }],
   ])("#given the invalid block %j #when parsed #then both schemas reject it", (block) => {
@@ -91,7 +96,7 @@ describe("atomic settings schema", () => {
 
   test("#given atomic on every config surface #when parsed #then each surface accepts it and only the root applies defaults", () => {
     // given
-    const block = { enabled: true, context: { limit: 2 }, displacement: { git_master: true } }
+    const block = { enabled: true, context: { limit: 2 }, isolation: { teams: false }, displacement: { git_master: true } }
 
     // when
     const typedHarness = OmoTypedHarnessConfigSchema.parse({ atomic: block })
@@ -109,13 +114,14 @@ describe("atomic settings schema", () => {
       ...DEFAULT_ATOMIC_SETTINGS,
       enabled: true,
       context: { ...DEFAULT_ATOMIC_SETTINGS.context, limit: 2 },
+      isolation: { ...DEFAULT_ATOMIC_SETTINGS.isolation, teams: false },
       displacement: { ...DEFAULT_ATOMIC_SETTINGS.displacement, git_master: true },
     })
     expect(OmoConfigSchema.parse({}).atomic).toBeUndefined()
   })
 
-  test("#given atomic.isolation on a layer surface #when parsed #then the layer is rejected", () => {
-    expect(OmoConfigLayerSchema.safeParse({ atomic: { isolation: { enabled: true } } }).success).toBe(false)
+  test("#given atomic.experimental on a layer surface #when parsed #then the layer is rejected", () => {
+    expect(OmoConfigLayerSchema.safeParse({ atomic: { experimental: { enabled: true } } }).success).toBe(false)
     expect(OmoTypedHarnessConfigSchema.safeParse({ atomic: { experimental: {} } }).success).toBe(false)
   })
 })

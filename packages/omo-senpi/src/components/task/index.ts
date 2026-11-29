@@ -117,6 +117,7 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
       const engine = composeTaskEngine({
         pi,
         omoConfig: loaded.config,
+        ...(ctx.atomicWorkspace === undefined ? {} : { atomicWorkspace: ctx.atomicWorkspace }),
         // Re-read the user/project chain per plan so mid-session omo.json(c) category edits
         // reach the planner seam instead of pinning the register-time snapshot forever, while
         // caching within the plan window and retaining the last good config on diagnostics.

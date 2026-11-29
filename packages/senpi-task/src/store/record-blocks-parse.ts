@@ -26,8 +26,22 @@ import {
   readString,
 } from "./scalar-read"
 import { IsolationBackendKindSchema } from "@oh-my-opencode/omo-config-core"
+import { AtomicWorkspaceDescriptorSchema } from "@oh-my-opencode/atomic-core"
+import type { AtomicTaskWorkspace } from "../isolation/workspace-spec"
 import type { IsolationMergeResult, IsolationRecord, TaskIsolationSpec } from "../state"
 export { parseOptionalHostSession, validateHostSessionConsistency } from "./host-session-parse"
+
+export function parseOptionalWorkspace(record: Record<string, unknown>): AtomicTaskWorkspace | undefined {
+  const value = record["workspace"]
+  if (value === undefined) return undefined
+  if (!isRecord(value) || value["provider"] !== "atomic") throw new Error("workspace has an unsupported provider")
+  const apply = readOptionalBoolean(value, "apply")
+  const promotion = readString(value, "promotion")
+  if (apply === undefined || (promotion !== "manual" && promotion !== "on_success")) {
+    throw new Error("workspace has an invalid promotion policy")
+  }
+  return { provider: "atomic", descriptor: AtomicWorkspaceDescriptorSchema.parse(value["descriptor"]), apply, promotion }
+}
 
 function parseIsolationSpec(value: unknown): TaskIsolationSpec {
   if (!isRecord(value)) throw new Error("isolation is not an object")

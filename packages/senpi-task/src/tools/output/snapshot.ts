@@ -61,6 +61,7 @@ export function buildTaskSnapshot(record: TaskRecord, stateDir: string, now: num
     ...(record.error_message !== undefined ? { error_message: record.error_message } : {}),
     ...(record.run_stats !== undefined ? { run_stats: record.run_stats } : {}),
     ...(isolation === undefined ? {} : { isolation }),
+    ...(record.workspace === undefined ? {} : { workspace_id: record.workspace.descriptor.workspace_id }),
     ...(record.status === "lost" ? { lost: lostBreadcrumbs(record, stateDir) } : {}),
   }
 }

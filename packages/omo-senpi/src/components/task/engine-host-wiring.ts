@@ -28,7 +28,7 @@ export interface EngineHostWiringInput {
   // shard routing registers in the agent-dir store index.
   readonly baseStore: TaskRecordStore
   readonly generations: CategoryConfigGenerations
-  readonly lifecycle: Pick<LifecycleDeps, "store" | "registry" | "kernelToolBindings" | "isolation" | "onStoreMutation">
+  readonly lifecycle: Pick<LifecycleDeps, "store" | "registry" | "kernelToolBindings" | "isolation" | "onStoreMutation" | "atomicWorkspace">
 }
 
 export interface EngineHostWiring {
@@ -83,6 +83,10 @@ export function composeEngineHostWiring(input: EngineHostWiringInput): EngineHos
     runtime,
     sharedParentTools: input.sharedParentTools,
     settings,
+    extensionFor(taskId) {
+      const descriptor = baseStore.load(taskId)?.workspace?.descriptor
+      return descriptor === undefined ? undefined : input.lifecycle.atomicWorkspace?.recorder(descriptor)
+    },
     kernelToolBindings: input.lifecycle.kernelToolBindings,
     agentDir: host.agentDir,
     onHostWarning: host.notices.add,

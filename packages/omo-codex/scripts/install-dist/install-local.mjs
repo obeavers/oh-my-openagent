@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:004911d1e6dd2a2524c6bf466b2dd9ca2e33f13196964e52d5ee1cc4e021cb03:aea6d43163b11b40019650ee7a8f0cc9a879dce6ab020b1003970f772997efd2
+// omo-codex-install:8629217a427c4daf10fa5ac71b9fbf2caa45ad6dcc3a3f9abcb5bc48faea2288:57b0dbddb73b1675a2c5eca9a3f9a3025fa59bd6d67cfb3ec5d2e3d888bc8308
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -5212,6 +5212,14 @@ function object(shape, params) {
   };
   return new ZodObject(def);
 }
+function strictObject(shape, params) {
+  return new ZodObject({
+    type: "object",
+    shape,
+    catchall: never(),
+    ...normalizeParams(params)
+  });
+}
 function union(options, params) {
   return new ZodUnion({
     type: "union",
@@ -6322,7 +6330,7 @@ var init_agent = __esm(() => {
 
 // packages/omo-config-core/src/schema/atomic.ts
 import { posix, win32 } from "node:path";
-var AtomicBinaryPathSchema, OmoAtomicContextShape, OmoAtomicRecordingShape, OmoAtomicDisplacementShape, OmoAtomicDisplacementLayerSchema, OmoAtomicDisplacementSchema, OmoAtomicContextSettingsLayerSchema, OmoAtomicContextSettingsSchema, OmoAtomicRecordingSettingsLayerSchema, OmoAtomicRecordingSettingsSchema, OmoAtomicSettingsLayerSchema, OmoAtomicSettingsSchema;
+var AtomicBinaryPathSchema, OmoAtomicContextShape, OmoAtomicRecordingShape, OmoAtomicDisplacementShape, OmoAtomicIsolationShape, OmoAtomicIsolationLayerSchema, OmoAtomicIsolationSchema, OmoAtomicDisplacementLayerSchema, OmoAtomicDisplacementSchema, OmoAtomicContextSettingsLayerSchema, OmoAtomicContextSettingsSchema, OmoAtomicRecordingSettingsLayerSchema, OmoAtomicRecordingSettingsSchema, OmoAtomicSettingsLayerSchema, OmoAtomicSettingsSchema;
 var init_atomic = __esm(() => {
   init_zod();
   AtomicBinaryPathSchema = string2().min(1).refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
@@ -6345,6 +6353,23 @@ var init_atomic = __esm(() => {
     memory_tool: boolean2(),
     git_master: boolean2()
   };
+  OmoAtomicIsolationShape = {
+    enabled: boolean2(),
+    teams: boolean2(),
+    tasks: boolean2(),
+    timeout_ms: number2().int().min(1000).max(600000),
+    lease_seconds: number2().int().min(60).max(86400),
+    promotion: _enum(["manual", "on_success"])
+  };
+  OmoAtomicIsolationLayerSchema = strictObject(OmoAtomicIsolationShape).partial();
+  OmoAtomicIsolationSchema = strictObject({
+    enabled: OmoAtomicIsolationShape.enabled.default(true),
+    teams: OmoAtomicIsolationShape.teams.default(true),
+    tasks: OmoAtomicIsolationShape.tasks.default(true),
+    timeout_ms: OmoAtomicIsolationShape.timeout_ms.default(120000),
+    lease_seconds: OmoAtomicIsolationShape.lease_seconds.default(86400),
+    promotion: OmoAtomicIsolationShape.promotion.default("manual")
+  });
   OmoAtomicDisplacementLayerSchema = object(OmoAtomicDisplacementShape).partial().strict();
   OmoAtomicDisplacementSchema = object({
     memory_recall: OmoAtomicDisplacementShape.memory_recall.default(true),
@@ -6370,6 +6395,7 @@ var init_atomic = __esm(() => {
     binary_path: AtomicBinaryPathSchema,
     context: OmoAtomicContextSettingsLayerSchema,
     recording: OmoAtomicRecordingSettingsLayerSchema,
+    isolation: OmoAtomicIsolationLayerSchema,
     displacement: OmoAtomicDisplacementLayerSchema
   }).partial().strict();
   OmoAtomicSettingsSchema = object({
@@ -6377,6 +6403,7 @@ var init_atomic = __esm(() => {
     binary_path: AtomicBinaryPathSchema.optional(),
     context: OmoAtomicContextSettingsSchema.default(() => OmoAtomicContextSettingsSchema.parse({})),
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
+    isolation: OmoAtomicIsolationSchema.default(() => OmoAtomicIsolationSchema.parse({})),
     displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({}))
   }).strict();
 });
@@ -7959,7 +7986,7 @@ var init_atomic_policy = __esm(() => {
   init_layer_validation();
   init_merge();
   init_resolution();
-  USER_ONLY_KEYS = ["enabled", "binary_path", "recording", "displacement"];
+  USER_ONLY_KEYS = ["enabled", "binary_path", "recording", "isolation", "displacement"];
   NARROWABLE_CONTEXT_LIMITS = ["limit", "budget_chars", "timeout_ms", "cache_ttl_ms"];
 });
 

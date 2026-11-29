@@ -25,6 +25,8 @@ export type TaskManager = {
   resumeHeldTask?(participant: PauseParticipant, credential: ResumeCredential): Promise<HeldAdmissionResult>
   findTaskByChildSession?(sessionId: string): TaskRecord | undefined
   start(spec: ManagerStartSpec): Promise<StartResult>
+  atomicTeamIsolation?(sessionId: string): Promise<boolean>
+  endTeamWorkspace?(taskId: string): Promise<void>
   // Settles once the task's in-flight launch settles (a `starting` result keeps launching, #10042).
   whenLaunched?(taskId: string): Promise<void>
   /** Bounded wait for in-flight first launches at session shutdown; later admissions are discarded. */
