@@ -88,6 +88,21 @@ enable recorder hooks, create identities or rebuild indices on the user's behalf
 
 ## Pull request handoff
 
+Capture the completed QA run with `atomic_vcs` operation `evidence_manifest`.
+Pass `evidence_dir` as a repository-relative subdirectory of `.omo/evidence/`
+and `limit` for the number of recent changes in the current view (default 20).
+Capture only after recording the tested changes. The manifest includes the
+view Merkle, recorded change hashes and SHA-256 checksums, not artifact contents.
+Keep the manifest outside the artifact directory so saving it does not change
+the evidence it describes.
+
+Before publication, pass the same `evidence_dir` and `manifest` to
+`evidence_verify`. A dirty tracked file, changed view state, or added, missing
+or modified artifact invalidates verification. If verification passes,
+pass `manifest` to `evidence_render` and use its Markdown for the PR's
+QA & Evidence section. Rendering alone does not verify the manifest.
+Keep the raw artifacts local and never commit them.
+
 Keep the Atomic changes and review intent traceable in the pull request body.
 Inspect the work and obtain any required promotion or publication approval.
 Use the authorized delivery workflow; if Atomic-to-Git delivery is unavailable,
