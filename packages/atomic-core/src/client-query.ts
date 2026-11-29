@@ -19,10 +19,16 @@ import { type AtomicCallOptions, type AtomicRunner, requireRepositoryRelativePat
 const READ = { sideEffectsPossible: false }
 
 export type AtomicQueryOperations = {
-  querySearch(call: AtomicCallOptions & { readonly query: string; readonly limit?: number }): Promise<readonly AtomicGraphNode[]>
-  queryCode(call: AtomicCallOptions & AtomicCodeFilters & { readonly pattern: string; readonly limit?: number }): Promise<AtomicCodeMatches>
+  querySearch(
+    call: AtomicCallOptions & { readonly query: string; readonly limit?: number },
+  ): Promise<readonly AtomicGraphNode[]>
+  queryCode(
+    call: AtomicCallOptions & AtomicCodeFilters & { readonly pattern: string; readonly limit?: number },
+  ): Promise<AtomicCodeMatches>
   queryEntities(call: AtomicCallOptions & { readonly filePath: string }): Promise<readonly AtomicCodeEntity[]>
-  queryNeighbors(call: AtomicCallOptions & { readonly nodeId: string; readonly depth?: 1 | 2 }): Promise<AtomicNeighbors>
+  queryNeighbors(
+    call: AtomicCallOptions & { readonly nodeId: string; readonly depth?: 1 | 2 },
+  ): Promise<AtomicNeighbors>
   queryCallers(call: AtomicCallOptions & { readonly symbol: string }): Promise<readonly AtomicQueryCaller[]>
   queryPlan(call: AtomicCallOptions & { readonly plan: AtomicQueryPlan }): Promise<AtomicQueryPlanResult>
 }
@@ -71,7 +77,10 @@ export function createQueryOperations(run: AtomicRunner): AtomicQueryOperations 
     },
     async queryPlan(call) {
       const args = ["query", "plan", "--json"]
-      const stdout = await run({ operation: "query plan", args, stdin: JSON.stringify(call.plan), mutation: false }, call)
+      const stdout = await run(
+        { operation: "query plan", args, stdin: JSON.stringify(call.plan), mutation: false },
+        call,
+      )
       return parseJsonContract(AtomicQueryPlanResultSchema, stdout, { operation: "query plan", ...READ })
     },
   }

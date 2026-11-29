@@ -7,12 +7,28 @@ type NotArgv = { readonly tokens: readonly string[]; readonly reason: string }
 
 export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
   "packages/atomic-core/src/client-agent.ts": {
-    tokens: ["--no-color", "--summary"],
-    reason: "flags of the Atomic attestation child process",
+    tokens: ["--no-color", "--summary", "args", "mutation", "operation", "stdin"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/client-vault.ts": {
+    tokens: ["args", "mutation", "operation"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
   },
   "packages/atomic-core/src/client-vcs.ts": {
-    tokens: ["--no-color"],
-    reason: "a flag of the Atomic blame child process",
+    tokens: ["--format", "--no-color"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/client-workspace.ts": {
+    tokens: ["--to-view"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/contracts/agent.ts": {
+    tokens: ["codex", "opencode", "pi"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/operations.ts": {
+    tokens: ["id"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
   },
   "packages/device-service-core/src/local-api/validate-command.ts": {
     tokens: ["alias", "device"],

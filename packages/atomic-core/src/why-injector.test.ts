@@ -13,17 +13,41 @@ function setup(blame?: Parameters<typeof createAtomicWhyInjector>[0]["client"]["
   const injector = createAtomicWhyInjector({
     timeoutMs: blame === undefined ? 1500 : 5,
     vaultBudget: 0,
-    warn: (code) => { warnings.push(code) },
+    warn: (code) => {
+      warnings.push(code)
+    },
     client: {
-      blame: blame ?? (async () => [{
-        hash: change.hash, author: "QA", date: "2026-11-29", line: 1, reportedLine: 1, text: "fixture",
-      }]),
-      async change({ hash }) { changes.push(hash); return change },
-      async provenanceTrace() { throw new Error("Expected no graph for this change") },
-      async intentShow() { throw new Error("Expected no linked intent for this change") },
-      async queryEntities() { return [] },
-      async queryNeighbors() { return { nodes: [], edges: [] } },
-      async vaultContext() { throw new Error("Expected vault context to remain off") },
+      blame:
+        blame ??
+        (async () => [
+          {
+            hash: change.hash,
+            author: "QA",
+            date: "2026-11-29",
+            line: 1,
+            reportedLine: 1,
+            text: "fixture",
+          },
+        ]),
+      async change({ hash }) {
+        changes.push(hash)
+        return change
+      },
+      async provenanceTrace() {
+        throw new Error("Expected no graph for this change")
+      },
+      async intentShow() {
+        throw new Error("Expected no linked intent for this change")
+      },
+      async queryEntities() {
+        return []
+      },
+      async queryNeighbors() {
+        return { nodes: [], edges: [] }
+      },
+      async vaultContext() {
+        throw new Error("Expected vault context to remain off")
+      },
     },
   })
   return { injector, warnings, changes }

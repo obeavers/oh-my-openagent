@@ -1,16 +1,21 @@
 import { Type, type TProperties } from "@sinclair/typebox"
-import { AtomicError, atomicOperationMutates, type AtomicContextScope, type createAtomicOperations } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicError,
+  atomicOperationMutates,
+  type AtomicContextScope,
+  type createAtomicOperations,
+} from "@oh-my-opencode/atomic-core"
 import type { SenpiExtensionAPI } from "../../extension/types"
 
 const text = Type.String({ minLength: 1 })
 const operation = (...names: readonly string[]) => Type.Union(names.map((name) => Type.Literal(name)))
 const limit = Type.Optional(Type.Integer({ minimum: 1, maximum: 100 }))
-const shape = <T extends TProperties>(value: T) =>
-  Type.Object(value, { additionalProperties: false })
+const shape = <T extends TProperties>(value: T) => Type.Object(value, { additionalProperties: false })
 
 const tools = {
   atomic_vcs: {
-    description: "Inspect Atomic status, diff, log, a recorded change with its provenance, or a view's review candidates.",
+    description:
+      "Inspect Atomic status, diff, log, a recorded change with its provenance, or a view's review candidates.",
     parameters: shape({
       operation: operation("status", "diff", "log", "change", "candidates"),
       limit,
@@ -33,10 +38,12 @@ const tools = {
       symbol: Type.Optional(text),
       depth: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2)])),
       predicate: Type.Optional(text),
-      plan: Type.Optional(shape({
-        schema_version: Type.Literal(1),
-        steps: Type.Array(Type.Object({ type: operation("kg_search", "kg_neighbors", "patch_evidence") })),
-      })),
+      plan: Type.Optional(
+        shape({
+          schema_version: Type.Literal(1),
+          steps: Type.Array(Type.Object({ type: operation("kg_search", "kg_neighbors", "patch_evidence") })),
+        }),
+      ),
     }),
   },
   atomic_why: {
@@ -47,7 +54,9 @@ const tools = {
     description: "Read a session ledger, recorder status, or pending attestation summary.",
     parameters: shape({
       operation: operation("show", "status", "attest_summary"),
-      session_id: Type.Optional(text), view: Type.Optional(text), pending: Type.Optional(text),
+      session_id: Type.Optional(text),
+      view: Type.Optional(text),
+      pending: Type.Optional(text),
     }),
   },
   atomic_context: {
@@ -90,14 +99,20 @@ const tools = {
   },
 } as const
 
-export function registerAtomicTools(pi: SenpiExtensionAPI, session: {
-  readonly mutationRefusal?: "unsupported_platform" | "version_unsupported" | "identity_missing"
-  readonly resolve: (eventContext: unknown, signal?: AbortSignal) => Promise<{
-    readonly scope: AtomicContextScope
-    readonly operations: ReturnType<typeof createAtomicOperations>
-  }>
-  readonly saveAssignment: (intentId: string) => void
-}): void {
+export function registerAtomicTools(
+  pi: SenpiExtensionAPI,
+  session: {
+    readonly mutationRefusal?: "unsupported_platform" | "version_unsupported" | "identity_missing"
+    readonly resolve: (
+      eventContext: unknown,
+      signal?: AbortSignal,
+    ) => Promise<{
+      readonly scope: AtomicContextScope
+      readonly operations: ReturnType<typeof createAtomicOperations>
+    }>
+    readonly saveAssignment: (intentId: string) => void
+  },
+): void {
   for (const [name, tool] of Object.entries(tools)) {
     if (session.mutationRefusal !== undefined && name === "atomic_sync") continue
     pi.registerTool({

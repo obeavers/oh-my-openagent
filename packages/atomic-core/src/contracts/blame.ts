@@ -18,8 +18,13 @@ export function parseAtomicBlame(stdout: string): AtomicBlameLine[] {
   return rows.map((row, index) => {
     const [, hash, author, date, number, text] = blameRow.exec(row) ?? []
     const reportedLine = Number(number)
-    if (hash === undefined || author === undefined || date === undefined || text === undefined ||
-        !Number.isSafeInteger(reportedLine)) {
+    if (
+      hash === undefined ||
+      author === undefined ||
+      date === undefined ||
+      text === undefined ||
+      !Number.isSafeInteger(reportedLine)
+    ) {
       throw new AtomicError("invalid_response", {
         operation: "blame",
         sideEffectsPossible: false,

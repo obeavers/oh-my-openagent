@@ -40,7 +40,12 @@ export function parseOptionalWorkspace(record: Record<string, unknown>): AtomicT
   if (apply === undefined || (promotion !== "manual" && promotion !== "on_success")) {
     throw new Error("workspace has an invalid promotion policy")
   }
-  return { provider: "atomic", descriptor: AtomicWorkspaceDescriptorSchema.parse(value["descriptor"]), apply, promotion }
+  return {
+    provider: "atomic",
+    descriptor: AtomicWorkspaceDescriptorSchema.parse(value["descriptor"]),
+    apply,
+    promotion,
+  }
 }
 
 function parseIsolationSpec(value: unknown): TaskIsolationSpec {

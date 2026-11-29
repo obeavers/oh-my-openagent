@@ -29,7 +29,7 @@ export async function directory(path: string, create = false): Promise<boolean> 
     }
   }
   try {
-    if ((await lstat(path)).isDirectory() && await realpath(path) === path) return true
+    if ((await lstat(path)).isDirectory() && (await realpath(path)) === path) return true
     throw workspaceError("unsafe_path", "workspace path", "Workspace directory is not a canonical directory.")
   } catch (error) {
     if (absent(error)) return false
@@ -43,14 +43,19 @@ export async function workspaceRoots(input: { readonly home: string; readonly re
   const omo = join(home, ".omo")
   const atomic = join(omo, "atomic")
   if (repository === home || contains(repository, atomic) || contains(atomic, repository)) {
-    throw workspaceError("unsafe_path", "workspace roots", "Use a repository distinct from HOME and outside the Atomic state root.")
+    throw workspaceError(
+      "unsafe_path",
+      "workspace roots",
+      "Use a repository distinct from HOME and outside the Atomic state root.",
+    )
   }
   const repoKey = digest(repository)
   const state = join(atomic, "state")
   const locks = join(atomic, "locks")
   const worktrees = join(atomic, "wt")
   const roots = {
-    home, repository,
+    home,
+    repository,
     state: join(state, repoKey),
     lock: join(locks, repoKey),
     sandboxes: join(worktrees, repoKey),

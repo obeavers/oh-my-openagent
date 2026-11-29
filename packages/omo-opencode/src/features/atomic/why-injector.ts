@@ -18,7 +18,13 @@ export function createOpenCodeWhyInjector(runtime: ActiveAtomicRuntime, cwd: str
   }
   const before: NonNullable<Hooks["tool.execute.before"]> = async (input, output) => {
     const { sessionID, callID, tool } = input
-    const card = await injector.before({ sessionId: sessionID, repository: checkoutRoot, cwd, tool, input: output.args })
+    const card = await injector.before({
+      sessionId: sessionID,
+      repository: checkoutRoot,
+      cwd,
+      tool,
+      input: output.args,
+    })
     if (card === undefined) return
     const calls = pending.get(sessionID) ?? new Map<string, string>()
     pending.set(sessionID, calls)

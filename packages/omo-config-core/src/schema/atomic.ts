@@ -60,15 +60,17 @@ const OmoAtomicIsolationSchema = z.strictObject({
 })
 
 const OmoAtomicDisplacementLayerSchema = z.object(OmoAtomicDisplacementShape).partial().strict()
-const OmoAtomicDisplacementSchema = z.object({
-  memory_recall: OmoAtomicDisplacementShape.memory_recall.default(true),
-  memory_tool: OmoAtomicDisplacementShape.memory_tool.default(true),
-  git_master: OmoAtomicDisplacementShape.git_master.default(false),
-}).strict()
+const OmoAtomicDisplacementSchema = z
+  .object({
+    memory_recall: OmoAtomicDisplacementShape.memory_recall.default(true),
+    memory_tool: OmoAtomicDisplacementShape.memory_tool.default(true),
+    git_master: OmoAtomicDisplacementShape.git_master.default(false),
+  })
+  .strict()
 
-export const OmoAtomicContextSettingsLayerSchema = z.object(OmoAtomicContextShape).partial().strict()
+const OmoAtomicContextSettingsLayerSchema = z.object(OmoAtomicContextShape).partial().strict()
 
-export const OmoAtomicContextSettingsSchema = z
+const OmoAtomicContextSettingsSchema = z
   .object({
     enabled: OmoAtomicContextShape.enabled.default(true),
     limit: OmoAtomicContextShape.limit.default(5),
@@ -78,9 +80,9 @@ export const OmoAtomicContextSettingsSchema = z
   })
   .strict()
 
-export const OmoAtomicRecordingSettingsLayerSchema = z.object(OmoAtomicRecordingShape).partial().strict()
+const OmoAtomicRecordingSettingsLayerSchema = z.object(OmoAtomicRecordingShape).partial().strict()
 
-export const OmoAtomicRecordingSettingsSchema = z
+const OmoAtomicRecordingSettingsSchema = z
   .object({
     enabled: OmoAtomicRecordingShape.enabled.default(true),
     owner: OmoAtomicRecordingShape.owner.default("auto"),

@@ -3,13 +3,15 @@ import * as z from "zod"
 export const AtomicProvenanceTraceSchema = z.object({
   "@context": z.literal("https://atomic.dev/ns/ctx.jsonld"),
   "@id": z.string(),
-  "@graph": z.array(z.looseObject({
-    "@id": z.string(),
-    "@type": z.string(),
-    generated: z.array(z.string()).optional(),
-    actedOnBehalfOf: z.string().optional(),
-    associatedWith: z.string().optional(),
-  })),
+  "@graph": z.array(
+    z.looseObject({
+      "@id": z.string(),
+      "@type": z.string(),
+      generated: z.array(z.string()).optional(),
+      actedOnBehalfOf: z.string().optional(),
+      associatedWith: z.string().optional(),
+    }),
+  ),
 })
 
 export const AtomicSignedProvenanceSchema = AtomicProvenanceTraceSchema.extend({

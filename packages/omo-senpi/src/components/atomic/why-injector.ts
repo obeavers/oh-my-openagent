@@ -7,10 +7,13 @@ import { readAtomicSession } from "./session"
 const call = Type.Object({ toolName: Type.String(), toolCallId: Type.String(), input: Type.Unknown() })
 const result = Type.Object({ toolCallId: Type.String(), content: Type.Array(Type.Unknown()) })
 
-export function registerSenpiWhyInjector(pi: SenpiExtensionAPI, options: Parameters<typeof createAtomicWhyInjector>[0] & {
-  readonly cwd: string
-  readonly repository: string
-}) {
+export function registerSenpiWhyInjector(
+  pi: SenpiExtensionAPI,
+  options: Parameters<typeof createAtomicWhyInjector>[0] & {
+    readonly cwd: string
+    readonly repository: string
+  },
+) {
   const injector = createAtomicWhyInjector(options)
   const pending = new Map<string, string>()
   pi.on("tool_call", async (event, ctx) => {
@@ -18,7 +21,11 @@ export function registerSenpiWhyInjector(pi: SenpiExtensionAPI, options: Paramet
     const session = readAtomicSession(ctx)
     if (session === undefined || session.cwd !== options.cwd) return
     const card = await injector.before({
-      sessionId: session.id, repository: options.repository, cwd: options.cwd, tool: event.toolName, input: event.input,
+      sessionId: session.id,
+      repository: options.repository,
+      cwd: options.cwd,
+      tool: event.toolName,
+      input: event.input,
     })
     if (card !== undefined) pending.set(event.toolCallId, card)
   })

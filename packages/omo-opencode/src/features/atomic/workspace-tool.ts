@@ -30,16 +30,26 @@ export function createAtomicWorkspaceTool(options: {
         if (operation === "inspect") return JSON.stringify(workspace)
         if (scope.workspace || !leadOwnsWorkspace(workspace, ctx.sessionID)) {
           throw new AtomicError("unauthorized", {
-            operation, sideEffectsPossible: false, message: "Only the workspace's lead session can mutate it from canonical.",
+            operation,
+            sideEffectsPossible: false,
+            message: "Only the workspace's lead session can mutate it from canonical.",
           })
         }
-        await ctx.ask({ permission: "atomic_workspace", patterns: [scope.repository], always: [], metadata: { operation } })
+        await ctx.ask({
+          permission: "atomic_workspace",
+          patterns: [scope.repository],
+          always: [],
+          metadata: { operation },
+        })
         const child = workspace.owner.child
         const teams = await listActiveTeams(config)
         const apply = async () => {
-          const task = child?.kind === "host-session"
-            ? background.getTasksByParentSession(ctx.sessionID).find((entry) => entry.sessionId === child.session_path)
-            : undefined
+          const task =
+            child?.kind === "host-session"
+              ? background
+                  .getTasksByParentSession(ctx.sessionID)
+                  .find((entry) => entry.sessionId === child.session_path)
+              : undefined
           await atomic.stop(id, { taskId: task?.id, cancelTask: background.cancelTask.bind(background) })
           return operation === "promote" ? service.promote(id) : service.cleanup(id)
         }
@@ -54,7 +64,9 @@ export function createAtomicWorkspaceTool(options: {
         return JSON.stringify(await apply())
       } catch (error) {
         if (error instanceof AtomicError) {
-          return JSON.stringify({ error: { code: error.code, message: error.message, recovery: error.recovery, diagnostic: error.diagnostic } })
+          return JSON.stringify({
+            error: { code: error.code, message: error.message, recovery: error.recovery, diagnostic: error.diagnostic },
+          })
         }
         if (error instanceof Error && "code" in error && error.code === "ENOENT") {
           return JSON.stringify({ error: { code: "ownership_mismatch", message: "No owned workspace with that id." } })

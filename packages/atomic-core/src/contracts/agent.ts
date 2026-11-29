@@ -29,9 +29,7 @@ export const AtomicAgentStatusSchema = z.object({
   agents: z.array(
     z.object({ name: z.string(), display_name: z.string(), detected: z.boolean(), hooks_installed: z.boolean() }),
   ),
-  sessions: z.array(
-    z.looseObject({ session_id: z.string(), agent_display_name: z.string(), active: z.boolean() }),
-  ),
+  sessions: z.array(z.looseObject({ session_id: z.string(), agent_display_name: z.string(), active: z.boolean() })),
   totals: z.object({ sessions: z.number(), turns: z.number(), files_touched: z.number() }),
   hook_health: z
     .array(z.looseObject({ name: z.string(), last_fired: z.string().nullable(), last_error: z.string().nullable() }))
@@ -55,12 +53,14 @@ export const AtomicSessionLedgerSchema = z.tuple([
     view_name: z.string().nullable().optional(),
     parent_view: z.string().nullable().optional(),
   }),
-  z.array(z.looseObject({
-    session_id: z.string(),
-    turn_number: z.number().int().nonnegative(),
-    change_hashes: z.array(z.string()),
-    plan_id: z.string().nullable().optional(),
-  })),
+  z.array(
+    z.looseObject({
+      session_id: z.string(),
+      turn_number: z.number().int().nonnegative(),
+      change_hashes: z.array(z.string()),
+      plan_id: z.string().nullable().optional(),
+    }),
+  ),
 ])
 
 export type AtomicAgentStatus = z.infer<typeof AtomicAgentStatusSchema>
@@ -79,8 +79,11 @@ export type AtomicAttestSummary = {
 /** Atomic 0.22.1 reports authorship, not aggregate token usage or cost. */
 export function parseAtomicAttestSummary(stdout: string): AtomicAttestSummary {
   const summary = stdout.trimEnd()
-  const value = (label: string) => summary.split("\n").find((line) => line.startsWith(`${label}: `))
-    ?.slice(label.length + 2)
+  const value = (label: string) =>
+    summary
+      .split("\n")
+      .find((line) => line.startsWith(`${label}: `))
+      ?.slice(label.length + 2)
   return {
     summary,
     pending_work: value("Pending work"),

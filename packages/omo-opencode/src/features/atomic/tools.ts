@@ -10,20 +10,24 @@ const limit = schema.number().int().min(1).max(100).optional()
 function failure(error: AtomicError) {
   return {
     error: {
-      code: error.code, message: error.message, recovery: error.recovery, retryable: error.retryable,
-      sideEffectsPossible: error.sideEffectsPossible, diagnostic: error.diagnostic,
+      code: error.code,
+      message: error.message,
+      recovery: error.recovery,
+      retryable: error.retryable,
+      sideEffectsPossible: error.sideEffectsPossible,
+      diagnostic: error.diagnostic,
     },
   }
 }
 
-export function createAtomicToolsRecord(runtime: OpenCodeAtomicRuntime, teamIsolationEnabled = false): Record<string, ToolDefinition> {
-  function define(
-    name: string,
-    description: string,
-    args: ToolDefinition["args"],
-  ): ToolDefinition {
+export function createAtomicToolsRecord(
+  runtime: OpenCodeAtomicRuntime,
+  teamIsolationEnabled = false,
+): Record<string, ToolDefinition> {
+  function define(name: string, description: string, args: ToolDefinition["args"]): ToolDefinition {
     return tool({
-      description, args,
+      description,
+      args,
       async execute(input, ctx) {
         if (runtime.kind === "uninitialized") return JSON.stringify(failure(runtime.error))
         try {
@@ -37,11 +41,16 @@ export function createAtomicToolsRecord(runtime: OpenCodeAtomicRuntime, teamIsol
           const scope = await runtime.scope(ctx.directory, ctx.abort)
           const operations = await runtime.sessionOperations(ctx.sessionID)
           const previousIntent = operations.assignedIntent()
-          const release = writes && (scope.workspace || (teamIsolationEnabled && runtime.workspaceActive))
-            ? await (await runtime.workspaceService()).acquireRecordingLock({
-                checkout: scope.repository, timeoutMs: 5000, signal: ctx.abort,
-              })
-            : undefined
+          const release =
+            writes && (scope.workspace || (teamIsolationEnabled && runtime.workspaceActive))
+              ? await (
+                  await runtime.workspaceService()
+                ).acquireRecordingLock({
+                  checkout: scope.repository,
+                  timeoutMs: 5000,
+                  signal: ctx.abort,
+                })
+              : undefined
           let result: Awaited<ReturnType<typeof operations.execute>>
           try {
             result = await operations.execute({ tool: name, input, scope, signal: ctx.abort })
@@ -55,9 +64,12 @@ export function createAtomicToolsRecord(runtime: OpenCodeAtomicRuntime, teamIsol
             } catch {
               return JSON.stringify({
                 result,
-                ...failure(new AtomicError("operation_indeterminate", {
-                  operation: "persist intent assignment", sideEffectsPossible: true,
-                })),
+                ...failure(
+                  new AtomicError("operation_indeterminate", {
+                    operation: "persist intent assignment",
+                    sideEffectsPossible: true,
+                  }),
+                ),
               })
             }
           }
@@ -74,43 +86,87 @@ export function createAtomicToolsRecord(runtime: OpenCodeAtomicRuntime, teamIsol
   }
 
   return {
-    atomic_vcs: define("atomic_vcs", "Read Atomic status, diff, log, one recorded change with its provenance, or a view's review candidates.", {
-      operation: schema.enum(["status", "diff", "log", "change", "candidates"]), limit, change_hash: text.optional(),
-      view: text.optional(), into: text.optional(),
-    }),
+    atomic_vcs: define(
+      "atomic_vcs",
+      "Read Atomic status, diff, log, one recorded change with its provenance, or a view's review candidates.",
+      {
+        operation: schema.enum(["status", "diff", "log", "change", "candidates"]),
+        limit,
+        change_hash: text.optional(),
+        view: text.optional(),
+        into: text.optional(),
+      },
+    ),
     atomic_query: define("atomic_query", "Search or navigate the Atomic knowledge graph.", {
       operation: schema.enum(["search", "code", "entities", "neighbors", "callers", "plan"]),
-      query: text.optional(), file_path: text.optional(), node_id: text.optional(), limit,
-      path_filter: text.optional(), file_type: text.optional(), case_insensitive: schema.boolean().optional(),
-      symbol: text.optional(), depth: schema.union([schema.literal(1), schema.literal(2)]).optional(),
-      predicate: text.optional(), plan: schema.object({
-        schema_version: schema.literal(1),
-        steps: schema.array(schema.object({
-          type: schema.enum(["kg_search", "kg_neighbors", "patch_evidence"]),
-        }).passthrough()),
-      }).optional(),
+      query: text.optional(),
+      file_path: text.optional(),
+      node_id: text.optional(),
+      limit,
+      path_filter: text.optional(),
+      file_type: text.optional(),
+      case_insensitive: schema.boolean().optional(),
+      symbol: text.optional(),
+      depth: schema.union([schema.literal(1), schema.literal(2)]).optional(),
+      predicate: text.optional(),
+      plan: schema
+        .object({
+          schema_version: schema.literal(1),
+          steps: schema.array(
+            schema
+              .object({
+                type: schema.enum(["kg_search", "kg_neighbors", "patch_evidence"]),
+              })
+              .passthrough(),
+          ),
+        })
+        .optional(),
     }),
-    atomic_why: define("atomic_why", "Read recorded blame, change rationale and linked intent for a repository-relative path.", {
-      path: text, line: schema.number().int().positive().optional(), symbol: text.optional(),
-    }),
-    atomic_session: define("atomic_session", "Read a session ledger, recorder status, or pending attestation summary.", {
-      operation: schema.enum(["show", "status", "attest_summary"]),
-      session_id: text.optional(), view: text.optional(), pending: text.optional(),
-    }),
+    atomic_why: define(
+      "atomic_why",
+      "Read recorded blame, change rationale and linked intent for a repository-relative path.",
+      {
+        path: text,
+        line: schema.number().int().positive().optional(),
+        symbol: text.optional(),
+      },
+    ),
+    atomic_session: define(
+      "atomic_session",
+      "Read a session ledger, recorder status, or pending attestation summary.",
+      {
+        operation: schema.enum(["show", "status", "attest_summary"]),
+        session_id: text.optional(),
+        view: text.optional(),
+        pending: text.optional(),
+      },
+    ),
     atomic_context: define("atomic_context", "Retrieve untrusted reference material from the Atomic vault.", {
-      query: text.optional(), intent_id: text.optional(), files: list.optional(),
-      limit: schema.number().int().positive().optional(), budget_chars: schema.number().int().positive().optional(),
+      query: text.optional(),
+      intent_id: text.optional(),
+      files: list.optional(),
+      limit: schema.number().int().positive().optional(),
+      budget_chars: schema.number().int().positive().optional(),
     }),
     atomic_sync: define("atomic_sync", "Synchronize the Atomic vault index.", {}),
     atomic_intent: define("atomic_intent", "Inspect or update Atomic vault intents.", {
       operation: schema.enum(["new", "show", "list", "validate", "attest", "start", "submit_review"]),
-      title: text.optional(), intent_id: text.optional(),
+      title: text.optional(),
+      intent_id: text.optional(),
       kind: schema.enum(["feature", "review", "bug", "chore", "remediation"]).optional(),
     }),
-    atomic_memory: define("atomic_memory", "Create and attest one Atomic vault memory, or list, show or verify existing ones.", {
-      operation: schema.enum(["new", "list", "show", "verify"]).optional(), memory_id: text.optional(), limit,
-      kind: schema.enum(["decision", "lesson", "constraint", "preference", "context"]).optional(), text: text.optional(),
-      derived_from: list.optional(), about: list.optional(),
-    }),
+    atomic_memory: define(
+      "atomic_memory",
+      "Create and attest one Atomic vault memory, or list, show or verify existing ones.",
+      {
+        operation: schema.enum(["new", "list", "show", "verify"]).optional(),
+        memory_id: text.optional(),
+        limit,
+        kind: schema.enum(["decision", "lesson", "constraint", "preference", "context"]).optional(),
+        text: text.optional(),
+        derived_from: list.optional(),
+        about: list.optional(),
+      },
+    ),
   }
 }

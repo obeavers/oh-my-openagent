@@ -21,13 +21,23 @@ export const atomicOperationInputs = {
   atomic_query: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.literal("search"), query: text, limit: listLimit }),
     z.strictObject({
-      operation: z.literal("code"), query: text, limit: listLimit,
-      path_filter: text.optional(), file_type: z.string().regex(/^\w[\w+-]{0,31}$/).optional(), case_insensitive: z.boolean().optional(),
+      operation: z.literal("code"),
+      query: text,
+      limit: listLimit,
+      path_filter: text.optional(),
+      file_type: z
+        .string()
+        .regex(/^\w[\w+-]{0,31}$/)
+        .optional(),
+      case_insensitive: z.boolean().optional(),
     }),
     z.strictObject({ operation: z.literal("entities"), file_path: text, limit: listLimit }),
     z.strictObject({
-      operation: z.literal("neighbors"), node_id: text, limit: listLimit,
-      depth: AtomicQueryDepthSchema.optional(), predicate: text.optional(),
+      operation: z.literal("neighbors"),
+      node_id: text,
+      limit: listLimit,
+      depth: AtomicQueryDepthSchema.optional(),
+      predicate: text.optional(),
     }),
     z.strictObject({ operation: z.literal("callers"), symbol: text, depth: z.literal(1).optional(), limit: listLimit }),
     z.strictObject({ operation: z.literal("plan"), plan: AtomicQueryPlanInputSchema }),

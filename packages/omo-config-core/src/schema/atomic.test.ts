@@ -16,7 +16,14 @@ const DEFAULT_ATOMIC_SETTINGS: OmoAtomicSettings = {
   why_timeout_ms: 1500,
   context: { enabled: true, limit: 5, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
   recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
-  isolation: { enabled: true, teams: true, tasks: true, timeout_ms: 120_000, lease_seconds: 86_400, promotion: "manual" },
+  isolation: {
+    enabled: true,
+    teams: true,
+    tasks: true,
+    timeout_ms: 120_000,
+    lease_seconds: 86_400,
+    promotion: "manual",
+  },
   displacement: { memory_recall: true, memory_tool: true, git_master: false },
 }
 
@@ -99,7 +106,12 @@ describe("atomic settings schema", () => {
 
   test("#given atomic on every config surface #when parsed #then each surface accepts it and only the root applies defaults", () => {
     // given
-    const block = { enabled: true, context: { limit: 2 }, isolation: { teams: false }, displacement: { git_master: true } }
+    const block = {
+      enabled: true,
+      context: { limit: 2 },
+      isolation: { teams: false },
+      displacement: { git_master: true },
+    }
 
     // when
     const typedHarness = OmoTypedHarnessConfigSchema.parse({ atomic: block })

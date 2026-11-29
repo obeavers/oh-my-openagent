@@ -43,8 +43,10 @@ describe("createTeam failures", () => {
     const atomic = await workspaceFixture()
     const release = Promise.withResolvers<void>()
     const journal: string[] = []
-    const manager = new class extends FakeTeamManager {
-      async atomicTeamIsolation() { return true }
+    const manager = new (class extends FakeTeamManager {
+      async atomicTeamIsolation() {
+        return true
+      }
       override async start(spec: ManagerStartSpec) {
         if (spec.team_member_name === "beta") {
           queueMicrotask(() => release.resolve())
@@ -60,23 +62,34 @@ describe("createTeam failures", () => {
         journal.push("rollback")
         return super.cancelTask(taskId, reason)
       }
-    }()
-    const spec = normalizeSenpiTeamSpec({
-      members: [
-        { name: "alpha", category: "quick", worktreePath: join(atomic.temp, "alpha") },
-        { name: "beta", category: "quick", worktreePath: join(atomic.temp, "beta") },
-      ],
-    }, "atomic-squad")
+    })()
+    const spec = normalizeSenpiTeamSpec(
+      {
+        members: [
+          { name: "alpha", category: "quick", worktreePath: join(atomic.temp, "alpha") },
+          { name: "beta", category: "quick", worktreePath: join(atomic.temp, "beta") },
+        ],
+      },
+      "atomic-squad",
+    )
     // when
     try {
-      await expect(createTeam(spec, "project", {
-        manager, stateDir, taskSettings: settings, leadSessionId: "lead", spawnDepth: 1,
-      })).rejects.toMatchObject({ code: "member_start_rejected" })
+      await expect(
+        createTeam(spec, "project", {
+          manager,
+          stateDir,
+          taskSettings: settings,
+          leadSessionId: "lead",
+          spawnDepth: 1,
+        }),
+      ).rejects.toMatchObject({ code: "member_start_rejected" })
       // then
       expect(journal).toEqual(["workspace persisted", "rollback"])
       const runId = manager.started[0]?.team_run_id ?? ""
       const saved = await loadRuntimeState(runId, toTeamCoreConfig(settings, teamStorageBaseDir(stateDir)))
-      expect(saved.members.find((member) => member.name === "alpha")?.atomic_workspace?.workspace_id).toBe(atomic.ids()[0])
+      expect(saved.members.find((member) => member.name === "alpha")?.atomic_workspace?.workspace_id).toBe(
+        atomic.ids()[0],
+      )
       expect(saved.members.every((member) => member.worktreePath === undefined)).toBe(true)
     } finally {
       release.resolve()

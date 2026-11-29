@@ -7,7 +7,8 @@ const PATCH_HEADER = /^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to:
 const DEFAULT_LIMIT = 8
 
 function candidates(input: unknown): string[] {
-  if (typeof input === "string") return [...input.matchAll(PATCH_HEADER)].map((match) => (match[1] ?? match[2] ?? "").trim())
+  if (typeof input === "string")
+    return [...input.matchAll(PATCH_HEADER)].map((match) => (match[1] ?? match[2] ?? "").trim())
   if (typeof input !== "object" || input === null) return []
   const record: Record<string, unknown> = Object.fromEntries(Object.entries(input))
   const found: string[] = []
@@ -48,17 +49,24 @@ function toRepositoryPath(root: string, cwd: string, candidate: string): string 
 }
 
 export function atomicEditPaths(call: {
-  readonly repository: string; readonly cwd: string; readonly tool: string; readonly input: unknown
+  readonly repository: string
+  readonly cwd: string
+  readonly tool: string
+  readonly input: unknown
 }): readonly string[] {
   if (!EDIT_TOOLS.has(call.tool.toLowerCase())) return []
   const paths = candidates(call.input)
   if (paths.length === 0) return []
   const cwd = canonical(resolve(call.cwd))
   const root = checkoutRoot(canonical(resolve(call.repository)), cwd)
-  return [...new Set(paths.flatMap((candidate) => {
-    const path = toRepositoryPath(root, cwd, candidate)
-    return path === undefined ? [] : [path]
-  }))]
+  return [
+    ...new Set(
+      paths.flatMap((candidate) => {
+        const path = toRepositoryPath(root, cwd, candidate)
+        return path === undefined ? [] : [path]
+      }),
+    ),
+  ]
 }
 
 export function createAtomicEditedFiles(limit = DEFAULT_LIMIT, previous: readonly string[] = []) {

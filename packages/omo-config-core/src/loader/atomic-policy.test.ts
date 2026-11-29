@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { availableParallelism, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 
@@ -46,7 +46,8 @@ const OFF_PATH_USER = {
   "[codex]": { telemetry: {} },
 }
 
-// Resolved senpi config for OFF_PATH_USER, captured from origin/dev eb6f16df59 before `atomic` existed.
+// Resolved senpi config for OFF_PATH_USER, recaptured from upstream 08b76bdeaa.
+// The upstream default for global_concurrency depends on the host CPU count.
 const ORIGIN_DEV_SENPI_CONFIG = {
   categories: {},
   agents: {},
@@ -57,7 +58,7 @@ const ORIGIN_DEV_SENPI_CONFIG = {
     host_engine_policy: "upgrade",
     host_shard_prewarm: "first-turn",
     default_concurrency: 3,
-    global_concurrency: 32,
+    global_concurrency: Math.max(8, availableParallelism() * 2),
     max_depth: 4,
     residency_max_children: "unlimited",
     resident_idle_timeout_ms: 900_000,
@@ -122,7 +123,14 @@ describe("loadOmoConfig atomic authorization", () => {
       why_timeout_ms: 1500,
       context: { enabled: true, limit: 5, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
       recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
-      isolation: { enabled: true, teams: true, tasks: true, timeout_ms: 120_000, lease_seconds: 86_400, promotion: "manual" },
+      isolation: {
+        enabled: true,
+        teams: true,
+        tasks: true,
+        timeout_ms: 120_000,
+        lease_seconds: 86_400,
+        promotion: "manual",
+      },
       displacement: { memory_recall: true, memory_tool: true, git_master: false },
     })
   })
@@ -203,7 +211,9 @@ describe("loadOmoConfig atomic authorization", () => {
     const result = load(fixture, { harness: "senpi", profile: "work" })
     // then
     expect(result.config.atomic?.isolation).toMatchObject({ tasks: false, promotion: "manual" })
-    expect(result.diagnostics.map((diagnostic) => diagnostic.issuePaths)).toEqual(["profiles.work.[native].atomic.isolation"].map((path) => [path]))
+    expect(result.diagnostics.map((diagnostic) => diagnostic.issuePaths)).toEqual(
+      ["profiles.work.[native].atomic.isolation"].map((path) => [path]),
+    )
   })
 
   test("#given project profile and harness blocks enabling atomic #when loading that harness and profile #then they grant no authority", () => {

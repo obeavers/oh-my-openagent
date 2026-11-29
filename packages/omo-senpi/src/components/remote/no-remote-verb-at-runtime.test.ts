@@ -1,14 +1,14 @@
 // Architecture contract G4 (design one-remote-module v8-core r2, B4; omo#13414): nothing in omo-senpi starts a person's
 // `omo remote <verb>` at runtime. A spawn argv that begins with "remote" (an array literal, also through a constant) in a
 // file that starts processes from OMO_BIN or process.execPath fails here. The one exception is the TUI's /remote command
-// (components/remote/tui/command.ts, PR 5), which runs the CLI as the person at that terminal.
+// (components/remote/tui/command-runtime.ts), which runs the CLI as the person at that terminal.
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join, relative, sep } from "node:path"
 import { parseSync } from "oxc-parser"
 
 const SRC = join(import.meta.dir, "..", "..")
-const EXCEPTIONS = new Set(["components/remote/tui/command.ts"])
+const EXCEPTIONS = new Set(["components/remote/tui/command-runtime.ts"])
 const EXEMPT = /(\.test\.ts$|\/test\/|\/testing\/)/
 
 type Node = { readonly type: string; readonly [key: string]: unknown }

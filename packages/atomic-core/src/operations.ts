@@ -28,7 +28,10 @@ export function createAtomicOperations(options: OperationsOptions) {
 
   function serialize<T>(action: () => Promise<T>): Promise<T> {
     const result = mutationTail.then(action)
-    mutationTail = result.then(() => undefined, () => undefined)
+    mutationTail = result.then(
+      () => undefined,
+      () => undefined,
+    )
     return result
   }
 
@@ -49,52 +52,89 @@ export function createAtomicOperations(options: OperationsOptions) {
       case "atomic_vcs": {
         const args = parse(tool, inputs.atomic_vcs, input)
         switch (args.operation) {
-          case "status": return client.status(call)
-          case "diff": return client.diff(call)
-          case "log": return client.log({ ...call, limit: args.limit })
-          case "change": return client.change({ ...call, hash: args.change_hash })
-          case "candidates": return client.triageCandidates({ ...call, view: args.view, into: args.into })
-          default: { const unreachable: never = args; return unreachable }
+          case "status":
+            return client.status(call)
+          case "diff":
+            return client.diff(call)
+          case "log":
+            return client.log({ ...call, limit: args.limit })
+          case "change":
+            return client.change({ ...call, hash: args.change_hash })
+          case "candidates":
+            return client.triageCandidates({ ...call, view: args.view, into: args.into })
+          default: {
+            const unreachable: never = args
+            return unreachable
+          }
         }
       }
       case "atomic_query": {
         const args = parse(tool, inputs.atomic_query, input)
         const { operation } = args
         switch (operation) {
-          case "search": return client.querySearch({ ...call, query: args.query, limit: args.limit })
-          case "code": return client.queryCode({
-            ...call, pattern: args.query, limit: args.limit,
-            pathFilter: args.path_filter, fileType: args.file_type, caseInsensitive: args.case_insensitive,
-          })
-          case "entities": return (await client.queryEntities({ ...call, filePath: args.file_path })).slice(0, args.limit)
-          case "callers": return (await client.queryCallers({ ...call, symbol: args.symbol })).slice(0, args.limit)
-          case "plan": return client.queryPlan({ ...call, plan: args.plan })
+          case "search":
+            return client.querySearch({ ...call, query: args.query, limit: args.limit })
+          case "code":
+            return client.queryCode({
+              ...call,
+              pattern: args.query,
+              limit: args.limit,
+              pathFilter: args.path_filter,
+              fileType: args.file_type,
+              caseInsensitive: args.case_insensitive,
+            })
+          case "entities":
+            return (await client.queryEntities({ ...call, filePath: args.file_path })).slice(0, args.limit)
+          case "callers":
+            return (await client.queryCallers({ ...call, symbol: args.symbol })).slice(0, args.limit)
+          case "plan":
+            return client.queryPlan({ ...call, plan: args.plan })
           case "neighbors": {
             const graph = await client.queryNeighbors({ ...call, nodeId: args.node_id, depth: args.depth })
-            const edges = args.predicate === undefined ? graph.edges : graph.edges.filter((edge) => edge.kind === args.predicate)
+            const edges =
+              args.predicate === undefined ? graph.edges : graph.edges.filter((edge) => edge.kind === args.predicate)
             const endpoints = new Set(edges.flatMap((edge) => [edge.from_id, edge.to_id]))
-            const nodes = (args.predicate === undefined ? graph.nodes : graph.nodes.filter((node) => endpoints.has(node.id)))
-              .slice(0, args.limit)
+            const nodes = (
+              args.predicate === undefined ? graph.nodes : graph.nodes.filter((node) => endpoints.has(node.id))
+            ).slice(0, args.limit)
             const returnedIds = new Set([args.node_id, ...nodes.map((node) => node.id)])
-            return { nodes, edges: edges.filter((edge) => returnedIds.has(edge.from_id) && returnedIds.has(edge.to_id)) }
+            return {
+              nodes,
+              edges: edges.filter((edge) => returnedIds.has(edge.from_id) && returnedIds.has(edge.to_id)),
+            }
           }
-          default: { const unreachable: never = operation; return unreachable }
+          default: {
+            const unreachable: never = operation
+            return unreachable
+          }
         }
       }
       case "atomic_context": {
         const args = parse(tool, inputs.atomic_context, input)
         return context.retrieve({
-          scope, sessionId, signal, query: args.query, intentId: args.intent_id ?? assignedIntentId,
-          files: args.files, limit: args.limit, budgetChars: args.budget_chars,
+          scope,
+          sessionId,
+          signal,
+          query: args.query,
+          intentId: args.intent_id ?? assignedIntentId,
+          files: args.files,
+          limit: args.limit,
+          budgetChars: args.budget_chars,
         })
       }
       case "atomic_session": {
         const args = parse(tool, inputs.atomic_session, input)
         switch (args.operation) {
-          case "show": return client.sessionShow({ ...call, sessionId: args.session_id ?? sessionId })
-          case "status": return client.agentStatus(call)
-          case "attest_summary": return client.attestSummary({ ...call, view: args.view ?? scope.view, pending: args.pending })
-          default: { const unreachable: never = args; return unreachable }
+          case "show":
+            return client.sessionShow({ ...call, sessionId: args.session_id ?? sessionId })
+          case "status":
+            return client.agentStatus(call)
+          case "attest_summary":
+            return client.attestSummary({ ...call, view: args.view ?? scope.view, pending: args.pending })
+          default: {
+            const unreachable: never = args
+            return unreachable
+          }
         }
       }
       case "atomic_why":
@@ -106,32 +146,46 @@ export function createAtomicOperations(options: OperationsOptions) {
         const args = parse(tool, inputs.atomic_intent, input)
         const { operation } = args
         switch (operation) {
-          case "list": return client.intentList(call)
-          case "show": return client.intentShow({ ...call, id: args.intent_id })
-          case "validate": return client.intentValidate({ ...call, id: args.intent_id })
-          case "attest": return serialize(() => mutate(() => client.intentAttest({ ...call, id: args.intent_id })))
-          case "new": return serialize(async () => {
-            if (assignedIntentId !== undefined && args.kind === undefined) {
-              throw new AtomicError("ownership_mismatch", {
-                operation: "intent new",
-                sideEffectsPossible: false,
-                message: `This session already has intent ${assignedIntentId}; specify a kind to author another intent without replacing it.`,
-              })
-            }
-            const intent = await mutate(() => client.intentNew({ ...call, title: args.title, kind: args.kind }))
-            assignedIntentId ??= intent.id
-            return intent
-          })
-          case "start": return serialize(async () => {
-            const updated = await mutate(() => client.intentUpdateStatus({
-              ...call, id: args.intent_id, status: "in_progress", sessionId,
-            }))
-            assignedIntentId = updated.id
-            return updated
-          })
+          case "list":
+            return client.intentList(call)
+          case "show":
+            return client.intentShow({ ...call, id: args.intent_id })
+          case "validate":
+            return client.intentValidate({ ...call, id: args.intent_id })
+          case "attest":
+            return serialize(() => mutate(() => client.intentAttest({ ...call, id: args.intent_id })))
+          case "new":
+            return serialize(async () => {
+              if (assignedIntentId !== undefined && args.kind === undefined) {
+                throw new AtomicError("ownership_mismatch", {
+                  operation: "intent new",
+                  sideEffectsPossible: false,
+                  message: `This session already has intent ${assignedIntentId}; specify a kind to author another intent without replacing it.`,
+                })
+              }
+              const intent = await mutate(() => client.intentNew({ ...call, title: args.title, kind: args.kind }))
+              assignedIntentId ??= intent.id
+              return intent
+            })
+          case "start":
+            return serialize(async () => {
+              const updated = await mutate(() =>
+                client.intentUpdateStatus({
+                  ...call,
+                  id: args.intent_id,
+                  status: "in_progress",
+                  sessionId,
+                }),
+              )
+              assignedIntentId = updated.id
+              return updated
+            })
           case "submit_review":
             return serialize(() => submitAtomicIntentReview(client, { ...call, id: args.intent_id }, mutate))
-          default: { const unreachable: never = operation; return unreachable }
+          default: {
+            const unreachable: never = operation
+            return unreachable
+          }
         }
       }
       case "atomic_memory": {
@@ -140,9 +194,15 @@ export function createAtomicOperations(options: OperationsOptions) {
         if (args.operation === "show") return client.memoryShow({ ...call, id: args.memory_id })
         if (args.operation === "verify") return client.memoryVerify({ ...call, id: args.memory_id })
         return serialize(async () => {
-          const memory = await mutate(() => client.memoryNew({
-            ...call, kind: args.kind, text: args.text, derivedFrom: args.derived_from, about: args.about,
-          }))
+          const memory = await mutate(() =>
+            client.memoryNew({
+              ...call,
+              kind: args.kind,
+              text: args.text,
+              derivedFrom: args.derived_from,
+              about: args.about,
+            }),
+          )
           const target = { ...call, id: memory.id }
           let stage: "attest" | "validate" = "attest"
           try {

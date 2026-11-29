@@ -17,7 +17,11 @@ const hookEvents = {
   stop: "Stop",
   "session-end": "SessionEnd",
 } as const
-const id = z.string().min(1).max(128).regex(/^[\da-zA-Z_-]+$/)
+const id = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[\da-zA-Z_-]+$/)
 const hookInput = z.looseObject({
   session_id: id,
   cwd: z.string().refine((value) => isAbsolute(value) && !value.includes("\0")),
@@ -64,6 +68,7 @@ async function readJson(inline?: string): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"))
 }
 
+/** @public Entry used by the packaged skill launcher through dist/cli.js. */
 export async function main(args: readonly string[]): Promise<void> {
   const [command, name, scope, sessionId, inputFlag, inline, ...extra] = args
   try {
@@ -84,8 +89,13 @@ export async function main(args: readonly string[]): Promise<void> {
       process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`)
       return
     }
-    if (command !== "tool" || scope !== "--session-id" || extra.length > 0 ||
-        (inputFlag !== undefined && (inputFlag !== "--input-json" || inline === undefined))) throw invalidInput()
+    if (
+      command !== "tool" ||
+      scope !== "--session-id" ||
+      extra.length > 0 ||
+      (inputFlag !== undefined && (inputFlag !== "--input-json" || inline === undefined))
+    )
+      throw invalidInput()
     const session = id.safeParse(sessionId)
     const entry = Object.entries(atomicOperationInputs).find(([key]) => key === name)
     if (!session.success || !entry) throw invalidInput()
@@ -94,16 +104,25 @@ export async function main(args: readonly string[]): Promise<void> {
     if (!parsed.success) throw invalidInput()
     const mutation = atomicOperationMutates(tool, parsed.data)
     const result = await executeAtomicTool({
-      sessionId: session.data, tool, args: parsed.data, mutation, policy: readCodexAtomicPolicy(),
+      sessionId: session.data,
+      tool,
+      args: parsed.data,
+      mutation,
+      policy: readCodexAtomicPolicy(),
     })
-    process.stdout.write(`${JSON.stringify(
-      { ok: true, result: result ?? null },
-      (_key, value: unknown) => value instanceof AtomicError ? publicError(value) : value,
-    )}\n`)
+    process.stdout.write(
+      `${JSON.stringify({ ok: true, result: result ?? null }, (_key, value: unknown) =>
+        value instanceof AtomicError ? publicError(value) : value,
+      )}\n`,
+    )
   } catch (error) {
     if (command === "hook") return
-    const failure = error instanceof AtomicError ? error : error instanceof SyntaxError ? invalidInput() :
-      new AtomicError("command_failed", { operation: "Codex component", sideEffectsPossible: true })
+    const failure =
+      error instanceof AtomicError
+        ? error
+        : error instanceof SyntaxError
+          ? invalidInput()
+          : new AtomicError("command_failed", { operation: "Codex component", sideEffectsPossible: true })
     const details = command === "workspace" ? { message: failure.message } : {}
     process.stdout.write(`${JSON.stringify({ ok: false, error: { ...publicError(failure), ...details } })}\n`)
     process.exitCode = 1

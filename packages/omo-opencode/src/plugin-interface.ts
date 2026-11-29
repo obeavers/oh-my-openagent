@@ -54,7 +54,10 @@ export function createPluginInterface(args: {
   })
   const chatMessage = createChatMessageHandler({ ctx, pluginConfig, firstMessageVariantGate, hooks })
   const toolBefore = createToolExecuteBeforeHandler({
-    ctx, hooks, backgroundManager: managers.backgroundManager, atomicWhy: args.atomicWhy?.before,
+    ctx,
+    hooks,
+    backgroundManager: managers.backgroundManager,
+    atomicWhy: args.atomicWhy?.before,
   })
   const toolAfter = createToolExecuteAfterHandler({ ctx, hooks })
   const { atomicHooks } = args
@@ -90,10 +93,13 @@ export function createPluginInterface(args: {
       notify: (message) => showSkillSecurityNotice(ctx, message),
     }),
 
-    "chat.message": atomicHooks === undefined ? chatMessage : async (input, output) => {
-      await atomicHooks.onPrompt(input, output)
-      await chatMessage(input, output)
-    },
+    "chat.message":
+      atomicHooks === undefined
+        ? chatMessage
+        : async (input, output) => {
+            await atomicHooks.onPrompt(input, output)
+            await chatMessage(input, output)
+          },
 
     "experimental.chat.messages.transform": createMessagesTransformHandler({
       hooks,
@@ -156,15 +162,21 @@ export function createPluginInterface(args: {
       },
     }),
 
-    "tool.execute.before": atomicHooks === undefined ? toolBefore : async (input, output) => {
-      await toolBefore(input, output)
-      await atomicHooks.beforeTool(input, output)
-    },
+    "tool.execute.before":
+      atomicHooks === undefined
+        ? toolBefore
+        : async (input, output) => {
+            await toolBefore(input, output)
+            await atomicHooks.beforeTool(input, output)
+          },
 
-    "tool.execute.after": atomicHooks === undefined ? toolAfter : async (input, output) => {
-      await atomicHooks.afterTool(input, output)
-      await toolAfter(input, output)
-      await args.atomicWhy?.after(input, output)
-    },
+    "tool.execute.after":
+      atomicHooks === undefined
+        ? toolAfter
+        : async (input, output) => {
+            await atomicHooks.afterTool(input, output)
+            await toolAfter(input, output)
+            await args.atomicWhy?.after(input, output)
+          },
   }
 }
