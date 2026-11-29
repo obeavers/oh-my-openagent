@@ -32,6 +32,7 @@
     "packages/atomic-core/src/contracts/version.ts",
     "packages/atomic-core/src/edited-files.ts",
     "packages/atomic-core/src/errors.ts",
+    "packages/atomic-core/src/evidence.ts",
     "packages/atomic-core/src/executable.ts",
     "packages/atomic-core/src/index.ts",
     "packages/atomic-core/src/intent-kickoff.ts",

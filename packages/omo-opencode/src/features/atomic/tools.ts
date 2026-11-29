@@ -88,13 +88,31 @@ export function createAtomicToolsRecord(
   return {
     atomic_vcs: define(
       "atomic_vcs",
-      "Read Atomic status, diff, log, one recorded change with its provenance, or a view's review candidates.",
+      "Read Atomic history and review candidates, or capture, verify or render Merkle-pinned QA evidence.",
       {
-        operation: schema.enum(["status", "diff", "log", "change", "candidates"]),
+        operation: schema.enum([
+          "status",
+          "diff",
+          "log",
+          "change",
+          "candidates",
+          "evidence_manifest",
+          "evidence_verify",
+          "evidence_render",
+        ]),
         limit,
         change_hash: text.optional(),
         view: text.optional(),
         into: text.optional(),
+        evidence_dir: text.describe("Repository-relative subdirectory under .omo/evidence/.").optional(),
+        manifest: schema
+          .object({
+            view: text,
+            view_state: text,
+            change_hashes: list,
+            files: schema.array(schema.object({ path: text, sha256: text })),
+          })
+          .optional(),
       },
     ),
     atomic_query: define("atomic_query", "Search or navigate the Atomic knowledge graph.", {
