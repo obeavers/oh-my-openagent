@@ -17,7 +17,6 @@ import {
   probeAtomic,
   resolveAtomicWorkspaceCheckout,
   spawnAtomicProcess,
-  type AtomicContextReference,
   type AtomicWorkspaceOptions,
 } from "@oh-my-opencode/atomic-core"
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
@@ -26,7 +25,7 @@ import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
 import { readSessionAncestry } from "@oh-my-opencode/senpi-task"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { registerHostPlanCreation } from "../ulw-loop/host-create"
-import { composeAtomicPrompt } from "./prompt"
+import { createAtomicPromptHandler } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicTools } from "./tools"
@@ -83,20 +82,12 @@ export async function registerAtomicRuntime(
     vaultBudget: settings.context.enabled ? Math.min(1500, settings.context.budget_chars) : 0,
     warn: (code) => ctx.logger.warn("Atomic Why reference skipped", { code }),
   })
-  const service = createAtomicContextService({
+  const context = createAtomicContextService({
     client,
     policy: settings.context,
     warn: ({ code }) => ctx.logger.warn("Atomic vault context unavailable", { code }),
   })
   const sessions = new Map<string, ReturnType<typeof createAtomicOperations>>()
-  const preview = new Map<string, { readonly expiresAt: number; readonly value: AtomicContextReference }>()
-  const context = {
-    ...service,
-    invalidate(repository: string) {
-      preview.clear()
-      service.invalidate(repository)
-    },
-  }
   const lifetime = new AbortController()
   const edited = new Map<string, ReturnType<typeof createAtomicEditedFiles>>()
   const pendingEdits = new Map<string, { readonly tool: string; readonly input: unknown }>()
@@ -134,7 +125,13 @@ export async function registerAtomicRuntime(
     }
     return {
       operations,
-      scope: { cwd, repository: repositoryRoot, view: status.view, needsReindex: status.needs_reindex },
+      scope: {
+        cwd,
+        repository: repositoryRoot,
+        view: status.view,
+        state: status.state,
+        needsReindex: status.needs_reindex,
+      },
     }
   }
 
@@ -273,60 +270,36 @@ export async function registerAtomicRuntime(
   const warned = new Set<string>()
   pi.on(
     "before_agent_start",
-    async (event, eventCtx) => {
-      if (
-        typeof event !== "object" ||
-        event === null ||
-        !("systemPrompt" in event) ||
-        typeof event.systemPrompt !== "string"
-      ) {
-        return undefined
-      }
-      const surface = readAtomicSession(eventCtx)
-      if (surface === undefined || surface.cwd !== cwd || !settings.context.enabled) return undefined
-      const previous = event.systemPrompt
-      const render = (reference: AtomicContextReference | undefined) => {
-        const systemPrompt = composeAtomicPrompt(previous, reference)
-        return systemPrompt === previous ? undefined : { systemPrompt }
-      }
-      if ("preview" in event && event.preview === true) {
-        const cached = preview.get(surface.id)
-        return render(cached !== undefined && cached.expiresAt > Date.now() ? cached.value : undefined)
-      }
-      if (
-        !("trigger" in event) ||
-        event.trigger !== "prompt" ||
-        !("prompt" in event) ||
-        typeof event.prompt !== "string"
-      ) {
-        return render(undefined)
-      }
-      try {
-        const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(settings.context.timeout_ms)])
-        const { operations, scope } = await resolve(eventCtx, signal)
-        const reference = await context.inject({
-          scope,
-          signal,
-          sessionId: surface.id,
-          query: event.prompt.slice(0, 4096),
-          intentId: operations.assignedIntent(),
-          files: edited.get(surface.id)?.list() ?? [],
-        })
-        if (reference === undefined) {
-          preview.delete(surface.id)
-          return render(undefined)
+    createAtomicPromptHandler({
+      session(eventCtx) {
+        const surface = readAtomicSession(eventCtx)
+        return surface?.cwd === cwd ? surface : undefined
+      },
+      async lookup(query, surface, eventCtx) {
+        if (!settings.context.enabled) return undefined
+        try {
+          const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(settings.context.timeout_ms)])
+          const { operations, scope } = await resolve(eventCtx, signal)
+          const { role } = fields(pi.sessionContext)
+          return await context.inject({
+            scope,
+            signal,
+            sessionId: surface.id,
+            query,
+            role: typeof role === "string" ? role : undefined,
+            intentId: operations.assignedIntent(),
+            files: edited.get(surface.id)?.list() ?? [],
+          })
+        } catch (error) {
+          if (!(error instanceof AtomicError)) throw error
+          if (!warned.has(error.code)) {
+            warned.add(error.code)
+            ctx.logger.warn("Atomic prompt context skipped", { code: error.code })
+          }
+          return undefined
         }
-        preview.set(surface.id, { value: reference, expiresAt: Date.now() + settings.context.cache_ttl_ms })
-        return render(reference)
-      } catch (error) {
-        if (!(error instanceof AtomicError)) throw error
-        if (!warned.has(error.code)) {
-          warned.add(error.code)
-          ctx.logger.warn("Atomic prompt context skipped", { code: error.code })
-        }
-        return render(undefined)
-      }
-    },
+      },
+    }),
     { previewSafe: true, runs: "brain" },
   )
   pi.on("session_shutdown", (_event, eventCtx) => {
@@ -335,7 +308,6 @@ export async function registerAtomicRuntime(
     if (surface === undefined) return
     context.forgetSession(surface.id)
     sessions.delete(surface.id)
-    preview.delete(surface.id)
     edited.delete(surface.id)
   })
 }

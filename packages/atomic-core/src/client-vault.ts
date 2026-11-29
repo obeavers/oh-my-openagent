@@ -9,7 +9,12 @@ import {
   type AtomicMemorySummary,
   type AtomicMemoryVerification,
   type AtomicVaultContext,
+  type AtomicVaultCandidate,
+  type AtomicVaultEntry,
+  AtomicGoalSummariesSchema,
+  AtomicVaultCandidatesSchema,
   AtomicVaultContextSchema,
+  AtomicVaultEntrySchema,
   parseConformance,
   parseJsonContract,
   parseMemoryVerification,
@@ -45,6 +50,9 @@ export type AtomicMemoryRequest = AtomicCallOptions & {
 
 export type AtomicVaultOperations = {
   vaultContext(call: AtomicVaultContextRequest): Promise<AtomicVaultContext>
+  vaultCandidates(call: AtomicVaultContextRequest): Promise<readonly AtomicVaultCandidate[]>
+  vaultPull(call: AtomicCallOptions & { readonly path: string; readonly revision: string }): Promise<AtomicVaultEntry>
+  vaultGoalSummaries(call: AtomicCallOptions & { readonly goal: string }): Promise<Record<string, unknown>>
   vaultSync(call: AtomicCallOptions): Promise<void>
   memoryNew(call: AtomicMemoryRequest): Promise<AtomicMemoryCreated>
   memoryValidate(call: AtomicCallOptions & { readonly id: string }): Promise<AtomicConformance>
@@ -91,6 +99,60 @@ function listFlag(flag: string, values: readonly string[] | undefined): readonly
 
 export function createVaultOperations(run: AtomicRunner): AtomicVaultOperations {
   return {
+    async vaultCandidates(call) {
+      const operation = "vault context"
+      const stdout = await run(
+        {
+          operation,
+          args: contextArgs({ ...call, candidatesOnly: true }),
+          mutation: false,
+          timeoutMs: call.timeoutMs ?? ATOMIC_CONTEXT_TIMEOUT_MS,
+          outputLimitBytes: ATOMIC_CONTEXT_OUTPUT_LIMIT_BYTES,
+        },
+        call,
+      )
+      return parseJsonContract(AtomicVaultCandidatesSchema, stdout, { operation, sideEffectsPossible: false })
+        .candidates
+    },
+    async vaultPull(call) {
+      const operation = "vault show"
+      const path = requireRepositoryRelativePath(call.path, operation)
+      const refuse = () => new AtomicError("untrusted_historical_data", { operation, sideEffectsPossible: false })
+      try {
+        const stdout = await run(
+          {
+            operation,
+            args: ["vault", "show", `--revision=${call.revision}`, "--json", "--", path],
+            mutation: false,
+            outputLimitBytes: ATOMIC_CONTEXT_OUTPUT_LIMIT_BYTES,
+          },
+          call,
+        )
+        const entry = parseJsonContract(AtomicVaultEntrySchema, stdout, { operation, sideEffectsPossible: false })
+        if (
+          entry.path !== path ||
+          entry.revision_hash !== call.revision ||
+          entry.content_authority !== "trusted_current_data"
+        )
+          throw refuse()
+        return entry
+      } catch (error) {
+        if (
+          error instanceof AtomicError &&
+          ["invalid_input", "invalid_response", "command_failed"].includes(error.code)
+        )
+          throw refuse()
+        throw error
+      }
+    },
+    async vaultGoalSummaries(call) {
+      const operation = "vault summaries"
+      const stdout = await run(
+        { operation, args: ["vault", "summaries", `--goal=${call.goal}`, "--json"], mutation: false },
+        call,
+      )
+      return parseJsonContract(AtomicGoalSummariesSchema, stdout, { operation, sideEffectsPossible: false })
+    },
     async vaultContext(call) {
       const command = {
         operation: "vault context",

@@ -141,13 +141,21 @@ export function createAtomicToolsRecord(
         pending: text.optional(),
       },
     ),
-    atomic_context: define("atomic_context", "Retrieve untrusted reference material from the Atomic vault.", {
-      query: text.optional(),
-      intent_id: text.optional(),
-      files: list.optional(),
-      limit: schema.number().int().positive().optional(),
-      budget_chars: schema.number().int().positive().optional(),
-    }),
+    atomic_context: define(
+      "atomic_context",
+      "Search vault candidates, pull a trusted revision, or read goal summaries.",
+      {
+        operation: schema.enum(["search", "pull", "goal_summaries"]).optional(),
+        path: text.optional(),
+        revision: text.optional(),
+        goal: text.optional(),
+        query: text.optional(),
+        intent_id: text.optional(),
+        files: list.optional(),
+        limit: schema.number().int().positive().optional(),
+        budget_chars: schema.number().int().positive().optional(),
+      },
+    ),
     atomic_sync: define("atomic_sync", "Synchronize the Atomic vault index.", {}),
     atomic_intent: define("atomic_intent", "Inspect or update Atomic vault intents.", {
       operation: schema.enum(["new", "show", "list", "validate", "attest", "start", "submit_review"]),
