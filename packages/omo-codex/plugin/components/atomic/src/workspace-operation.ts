@@ -33,7 +33,14 @@ const teamLock = {
 }
 const request = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("policy") }),
-  z.strictObject({ operation: z.literal("validate"), ...owner, descriptor: AtomicWorkspaceDescriptorSchema }),
+  z.strictObject({
+    operation: z.literal("validate"),
+    team: owner.team,
+    members: z
+      .array(z.strictObject({ member: owner.member, descriptor: AtomicWorkspaceDescriptorSchema }))
+      .min(1)
+      .max(64),
+  }),
   z.strictObject({
     operation: z.literal("run"),
     ...teamLock,
@@ -86,8 +93,8 @@ export async function runWorkspace(
     throw new AtomicError("invalid_input", { operation: "Codex workspace", sideEffectsPossible: false })
   const input = parsed.data
   if (input.operation === "validate") {
-    assertWorkspaceOwner(input)
-    return input.descriptor
+    for (const entry of input.members) assertWorkspaceOwner({ team: input.team, ...entry })
+    return input.members.map((entry) => entry.descriptor)
   }
   const policy = readCodexAtomicPolicy()
   if (input.operation === "policy") return { enabled: policy.authorized && supportsAtomicSqlite() }
