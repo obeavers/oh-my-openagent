@@ -1,0 +1,46 @@
+import { isAbsolute, posix, relative, resolve, sep } from "node:path"
+
+const EDIT_TOOLS = new Set(["edit", "multiedit", "write", "patch", "apply_patch", "notebookedit"])
+const PATH_KEYS = ["filePath", "file_path", "path", "notebook_path"] as const
+const PATCH_HEADER = /^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm
+const DEFAULT_LIMIT = 8
+
+function candidates(input: unknown): string[] {
+  if (typeof input !== "object" || input === null) return []
+  const record: Record<string, unknown> = Object.fromEntries(Object.entries(input))
+  const found: string[] = []
+  for (const key of PATH_KEYS) {
+    const value = record[key]
+    if (typeof value === "string") found.push(value)
+  }
+  for (const value of Object.values(record)) {
+    if (typeof value !== "string" || !value.includes("*** ")) continue
+    for (const match of value.matchAll(PATCH_HEADER)) found.push((match[1] ?? match[2] ?? "").trim())
+  }
+  return found
+}
+
+function toRepositoryPath(repository: string, cwd: string, candidate: string): string | undefined {
+  if (candidate.length === 0 || candidate.includes("\0")) return undefined
+  const path = relative(repository, resolve(cwd, candidate))
+  if (path === "" || isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`)) return undefined
+  return path.split(sep).join(posix.sep)
+}
+
+export function createAtomicEditedFiles(limit = DEFAULT_LIMIT) {
+  let recent: string[] = []
+  return {
+    note(call: { readonly repository: string; readonly cwd: string; readonly tool: string; readonly input: unknown }) {
+      if (!EDIT_TOOLS.has(call.tool.toLowerCase())) return
+      const paths = candidates(call.input).flatMap((candidate) => {
+        const path = toRepositoryPath(call.repository, call.cwd, candidate)
+        return path === undefined ? [] : [path]
+      })
+      if (paths.length === 0) return
+      recent = [...new Set([...paths, ...recent])].slice(0, limit)
+    },
+    list: (): readonly string[] => recent,
+  }
+}
+
+export type AtomicEditedFiles = ReturnType<typeof createAtomicEditedFiles>

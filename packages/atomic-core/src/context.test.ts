@@ -43,6 +43,18 @@ test("coalesces matching context requests and refreshes them at TTL expiry", asy
   expect([beforeExpiry, requests.length]).toEqual([1, 2])
 })
 
+test("seeds edited files both as file candidates and as search terms", async () => {
+  // given
+  const { service, request, requests } = setup()
+  // when
+  await service.inject(request)
+  // then
+  expect(requests[0]?.args).toEqual([
+    "vault", "context", "--json", "--files=a.ts", "--files=b.ts", "--limit=5", "--budget-chars=256",
+    "--", "type checker", "a.ts", "b.ts",
+  ])
+})
+
 test("separates views and intents, then invalidates every view in the repository", async () => {
   // given
   const { service, request, requests } = setup()
