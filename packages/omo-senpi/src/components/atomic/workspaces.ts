@@ -83,6 +83,27 @@ export async function registerAtomicWorkspaces(
   return {
     service,
     settings: options.settings,
+    correlate: (parentSessionId) => (child) => {
+      child.on("session_start", async (_event, input) => {
+        const session = readAtomicSession(input)
+        if (!session || session.cwd !== options.cwd || options.resolveOwner(session) !== "omo") return
+        await client.dispatchHook({
+          cwd: session.cwd,
+          agent: "pi",
+          verb: "session-start",
+          timeoutMs: options.timeoutMs,
+          payload: {
+            cwd: session.cwd,
+            session_id: session.id,
+            parent_session_id: parentSessionId,
+            model: session.model,
+            provider: session.provider,
+            source: "startup",
+            timestamp: new Date().toISOString(),
+          },
+        })
+      })
+    },
     verifyMemberRecording: (descriptor, childSessionId, verifyRecorderStopped) =>
       workspaceRecordingReceipt(client, descriptor).verify(childSessionId, verifyRecorderStopped),
     recorder: (descriptor) => (child) => {

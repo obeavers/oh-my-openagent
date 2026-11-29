@@ -1,6 +1,7 @@
 import type { ToolDefinition } from "@code-yeongyu/senpi"
 import type { OmoConfig, OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
 import {
+  CURATED_READONLY_AGENT_NAMES,
   createHostGenerationView,
   createTaskLifecycle,
   type LifecycleDeps,
@@ -87,8 +88,14 @@ export function composeEngineHostWiring(input: EngineHostWiringInput): EngineHos
     sharedParentTools: input.sharedParentTools,
     settings,
     extensionFor(taskId) {
-      const descriptor = baseStore.load(taskId)?.workspace?.descriptor
-      return descriptor === undefined ? undefined : input.lifecycle.atomicWorkspace?.recorder(descriptor)
+      const atomic = input.lifecycle.atomicWorkspace
+      if (!atomic) return undefined
+      const record = baseStore.load(taskId)
+      if (record?.workspace) return atomic.recorder(record.workspace.descriptor)
+      if (record?.agent_type && CURATED_READONLY_AGENT_NAMES.has(record.agent_type)) {
+        return atomic.correlate?.(record.parent_session_id)
+      }
+      return undefined
     },
     kernelToolBindings: input.lifecycle.kernelToolBindings,
     agentDir: host.agentDir,

@@ -163,8 +163,14 @@ export async function registerAtomicRuntime(
         if (assigned || !ancestry.rootSessionId) return assigned
         try {
           return (
-            (await resolveAtomicWorkspaceCheckout({ home: homedir(), client, checkout: repositoryRoot }))?.work_item ??
-            (await receipts.read(ancestry.rootSessionId))
+            (
+              await resolveAtomicWorkspaceCheckout({
+                home: homedir(),
+                client,
+                checkout: repositoryRoot,
+                sandboxRoot: settings.isolation.sandbox_root,
+              })
+            )?.work_item ?? (await receipts.read(ancestry.rootSessionId))
           )
         } catch (error) {
           ctx.logger.warn("Atomic inherited intent unavailable", {
@@ -205,7 +211,12 @@ export async function registerAtomicRuntime(
       return owner
     }
     const home = homedir()
-    const childWorkspace = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
+    const childWorkspace = await resolveAtomicWorkspaceCheckout({
+      home,
+      client,
+      checkout: repositoryRoot,
+      sandboxRoot: settings.isolation.sandbox_root,
+    })
     const canonical = childWorkspace?.repository_root
     const repository = canonical ?? repositoryRoot
     const journal = await openAtomicRecordingJournal(
@@ -216,6 +227,8 @@ export async function registerAtomicRuntime(
     const serviceOptions: AtomicWorkspaceOptions = {
       authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
       home,
+      sandboxRoot: settings.isolation.sandbox_root,
+      timeoutMs: settings.isolation.timeout_ms,
       flushParent: async (sessionId) => recorder?.flushParent(sessionId) ?? false,
       settleParent: async (scope) => recorder?.settleParent({ repository, ...scope }) ?? false,
       recorderHealthy: async ({ sessionId, cwd, workspaceId }) => {

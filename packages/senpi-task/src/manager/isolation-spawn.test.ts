@@ -43,6 +43,7 @@ describe("isolated child spawn", () => {
           settings: {
             enabled: true,
             tasks: true,
+            subagents: true,
             teams: true,
             lease_seconds: 3600,
             timeout_ms: 30_000,
@@ -134,6 +135,7 @@ describe("isolated child spawn", () => {
             settings: {
               enabled: true,
               tasks: true,
+              subagents: true,
               teams: true,
               lease_seconds: 3600,
               timeout_ms: 30_000,
@@ -143,10 +145,10 @@ describe("isolated child spawn", () => {
             recorder: () => () => undefined,
           },
         })
-        const started = await startAndSettle(manager, isolatedSpec({ apply }))
+        const started = await startAndSettle(manager, isolatedSpec({ apply, isolated: undefined }))
         const descriptor = store.load(started.task_id)?.workspace?.descriptor
         if (descriptor === undefined) throw new Error("Missing persisted workspace")
-        await atomic.writeChange(descriptor.workspace_id)
+        await atomic.writeChange(descriptor.workspace_id, store.load(started.task_id)?.child_session_id)
         const wait = manager.waitFor(started.task_id)
         // when
         runner.settle(
