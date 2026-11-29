@@ -8,7 +8,7 @@ import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { readAtomicSession } from "./session"
 import { registerPiRecording } from "./recording"
 import { workspaceRecordingReceipt } from "./workspace-recording-receipt"
-import type { AtomicContextService, AtomicRecordingSession } from "@oh-my-opencode/atomic-core"
+import type { AtomicContextService, AtomicRecordingJournal, AtomicRecordingSession } from "@oh-my-opencode/atomic-core"
 
 type WorkspaceOptions = Parameters<typeof createAtomicWorkspaceService>[0]
 const parameters = Type.Object({
@@ -22,6 +22,8 @@ export async function registerAtomicWorkspaces(pi: SenpiExtensionAPI, ctx: Compo
   readonly cwd: string
   readonly context: AtomicContextService
   readonly timeoutMs: number
+  readonly drainMs: number
+  readonly journal: AtomicRecordingJournal
   readonly resolveOwner: (surface: NonNullable<ReturnType<typeof readAtomicSession>>) => AtomicRecordingSession["owner"]
 }): Promise<AtomicTaskWorkspacePort> {
   const { client, repositoryRoot } = options.service.authorization
@@ -71,7 +73,8 @@ export async function registerAtomicWorkspaces(pi: SenpiExtensionAPI, ctx: Compo
       workspaceRecordingReceipt(client, descriptor).verify(childSessionId, verifyRecorderStopped),
     recorder: (descriptor) => (child) => {
       registerPiRecording(child, {
-        client, context: options.context, logger: ctx.logger, checkout: repositoryRoot,
+        client, context: options.context, logger: ctx.logger, checkout: descriptor.sandbox_dir, repository: repositoryRoot,
+        journal: options.journal, drainMs: options.drainMs,
         expectedCwd: resolve(descriptor.sandbox_dir, descriptor.relative_cwd),
         timeoutMs: options.timeoutMs, acquireLock: service.acquireRecordingLock,
         resolveOwner: options.resolveOwner, awaitShutdown: true,

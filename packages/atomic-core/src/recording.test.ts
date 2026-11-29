@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test"
 
-import { createReplaySpawn, exited } from "./__fixtures__/replay-spawn"
+import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
 import { createAtomicClient } from "./client"
+import { AtomicAgentStatusSchema } from "./contracts"
 import { AtomicError } from "./errors"
 import { createAtomicRecordingCoordinator, type AtomicRecordingLock } from "./recording"
+import type { AtomicSpawnOutcome, AtomicSpawnRequest } from "./process"
 import { type AtomicRecordingSession, resolveAtomicRecordingOwner } from "./recording-session"
 
 const session = {
@@ -18,8 +20,12 @@ const session = {
 } satisfies AtomicRecordingSession
 const base = { agent: "opencode", payload: { session_id: session.sessionId }, turnId: "turn-a" } as const
 
-function setup(acquireLock: AtomicRecordingLock = async () => () => {}, output = exited("")) {
-  const replay = createReplaySpawn(() => output)
+function setup(
+  acquireLock: AtomicRecordingLock = async () => () => {},
+  respond: (request: AtomicSpawnRequest) => AtomicSpawnOutcome = () => exited(""),
+  onWarn?: () => void,
+) {
+  const replay = createReplaySpawn(respond)
   const client = createAtomicClient({
     executable: "atomic",
     environment: {},
@@ -32,7 +38,10 @@ function setup(acquireLock: AtomicRecordingLock = async () => () => {}, output =
     client,
     acquireLock,
     invalidateContext: (repository) => invalidations.push(repository),
-    warn: ({ error }) => warnings.push(error),
+    warn: ({ error }) => {
+      warnings.push(error)
+      onWarn?.()
+    },
   })
   return { coordinator, requests: replay.requests, invalidations, warnings }
 }
@@ -112,7 +121,7 @@ test("external ownership makes no lock acquisitions or recording spawns", async 
 
 const lockTimeout = () => new AtomicError("lock_timeout", { operation: "recording lock", sideEffectsPossible: false })
 
-test("a two-second lock timeout keeps the head ahead of later events", async () => {
+test("lock retries stay inside the event budget and preserve the head before 100 turns", async () => {
   // given
   const acquisitions: { checkout: string; timeoutMs: number }[] = []
   const { coordinator, requests } = setup(async ({ checkout, timeoutMs }) => {
@@ -123,11 +132,19 @@ test("a two-second lock timeout keeps the head ahead of later events", async () 
   coordinator.open(session)
   // when
   coordinator.enqueue(session, { ...base, verb: "session-start" })
-  coordinator.enqueue(session, { ...base, verb: "user-prompt" })
+  const turns = Array.from({ length: 100 }, (_, index) => `turn-${index}`)
+  for (const turnId of turns) {
+    const payload = { ...base.payload, turnId }
+    coordinator.enqueue(session, { ...base, turnId, payload, verb: "user-prompt" })
+    coordinator.enqueue(session, { ...base, turnId, payload, verb: "stop" })
+  }
   await coordinator.drain()
   // then
-  expect(acquisitions).toEqual(Array.from({ length: 3 }, () => ({ checkout: session.checkout, timeoutMs: 2000 })))
-  expect(requests.map(({ args }) => args[3])).toEqual(["session-start", "user-prompt"])
+  expect(acquisitions.length).toBe(202)
+  expect(acquisitions.every(({ checkout, timeoutMs }) => checkout === session.checkout && timeoutMs <= session.timeoutMs)).toBe(true)
+  expect(requests.map(({ args, stdin }) => [args[3], JSON.parse(stdin ?? "{}").turnId])).toEqual([
+    ["session-start", undefined], ...turns.flatMap((turnId) => [["user-prompt", turnId], ["stop", turnId]]),
+  ])
 })
 
 test("a bounded drain hands off queued work while a checkout stays locked", async () => {
@@ -142,18 +159,80 @@ test("a bounded drain hands off queued work while a checkout stays locked", asyn
   expect(requests).toHaveLength(0)
 })
 
-test("recording errors mark the repository unhealthy and warn once without a manual fallback", async () => {
+test("exhausted lock contention reports lock_timeout without dropping the head", async () => {
   // given
-  const { coordinator, requests, warnings, invalidations } = setup(undefined, exited("", 4, "hook failed"))
+  const { coordinator, requests, warnings } = setup(async () => { throw lockTimeout() })
+  const limited = { ...session, timeoutMs: 40 }
+  coordinator.open(limited)
+
+  // when
+  coordinator.enqueue(limited, { ...base, verb: "session-start" })
+  const flushed = await coordinator.flush(limited)
+  const pending = await coordinator.drain()
+
+  // then
+  expect(flushed).toBe(false)
+  expect(warnings).toEqual([expect.objectContaining({ code: "lock_timeout" })])
+  expect(requests).toEqual([])
+  expect(pending.map(({ event, state }) => [event.verb, state])).toEqual([["session-start", "queued"]])
+})
+
+test("an uncertain dispatch leaves the failed head and its followers pending in order", async () => {
+  // given
+  const { coordinator, requests, warnings, invalidations } = setup(undefined, () => exited("", 4, "hook failed"))
   coordinator.open(session)
   // when
   coordinator.enqueue(session, { ...base, verb: "session-start" })
   coordinator.enqueue(session, { ...base, verb: "user-prompt" })
   coordinator.enqueue(session, { ...base, verb: "stop" })
-  await coordinator.drain()
+  const pending = await coordinator.drain()
   // then
-  expect(coordinator.failure(session.repository)?.error).toMatchObject({ code: "command_failed" })
+  expect(coordinator.failure(session.repository, session.sessionId)?.error).toMatchObject({ code: "command_failed" })
   expect(warnings).toHaveLength(1)
   expect(invalidations).toEqual([])
-  expect(requests.map(({ args }) => args.slice(0, 2))).toEqual(Array.from({ length: 3 }, () => ["agent", "hooks"]))
+  expect(requests.map(({ args }) => args[3])).toEqual(["session-start"])
+  expect(pending.map(({ event, state }) => [event.verb, state])).toEqual([
+    ["session-start", "in_flight"], ["user-prompt", "queued"], ["stop", "queued"],
+  ])
+})
+
+test("the successful retry clears a safe failure for the affected session", async () => {
+  // given
+  const failed = Promise.withResolvers<void>()
+  let attempts = 0
+  const { coordinator } = setup(async () => {
+    if (++attempts === 1) throw new AtomicError("spawn_failed", { operation: "test dispatch", sideEffectsPossible: false })
+    return () => {}
+  }, ({ args }) => args[1] === "status" ? exited(readFixture("agent-status-session-json.txt")) : exited(""), failed.resolve)
+  coordinator.open(session)
+
+  // when
+  coordinator.enqueue(session, { ...base, verb: "session-start" })
+  await failed.promise
+  const duringFailure = await coordinator.isHealthy(session)
+  await coordinator.flush(session)
+
+  // then
+  expect([duringFailure, await coordinator.isHealthy(session), attempts]).toEqual([false, true, 2])
+})
+
+test("native hook failures affect the matching session until the verb reports success", async () => {
+  // given
+  const source = AtomicAgentStatusSchema.parse(JSON.parse(readFixture("agent-status-session-json.txt")))
+  const observed = source.hook_sessions?.[0]
+  if (observed === undefined) throw new Error("Missing native hook session fixture")
+  let outcome = "error"
+  const affected = { ...session, agent: "codex", sessionId: observed.session_id } as const
+  const { coordinator } = setup(undefined, () => exited(JSON.stringify({
+    ...source,
+    hook_sessions: [{ ...observed, health: { ...observed.health, verbs: { stop: { outcome } } } }],
+  })))
+
+  // when
+  const failing = await coordinator.isHealthy(affected)
+  const neighbor = await coordinator.isHealthy({ ...affected, sessionId: "neighbor" })
+  outcome = "ok"
+
+  // then
+  expect([failing, neighbor, await coordinator.isHealthy(affected)]).toEqual([false, true, true])
 })

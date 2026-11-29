@@ -8,12 +8,14 @@ import { log } from "../../shared/logger"
 
 const STALE_LOCK_MS = 300_000
 
-export const acquireOpenCodeAtomicRecordingLock: AtomicRecordingLock = async ({ checkout, signal }) => {
+export const acquireOpenCodeAtomicRecordingLock: AtomicRecordingLock = async ({ checkout, timeoutMs, signal }) => {
+  const deadline = performance.now() + timeoutMs
   const path = join(checkout, ".atomic", "omo-recording.lock")
   signal.throwIfAborted()
   const record = await buildLockRecord("omo-atomic")
-  if (!await publishLockRecord(path, record)) {
-    await reapStaleLock(path, STALE_LOCK_MS)
+  signal.throwIfAborted()
+  if (performance.now() >= deadline || !await publishLockRecord(path, record)) {
+    if (!signal.aborted && performance.now() < deadline) await reapStaleLock(path, STALE_LOCK_MS)
     throw new AtomicError("lock_timeout", { operation: "recording lock", sideEffectsPossible: false })
   }
   return () => {

@@ -30,15 +30,38 @@ export const AtomicAgentStatusSchema = z.object({
     z.object({ name: z.string(), display_name: z.string(), detected: z.boolean(), hooks_installed: z.boolean() }),
   ),
   sessions: z.array(
-    z.looseObject({ session_id: z.string(), agent_display_name: z.string(), active: z.boolean() }),
+    z.looseObject({ session_id: z.string(), agent_display_name: z.string(), active: z.boolean(), view: z.string().optional() }),
   ),
   totals: z.object({ sessions: z.number(), turns: z.number(), files_touched: z.number() }),
   hook_health: z
-    .array(z.looseObject({ name: z.string(), last_fired: z.string().nullable(), last_error: z.string().nullable() }))
+    .array(z.looseObject({
+      name: z.string(), last_fired: z.string().nullable(), last_error: z.string().nullable(),
+      failing_verbs: z.array(z.string()).optional(),
+    }))
     .optional(),
-  hook_sessions: z.array(z.looseObject({ agent: z.string(), session_id: z.string() })).optional(),
+  hook_sessions: z.array(z.looseObject({
+    agent: z.string(),
+    session_id: z.string(),
+    health: z.looseObject({
+      verbs: z.record(z.string(), z.looseObject({ outcome: z.string() })),
+    }),
+  })).optional(),
   silent_agents: z.array(z.string()).optional(),
 })
+
+export function atomicSessionHooksHealthy(
+  status: AtomicAgentStatus, scope: { readonly agent: AtomicHookAgent; readonly sessionId: string; readonly view?: string },
+): boolean {
+  // The agent-wide rollup may include a failure from a different session.
+  const ids = new Set([scope.sessionId])
+  if (scope.view !== undefined) {
+    for (const session of status.sessions) if (session.view === scope.view) ids.add(session.session_id)
+  }
+  return (status.hook_sessions ?? []).every((session) =>
+    session.agent !== scope.agent || !ids.has(session.session_id) ||
+    Object.values(session.health.verbs).every((verb) => verb.outcome === "ok"),
+  )
+}
 
 export const AtomicLifecycleStatusSchema = z.object({
   active: z.boolean(),

@@ -5,12 +5,12 @@ import { isAbsolute, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as z from "zod"
 import {
-  AtomicError, AtomicWorkspaceDescriptorSchema, createAtomicWorkspaceService, type AtomicWorkspaceDescriptor,
+  AtomicError, AtomicWorkspaceDescriptorSchema, checkAtomicRecordingHealth, createAtomicWorkspaceService, type AtomicWorkspaceDescriptor,
 } from "../../../../../atomic-core/src/index"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
 import { capability, startManagedCodex } from "./managed-codex"
-import { createLaunchReceipt, readLaunchReceipt, recordManagedHook } from "./managed-recording"
+import { codexManagedRecordingReceipts, createLaunchReceipt, readLaunchReceipt, recordManagedHook } from "./managed-recording"
 import { probeCodexAtomic } from "./runtime-probe"
 import { runAtomicHook } from "./runtime"
 import { ownsWorkspaceSession, workspaceOwnerSession } from "./workspace-owner"
@@ -86,7 +86,14 @@ export async function runWorkspace(
   const recorderEligible = policy.settings.recording.enabled && policy.settings.recording.owner !== "external" &&
     probe.capabilities.recording && !probe.hookInstalledAgents.includes("codex")
   const service = await createAtomicWorkspaceService({
-    home: homedir(), authorization: probe, recorderHealthy: () => recorderEligible,
+    home: homedir(), authorization: probe,
+    recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
+      if (!recorderEligible) return false
+      const receipts = workspaceId === undefined ? [] : (await codexManagedRecordingReceipts(repository))
+        .filter((receipt) => receipt.workspace === workspaceId)
+      if (workspaceId !== undefined && receipts.length !== 1 || receipts.some((receipt) => receipt.pending !== undefined)) return false
+      return checkAtomicRecordingHealth(probe.client, { cwd, agent: "codex", sessionId: receipts[0]?.session ?? sessionId })
+    },
     invalidateContext: () => undefined, warn: (message) => process.stderr.write(`${message}\n`),
     ownerProbe: {
       async pidAlive(pid, start) {

@@ -14,6 +14,7 @@ export type AtomicWorkspaceRequest = {
   readonly sourceView?: string
   readonly targetView?: string
   readonly sessionId: string
+  readonly recorderSessionId?: string
   readonly executor: AtomicWorkspaceDescriptor["executor"]
   /** The lead's already-started intent. Creation never authors or updates it. */
   readonly workItem: string

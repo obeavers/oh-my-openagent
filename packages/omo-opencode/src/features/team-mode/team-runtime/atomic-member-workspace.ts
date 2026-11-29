@@ -53,6 +53,7 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
       prepare: () => service.prepare({
         // Atomic lifecycle begin replaces the previous run for the same owner session.
         cwd, sourceView: scope.view, targetView: scope.view, sessionId: `${lifecycleSessionPrefix(leadSessionId)}${randomUUID()}`,
+        recorderSessionId: leadSessionId,
         executor: "opencode", workItem, leaseSeconds: runtime.leaseSeconds,
       }),
     }

@@ -1,4 +1,5 @@
 import {
+  codexManagedRecordingReceipts,
   codexRecordingState,
   inspectCodexAtomicAdoption,
   probeCodexAtomic,
@@ -28,8 +29,10 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
   const status = await probe.client.status({ cwd }).catch(() => undefined)
   const owner = codexRecordingState(policy)
   const adoption = status && await inspectCodexAtomicAdoption(probe.repositoryRoot, status)
+  const receipts = await codexManagedRecordingReceipts(probe.repositoryRoot).catch(() => undefined)
+  const pending = receipts?.filter((receipt) => receipt.pending !== undefined)
   return {
-    name, status: owner === "disabled" && status && !status.needs_reindex && probe.identity === "present" ? "pass" : "warn",
+    name, status: owner === "disabled" && status && !status.needs_reindex && probe.identity === "present" && pending?.length === 0 ? "pass" : "warn",
     message: "Atomic context and semantic operations are available.",
     details: [
       authorization, ...diagnostics,
@@ -41,7 +44,11 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
       `Platform capability: ${probe.capabilities.mutations ? "reads and semantic writes" : "read-only"}`,
       `Recording owner: ${owner === "disabled" ? "disabled" : "unavailable (recording_owner_unknown)"}`,
       ...(owner === "disabled" ? [] : ["Effective recorder collisions cannot be verified. OmO does not record. Attribution from external recorders in a shared checkout may be approximate."]),
-      "Retained workspaces: not managed by this component.",
+      ...(pending === undefined ? ["Codex managed recording receipts unavailable."] : [
+        `Atomic managed Codex receipts for ${probe.repositoryRoot}: queued=0, in_flight=${pending.length}`,
+        ...pending.map((receipt) => `Unresolved ${receipt.pending} for ${receipt.session}: ${receipt.path}`),
+        ...(pending.length > 0 ? ["Managed receipts store keys, not payloads. Automatic replay is unavailable."] : []),
+      ]),
       ...(adoption ? [
         `Git-tracked files not recorded by Atomic: ${adoption.unrecordedCount}`,
         ...(adoption.unrecordedCount ? ["To adopt files manually, use atomic add then atomic record, or atomic git import for Git history."] : []),

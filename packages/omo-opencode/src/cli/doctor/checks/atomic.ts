@@ -6,6 +6,7 @@ import { findInstalledOpenCodeRecorder, openCodeRecordingOwner } from "../../../
 import { loadOmoOpenCodeConfigChain } from "../../../plugin-config/omo-config-chain"
 import { loadOpencodePlugins } from "../../../shared/load-opencode-plugins"
 import type { CheckResult } from "../framework/types"
+import { atomicRecordingDetails } from "./atomic-recording"
 
 const name = "Atomic"
 const run = promisify(execFile)
@@ -70,6 +71,14 @@ export async function checkAtomic(): Promise<CheckResult> {
   if (status?.needs_reindex) issues.push({
     title: "stale_index", description: "Vault context injection is paused until the index is current.", severity: "warning",
   })
+  const recording = await atomicRecordingDetails(ready.repositoryRoot).catch((error: unknown) => {
+    issues.push({ title: "recording_journal_unavailable", description: String(error), severity: "warning" })
+    return undefined
+  })
+  if (recording?.unresolved) issues.push({
+    title: "recording_pending", description: `${recording.unresolved} Atomic recording entries remain in the journals. Run doctor --verbose for details.`,
+    severity: "warning",
+  })
   return {
     name, status: issues.length === 0 ? "pass" : "warn", message: "Atomic capability checked without writing.",
     issues,
@@ -79,6 +88,7 @@ export async function checkAtomic(): Promise<CheckResult> {
       `Identity: ${ready.identity}`, `Recording owner (local configuration): ${owner}`,
       `Index stale: ${status?.needs_reindex ?? "unknown"}`, `Platform: ${process.platform}`,
       "Recording attribution in a shared checkout is approximate.",
+      ...recording?.details ?? [],
       ...(status === undefined ? [] : await gitAdoption(ready.repositoryRoot,
         new Set(status.entries.filter((entry) => entry.status === "untracked").map((entry) => entry.path)))),
     ],

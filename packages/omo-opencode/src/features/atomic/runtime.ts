@@ -1,9 +1,12 @@
 import {
   AtomicError,
+  atomicRecordingJournalPath,
+  checkAtomicRecordingHealth,
   createAtomicContextService,
   createAtomicOperations,
   createAtomicWorkspaceService,
   probeAtomic,
+  openAtomicRecordingJournal,
   resolveAtomicWorkspaceForCwd,
   spawnAtomicProcess,
   type AtomicErrorCode,
@@ -34,6 +37,8 @@ export type ActiveAtomicRuntime = {
   readonly scope: (cwd: string, signal?: AbortSignal) => Promise<AtomicContextScope & { workspace?: AtomicWorkspaceDescriptor }>
   readonly workspaceService: () => Promise<AtomicWorkspaceService>
   readonly workspaceActive: boolean
+  readonly recordingJournal: () => ReturnType<typeof openAtomicRecordingJournal>
+  readonly recordingHealth: (key: string, check: (sessionId: string, cwd: string) => Promise<boolean>) => void
   readonly teamIsolation: boolean
   readonly leaseSeconds: number
   readonly isSandbox: boolean
@@ -83,10 +88,24 @@ export async function createOpenCodeAtomicRuntime(
   })
   const operations = new Map<string, Promise<ReturnType<typeof createAtomicOperations>>>()
   let service: Promise<AtomicWorkspaceService> | undefined
+  let journal: ReturnType<typeof openAtomicRecordingJournal> | undefined
+  const recordingJournal = () => journal ??= openAtomicRecordingJournal(atomicRecordingJournalPath("opencode"))
+  const recordingHealth = new Map<string, (sessionId: string, cwd: string) => Promise<boolean>>()
   const workspaceService = () => service ??= createAtomicWorkspaceService({
     authorization: { ...ready, repositoryRoot },
     home,
-    recorderHealthy: () => settings.recording.enabled && recordingHookEnabled,
+    recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
+      if (!settings.recording.enabled || !recordingHookEnabled) return false
+      const scope = { cwd, agent: "opencode", sessionId, view: workspaceId } as const
+      const check = recordingHealth.get(sessionId) ?? recordingHealth.get(repositoryRoot)
+      if (!(check === undefined || workspaceId !== undefined
+        ? await checkAtomicRecordingHealth(client, scope) : await check(sessionId, cwd))) return false
+      return !(await recordingJournal()).entries(repositoryRoot).some((entry) =>
+        workspaceId === undefined
+          ? entry.session.sessionId === sessionId && entry.state === "in_flight" && !entry.dispatchingHere
+          : entry.session.checkout === cwd,
+      )
+    },
     invalidateContext: context.invalidate,
     warn: (message) => log("[atomic] OpenCode workspace", { message }),
   })
@@ -127,7 +146,8 @@ export async function createOpenCodeAtomicRuntime(
   const isolation = readTeamIsolation(settings)
   return {
     kind: "active" as const, ready: { ...ready, repositoryRoot }, settings, context, scope, sessionOperations, mutationRefusal,
-    workspaceService, leaseSeconds: isolation.leaseSeconds, isSandbox: binding.kind === "registered",
+    workspaceService, recordingJournal, recordingHealth: (key, check) => { recordingHealth.set(key, check) },
+    leaseSeconds: isolation.leaseSeconds, isSandbox: binding.kind === "registered",
     checkoutRoot: binding.kind === "registered" ? binding.descriptor.sandbox_dir : repositoryRoot,
     teamIsolation: isolation.enabled,
     workspaceActive: isolation.enabled && settings.recording.enabled && recordingHookEnabled && mutationRefusal === undefined,

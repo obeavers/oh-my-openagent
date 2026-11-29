@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import type { AtomicPendingRecording } from "@oh-my-opencode/atomic-core"
+import { atomicRecordingJournalPath, openAtomicRecordingJournal } from "@oh-my-opencode/atomic-core"
 import { log } from "../../shared/logger"
 
 function stateRoot() {
@@ -40,8 +40,11 @@ export function saveIntentAssignment(repository: string, sessionId: string, inte
   return writeState("intent", assignmentName(repository, sessionId), intentId)
 }
 
-export async function persistAtomicRecording(pending: readonly AtomicPendingRecording[]): Promise<void> {
-  if (pending.length === 0) return
-  // An in-flight event might already have changed the graph. Leave it for reconciliation.
-  await writeState("recording", `${randomUUID()}.json`, pending)
+export async function resolveAtomicRecording(agent: "opencode" | "pi", repository: string, id: number): Promise<boolean> {
+  const journal = await openAtomicRecordingJournal(atomicRecordingJournalPath(agent), null)
+  try {
+    return journal.entries(repository).some((entry) => entry.id === id && entry.session.agent === agent) && await journal.resolve(id)
+  } finally {
+    journal.close()
+  }
 }

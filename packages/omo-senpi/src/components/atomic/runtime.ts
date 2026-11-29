@@ -1,21 +1,27 @@
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   AtomicError,
+  atomicRecordingJournalPath,
+  checkAtomicRecordingHealth,
   createAtomicContextService,
   createAtomicEditedFiles,
   createAtomicOperations,
   createAtomicWorkspaceService,
   OMO_ATOMIC_SKILL_PATH,
+  openAtomicRecordingJournal,
   probeAtomic,
   resolveAtomicWorkspaceCheckout,
   spawnAtomicProcess,
   type AtomicContextReference,
+  type AtomicWorkspaceOptions,
 } from "@oh-my-opencode/atomic-core"
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
+import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { composeAtomicPrompt } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
@@ -28,6 +34,8 @@ const ENV_KEYS = [
   "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
 ] as const
 const SKILL_NAME = "omo-atomic"
+// F3 measured a paired Stop plus session-end p99 of 2381.93 ms.
+const DRAIN_MS = 3500
 const packagedSkill = fileURLToPath(new URL("./atomic/omo-atomic/SKILL.md", import.meta.url))
 
 export async function registerAtomicRuntime(
@@ -124,25 +132,41 @@ export async function registerAtomicRuntime(
     const home = homedir()
     const childWorkspace = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
     const canonical = childWorkspace?.repository_root
-    const serviceOptions = {
+    const repository = canonical ?? repositoryRoot
+    const journal = await openAtomicRecordingJournal(atomicRecordingJournalPath("pi"), join(resolveAgentHome({ env: process.env }), "atomic-recording"))
+    let recorder: ReturnType<typeof registerPiRecording> | undefined
+    const serviceOptions: AtomicWorkspaceOptions = {
       authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
       home,
-      recorderHealthy: () => owner === "omo" || owner === "external",
+      recorderHealthy: async ({ sessionId, cwd, workspaceId }) => {
+        if (owner !== "omo" && owner !== "external") return false
+        const healthy = recorder === undefined || workspaceId !== undefined
+          ? await checkAtomicRecordingHealth(client, { agent: "pi", sessionId, cwd, view: workspaceId })
+          : await recorder.isHealthy(sessionId, cwd)
+        return healthy && !journal.entries(repository).some((entry) =>
+          workspaceId === undefined
+            ? entry.session.sessionId === sessionId && entry.state === "in_flight" && !entry.dispatchingHere
+            : entry.session.checkout === cwd,
+        )
+      },
       invalidateContext: context.invalidate,
       warn: (message: string) => ctx.logger.warn(message),
     }
     const workspace = canonical === undefined ? await registerAtomicWorkspaces(pi, ctx, {
       cwd, context, settings: settings.isolation, service: serviceOptions, timeoutMs: settings.recording.timeout_ms,
+      journal, drainMs: DRAIN_MS,
       resolveOwner: (surface) => atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions),
     }) : undefined
     if (workspace !== undefined) ctx.atomicWorkspace = workspace
     const lockService = workspace?.service ?? await createAtomicWorkspaceService(serviceOptions)
-    ctx.finishAtomicShutdown = registerPiRecording(pi, {
-      client, context, checkout: canonical ?? repositoryRoot, timeoutMs: settings.recording.timeout_ms, logger: ctx.logger,
+    recorder = registerPiRecording(pi, {
+      client, context, checkout: repositoryRoot, repository, journal, drainMs: DRAIN_MS,
+      timeoutMs: settings.recording.timeout_ms, logger: ctx.logger,
       resolveOwner, acquireLock: lockService.acquireRecordingLock,
       ...(canonical === undefined ? {} : { awaitShutdown: true }),
       ...(childWorkspace === undefined ? {} : { receipt: workspaceRecordingReceipt(client, childWorkspace) }),
     })
+    ctx.finishAtomicShutdown = recorder.finish
   }
 
   const warned = new Set<string>()

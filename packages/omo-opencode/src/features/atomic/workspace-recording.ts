@@ -7,7 +7,7 @@ import {
 import { log } from "../../shared/logger"
 import { createInternalAgentTextPart } from "../../shared"
 import type { ActiveAtomicRuntime } from "./runtime"
-import { persistAtomicRecording } from "./session-state"
+import { acquireOpenCodeAtomicRecordingLock } from "./recording-lock"
 
 type DrainReceipt =
   | { readonly kind: "drained"; readonly verbs: readonly AtomicRecordingEvent["verb"][] }
@@ -27,26 +27,42 @@ export function takeWorkspaceBootstrap(sessionId: string, text: readonly string[
   return prompt
 }
 
-function createLane(runtime: ActiveAtomicRuntime, session: AtomicRecordingSession, workspace: AtomicWorkspaceDescriptor) {
+function createLane(runtime: ActiveAtomicRuntime, session: AtomicRecordingSession, workspace: AtomicWorkspaceDescriptor, journal: Awaited<ReturnType<ActiveAtomicRuntime["recordingJournal"]>>) {
   const verbs: AtomicRecordingEvent["verb"][] = []
   let draining: Promise<DrainReceipt> | undefined
   let turnOpen = false
   let ended = false
   const coordinator = createAtomicRecordingCoordinator({
+    journal,
     client: {
+      agentStatus: runtime.ready.client.agentStatus,
       async dispatchHook(call) {
         const result = await runtime.ready.client.dispatchHook(call)
         verbs.push(call.verb)
         return result
       },
     },
-    acquireLock: async (request) => (await runtime.workspaceService()).acquireRecordingLock(request),
+    acquireLock: async (request) => {
+      const start = performance.now()
+      const release = await acquireOpenCodeAtomicRecordingLock(request)
+      try {
+        const lock = await (await runtime.workspaceService()).acquireRecordingLock({
+          ...request, timeoutMs: Math.max(0, request.timeoutMs - (performance.now() - start)),
+        })
+        return () => { lock(); release() }
+      } catch (error) {
+        release()
+        throw error
+      }
+    },
     invalidateContext: runtime.context.invalidate,
     warn: ({ error }) => log("[atomic] sandbox recording failed", {
       workspaceId: workspace.workspace_id, error: error instanceof Error ? error.name : "unknown",
     }),
   })
+  coordinator.restore(session.repository, session.checkout)
   coordinator.open(session)
+  runtime.recordingHealth(session.sessionId, () => coordinator.isHealthy(session))
   return {
     workspaceId: workspace.workspace_id,
     enqueue(event: AtomicRecordingEvent) {
@@ -63,10 +79,9 @@ function createLane(runtime: ActiveAtomicRuntime, session: AtomicRecordingSessio
           payload: { session_id: session.sessionId, cwd: session.cwd, timestamp: new Date().toISOString(), reason: "workspace-settled" },
         })
       }
-      draining ??= coordinator.drain(timeoutMs).then(async (pending) => {
-        await persistAtomicRecording(pending)
+      draining ??= coordinator.drain(timeoutMs).then((pending) => {
         if (pending.length > 0) return { kind: "not_settled", reason: "recorder_timeout" }
-        if (coordinator.failure(session.repository) || coordinator.correlation(session) !== "complete") {
+        if (coordinator.failure(session.repository, session.sessionId) || coordinator.correlation(session) !== "complete") {
           return { kind: "not_settled", reason: "recorder_failed" }
         }
         if (turnOpen || !verbs.includes("session-start") || !verbs.includes("session-end")) {
@@ -79,12 +94,15 @@ function createLane(runtime: ActiveAtomicRuntime, session: AtomicRecordingSessio
   }
 }
 
-export function bindWorkspaceRecording(
+export async function bindWorkspaceRecording(
   runtime: ActiveAtomicRuntime, session: AtomicRecordingSession, workspace: AtomicWorkspaceDescriptor,
 ) {
   const existing = lanes.get(session.sessionId)
   if (existing !== undefined) return existing.workspaceId === workspace.workspace_id ? existing : undefined
-  const lane = createLane(runtime, session, workspace)
+  const journal = await runtime.recordingJournal()
+  const raced = lanes.get(session.sessionId)
+  if (raced !== undefined) return raced.workspaceId === workspace.workspace_id ? raced : undefined
+  const lane = createLane(runtime, { ...session, checkout: workspace.sandbox_dir }, workspace, journal)
   lanes.set(session.sessionId, lane)
   return lane
 }
