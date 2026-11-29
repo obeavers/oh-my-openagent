@@ -22,6 +22,7 @@ export const MAIN_SCRIPT = {
 }
 
 export const MAIN_SPAWN_SCRIPT = {
+  rpcParent: true,
   childSteps: [{ type: "text", text: CHILD_FIRST }],
   parentSteps: [
     {
