@@ -49,6 +49,7 @@ export async function allocateWorkspace(
     (run.run.owner !== request.recorderSessionId || run.run.intent !== request.workItem || run.run.lead !== source.view)
   )
     throw workspaceError("ownership_mismatch", "allocate", "Run binding does not match the parent.")
+  if (run?.run.settling) throw workspaceError("invalid_input", "allocate", "The run was submitted for lead promotion.")
   if (run && request.predecessorWorkspaces) await verifyPredecessors(store, run.run, request.predecessorWorkspaces)
   const sourceView = run?.view ?? request.sourceView ?? source.view
   if ((await realpath(source.repository_root)) !== repository || source.view !== (run?.run.lead ?? sourceView)) {
@@ -108,7 +109,7 @@ export async function allocateWorkspace(
     phase: "allocating",
     operation_id: randomUUID(),
     base_state: run?.run.state ?? source.state,
-    ...(request.runId ? { run_id: request.runId } : {}),
+    ...(run ? { run_id: run.run.id, run_base_count: run.run.hashes.length } : {}),
     session_id: request.sessionId,
     executor: request.executor,
     work_item: request.workItem,

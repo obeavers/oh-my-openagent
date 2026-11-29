@@ -62,6 +62,7 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
   lifecycle_ended: z.boolean(),
   lifecycle_receipt: LifecycleReceiptSchema.optional(),
   base_state: atomicHash,
+  run_base_count: z.number().int().nonnegative().optional(),
   run_id: z.string().optional(),
   stopped_source: z
     .strictObject({
@@ -85,6 +86,7 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
     "indeterminate",
   ]),
   operation_id: z.uuid(),
+  integration_before: atomicHash.optional(),
   integrated_generation: atomicHash.optional(),
   promoted_generation: atomicHash.optional(),
   retained_reason: z.string().optional(),

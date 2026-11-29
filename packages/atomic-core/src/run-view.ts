@@ -15,6 +15,9 @@ const Run = z.object({
   intent: z.string(),
   lead: z.string(),
   state: atomicHash,
+  fork: atomicHash.optional(),
+  promotion: z.enum(["manual", "on_success"]).optional(),
+  settling: atomicHash.optional(),
   hashes: z.array(atomicHash),
   files: z.array(z.tuple([z.string(), z.string()])),
 })
@@ -28,7 +31,13 @@ function paths(store: WorkspaceStore, id: string) {
   const base = join(store.roots.sandboxes, view)
   return { view, base, cwd: join(base, "tree"), file: join(base, "run.json") }
 }
-export type RunBinding = { runId: string; sessionId: string; workItem: string; cwd: string }
+export type RunBinding = {
+  runId: string
+  sessionId: string
+  workItem: string
+  cwd: string
+  promotion?: "manual" | "on_success"
+}
 
 export async function createRunView(client: AtomicClient, store: WorkspaceStore, input: RunBinding) {
   const path = paths(store, input.runId)
@@ -54,6 +63,7 @@ export async function createRunView(client: AtomicClient, store: WorkspaceStore,
     owner: input.sessionId,
     intent: input.workItem,
     lead: lead.view,
+    ...(input.promotion ? { promotion: input.promotion, fork: lead.state } : {}),
     ...graph,
     files: [],
   })
@@ -61,7 +71,7 @@ export async function createRunView(client: AtomicClient, store: WorkspaceStore,
   return path.view
 }
 
-export async function loadRunView(client: AtomicClient, store: WorkspaceStore, id: string) {
+async function readOwnedRun(client: AtomicClient, store: WorkspaceStore, id: string) {
   const path = paths(store, id)
   const repo = store.roots.repository
   if (!(await directory(path.base)) || !(await directory(path.cwd))) refuse("The owned run checkout is missing.")
@@ -78,16 +88,22 @@ export async function loadRunView(client: AtomicClient, store: WorkspaceStore, i
     listing.current_view === path.view ||
     listing.repository_root !== repo ||
     entry?.scope !== "draft" ||
-    entry.parent !== run.lead ||
-    entry.state !== run.state
+    entry.parent !== run.lead
   )
     refuse("The integration target is not the registered OMO draft.")
-  const graph = await viewSnapshot(client, repo, path.view, { ...run })
+  return { ...path, run }
+}
+
+export async function loadRunView(client: AtomicClient, store: WorkspaceStore, id: string) {
+  const path = await readOwnedRun(client, store, id)
+  const { run } = path
+  const graph = await viewSnapshot(client, store.roots.repository, path.view, run)
   const status = await client.status({ cwd: path.cwd })
   if (
     status.repository_root !== path.cwd ||
     status.view !== path.view ||
     status.state !== run.state ||
+    graph.state !== run.state ||
     !status.clean ||
     status.entries.length ||
     !sameSet(run.hashes, graph.hashes)
@@ -103,6 +119,7 @@ export async function verifyPredecessors(store: WorkspaceStore, run: Run, ids: r
   for (const id of ids) {
     const child = await store.load(id)
     if (
+      child.phase !== "integrated" ||
       child.run_id !== run.id ||
       !child.stopped_source ||
       !child.lifecycle_receipt ||
@@ -153,15 +170,28 @@ export async function admitRunChild(client: AtomicClient, descriptor: AtomicWork
 export async function integrateRunChild(client: AtomicClient, store: WorkspaceStore, item: AtomicWorkspaceDescriptor) {
   const receipt = item.lifecycle_receipt
   const source = item.stopped_source
-  if (!item.run_id || !item.lifecycle_ended || item.phase !== "stopped" || !receipt || !source)
+  const recovering = item.phase === "promoting" && item.integration_before !== undefined
+  if (!item.run_id || !item.lifecycle_ended || (!recovering && item.phase !== "stopped") || !receipt || !source)
     refuse("Run integration requires a settled child receipt.")
-  const target = await loadRunView(client, store, item.run_id)
+  const target = await (recovering ? readOwnedRun : loadRunView)(client, store, item.run_id)
   if (item.target_view !== target.view || item.source_view !== target.view || item.work_item !== target.run.intent)
     refuse("Child belongs to a different run.")
   const cwd = item.repository_root
   const commands = client[workspaceCommands]
   const graph = await viewSnapshot(client, cwd, item.view, source)
   const status = await verifiedSandbox(client, item)
+  if (recovering && target.run.state !== item.integration_before) {
+    // The run receipt was committed before the child descriptor. Recheck it without writing the graph.
+    await loadRunView(client, store, item.run_id)
+    if (
+      graph.state !== source.state ||
+      !sameSet(graph.hashes, source.hashes) ||
+      !receipt.change_hashes.every((h) => target.run.hashes.includes(h)) ||
+      !source.files.every(([p]) => target.run.files.some(([q]) => p === q))
+    )
+      refuse("The run receipt does not include the interrupted child.")
+    return store.save({ ...item, phase: "integrated", integrated_generation: source.state })
+  }
   const hashes = graph.hashes.filter((h) => !target.run.hashes.includes(h)).reverse()
   const targetOnly = target.run.hashes.filter((h) => !source.hashes.includes(h))
   const siblingPaths = new Set(await reviewedPaths(client, cwd, targetOnly))
@@ -184,9 +214,22 @@ export async function integrateRunChild(client: AtomicClient, store: WorkspaceSt
   )
     refuse("Source, lifecycle or target evidence changed before insertion.")
   // A crash after this durable marker requires reconciliation, not a retry against an unknown graph.
-  await store.save({ ...item, phase: "promoting" })
-  if (hashes.length)
-    await commands.insertReviewed({ cwd: target.cwd, target: target.view, view: item.view, exact: true, hashes })
+  if (!recovering) await store.save({ ...item, phase: "promoting", integration_before: target.run.state })
+  if (recovering && hashes.length && (await viewSnapshot(client, cwd, target.view)).state === target.run.state) {
+    await loadRunView(client, store, item.run_id)
+    return store.save({ ...item, phase: "indeterminate", retained_reason: "run_insert_not_verified" })
+  }
+  if (!recovering && hashes.length) {
+    try {
+      await commands.insertReviewed({ cwd: target.cwd, target: target.view, view: item.view, exact: true, hashes })
+    } catch (error) {
+      // Only release the interrupted-insert fence when the old run graph and checkout still verify.
+      await loadRunView(client, store, item.run_id)
+      if (!(await commands.conflicts({ cwd: target.cwd })).length)
+        await store.save({ ...item, phase: "indeterminate", retained_reason: "run_insert_not_verified" })
+      throw error
+    }
+  }
   const after = await viewSnapshot(client, cwd, target.view)
   if (
     !sameSet(after.hashes, [...target.run.hashes, ...hashes]) ||
