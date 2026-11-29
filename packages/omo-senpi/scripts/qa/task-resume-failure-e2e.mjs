@@ -57,7 +57,12 @@ async function runCancelLane(ctx) {
   const cancelTask = findTaskByName(sandbox, "cancelchild")
   const logBefore = taskEventText(sandbox, cancelTask?.task_id ?? "")
   const sentinel2 = join(sandbox.root, "cancel-release-2")
-  const run2 = startRun(ctx, sandbox, resumeProbeScript(sentinel2), sessionIdFromEvents(result1.events))
+  const run2 = startRun(
+    ctx,
+    sandbox,
+    resumeProbeScript(sentinel2, "cancelwitness"),
+    sessionIdFromEvents(result1.events),
+  )
   const witnessUp = await pollUntil(
     () => witnessRevived(sandbox, "cancelwitness"),
     (v) => v === true,
@@ -106,7 +111,7 @@ async function runKillLane(ctx) {
     writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`)
   }
   const sentinel2 = join(sandbox.root, "kill-release-2")
-  const run2 = startRun(ctx, sandbox, resumeProbeScript(sentinel2), sessionIdFromEvents(result1.events))
+  const run2 = startRun(ctx, sandbox, resumeProbeScript(sentinel2, "killwitness"), sessionIdFromEvents(result1.events))
   const witnessUp = await pollUntil(
     () => witnessRevived(sandbox, "killwitness"),
     (v) => v === true,
@@ -148,7 +153,7 @@ async function runLruLane(ctx) {
   )
   const logBefore = taskEventText(sandbox, lruOne?.task_id ?? "")
   const sentinel2 = join(sandbox.root, "lru-release-2")
-  const run2 = startRun(ctx, sandbox, resumeProbeScript(sentinel2), sessionIdFromEvents(result1.events))
+  const run2 = startRun(ctx, sandbox, resumeProbeScript(sentinel2, "lrutwo"), sessionIdFromEvents(result1.events))
   const newestUp = await pollUntil(
     () => witnessRevived(sandbox, "lrutwo"),
     (v) => v === true,
