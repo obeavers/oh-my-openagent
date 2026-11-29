@@ -113,7 +113,7 @@ export function createOpenCodeAtomicHooks(options: {
               if (observed === undefined) return undefined
               // The recorder keys turns by the physical path, the same form the parent settle compares.
               const cwd = await realpath(observed).catch(() => observed)
-              const scope = await runtime.scope(cwd, AbortSignal.timeout(2000))
+              const scope = await runtime.scope(cwd, AbortSignal.timeout(runtime.settings.recording.timeout_ms))
               const owner = await runtime.recordingOwner(ctx.client, cwd)
               if (owner === "conflict" || owner === "unavailable")
                 log("[atomic] OpenCode recording unavailable", {
@@ -178,6 +178,7 @@ export function createOpenCodeAtomicHooks(options: {
                 sessionId,
                 code: error instanceof AtomicError ? error.code : "unexpected_error",
               })
+              if (!(error instanceof AtomicError) || error.retryable) forget()
               return undefined
             })
     const session: Session = {
@@ -189,6 +190,13 @@ export function createOpenCodeAtomicHooks(options: {
       queue: Promise.resolve(),
     }
     sessions.set(sessionId, session)
+    // A slow or failed lookup is not cached: the next hook for this session binds again.
+    function forget() {
+      if (sessions.get(sessionId) === session) sessions.delete(sessionId)
+    }
+    void directory.then((cwd) => {
+      if (cwd === undefined) forget()
+    })
     enqueue(session, "session-start", { source: "startup" })
     return session
   }
@@ -259,9 +267,7 @@ export function createOpenCodeAtomicHooks(options: {
     const messageId = output.message.id
     // A no-reply injection starts no turn; synthetic and command turns still run tools that need an open turn.
     if (texts.some(hasInternalNoReplyMarker) || !messageId || session.seen.has(messageId)) return
-    const prompt =
-      delegated ??
-      (real.length > 0 ? real : texts.map(stripInternalInitiatorMarkers)).join("\n")
+    const prompt = delegated ?? (real.length > 0 ? real : texts.map(stripInternalInitiatorMarkers)).join("\n")
     session.seen.add(messageId)
     const model = output.message.model ?? input.model
     const turn: Turn = {
@@ -436,7 +442,8 @@ export function createOpenCodeAtomicHooks(options: {
     return disposing
   }
 
-  const compactionPacket = context && createAtomicCompactionReader(runtime, (id) => getSession(id)?.directory)
+  // Recovery packets follow the Atomic context policy, not the atomic-context transform hook.
+  const compactionPacket = createAtomicCompactionReader(runtime, (id) => getSession(id)?.directory)
 
   async function rewind(sessionID: string) {
     const session = getSession(sessionID)

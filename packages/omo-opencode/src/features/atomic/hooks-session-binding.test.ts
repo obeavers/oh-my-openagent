@@ -35,7 +35,9 @@ function hostClient(directoryOf: (id: string) => string | undefined) {
 function waitFor<T>(promise: Promise<T>, what: string, ms = 2000) {
   return Promise.race([
     promise,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`waited ${ms}ms for ${what}, never fired`)), ms)),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`waited ${ms}ms for ${what}, never fired`)), ms),
+    ),
   ])
 }
 
@@ -114,7 +116,14 @@ async function parentRecorder() {
   hooks.onEvent({
     type: "session.created",
     properties: {
-      info: { id: sessionID, directory: link, projectID: "p", title: "", version: "1", time: { created: 1, updated: 1 } },
+      info: {
+        id: sessionID,
+        directory: link,
+        projectID: "p",
+        title: "",
+        version: "1",
+        time: { created: 1, updated: 1 },
+      },
     },
   })
   return {
@@ -185,6 +194,177 @@ test("#given a synthetic continuation turn with no real user text #when a task s
     expect(settled).toBe(true)
   } finally {
     await parent.cleanup()
+  }
+})
+
+async function plainHooks(options: {
+  readonly host: ReturnType<typeof createOpencodeClient>
+  readonly scope?: ActiveAtomicRuntime["scope"]
+  readonly recordingTimeoutMs?: number
+  readonly recordingEnabled?: boolean
+}) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "omo-atomic-plain-")))
+  await mkdir(join(root, ".atomic"))
+  const verbs: string[] = []
+  const port: AtomicRecordingPort = {
+    record: async (_session, event) => {
+      verbs.push(event.verb)
+      return "queued"
+    },
+    flush: async () => ({
+      pending: 0,
+      blocked: false,
+      started: true,
+      ended: false,
+      turnOpen: false,
+      correlation: "complete",
+      ackedVerbs: [],
+    }),
+    close: async () => {},
+  }
+  const client = createAtomicClient({
+    executable: join(root, "atomic"),
+    version,
+    environment: {},
+    spawn: async () => ({ kind: "exited", exitCode: 0, stdout: "", stderr: "" }),
+  })
+  const settings = OmoAtomicSettingsSchema.parse({
+    enabled: true,
+    recording: { timeout_ms: options.recordingTimeoutMs ?? 30_000 },
+  })
+  const context = createAtomicContextService({ client, policy: settings.context, warn: () => undefined })
+  const hooks = createOpenCodeAtomicHooks({
+    recordingEnabled: options.recordingEnabled ?? true,
+    contextEnabled: false,
+    ctx: { directory: root, client: options.host },
+    runtime: {
+      kind: "active",
+      ready: {
+        kind: "ready",
+        client,
+        executable: client.executable,
+        version,
+        compatibility: client.compatibility,
+        repositoryRoot: root,
+        currentView: "dev",
+        identity: "present",
+        capabilities: { mutations: true, recording: true },
+        hookInstalledAgents: [],
+      },
+      settings,
+      context,
+      checkoutRoot: root,
+      isSandbox: false,
+      workspaceActive: false,
+      teamIsolation: false,
+      leaseSeconds: 60,
+      mutationRefusal: undefined,
+      displaceGit: false,
+      scope:
+        options.scope ?? (async (cwd) => ({ cwd, repository: root, view: "dev", needsReindex: false, clean: true })),
+      workspaceService: async () => {
+        throw new Error("The plain hooks test does not allocate a workspace")
+      },
+      recordingOwner: async () => "omo",
+      backend: { mode: "direct", recording: port, close: async () => {} },
+      sessionOperations: async (id) => createAtomicOperations({ client, context, sessionId: id }),
+      saveIntent: async () => {},
+      forgetSession: () => {},
+    },
+  })
+  return {
+    root,
+    hooks,
+    verbs,
+    cleanup: async () => {
+      await hooks.dispose()
+      await rm(root, { recursive: true, force: true })
+    },
+  }
+}
+
+test("#given the host session lookup fails once #when the session is resolved again #then the lookup retries instead of caching the failure", async () => {
+  // given
+  let lookups = 0
+  let directory = ""
+  const host = createOpencodeClient({
+    baseUrl: "http://opencode.invalid",
+    fetch: async (request: Request) => {
+      lookups += 1
+      if (lookups === 1) return new Response("{}", { status: 503 })
+      const id = new URL(request.url).pathname.split("/").pop() ?? ""
+      return Response.json({ id, directory, projectID: "p", title: "", version: "1", time: { created: 1, updated: 1 } })
+    },
+  })
+  const plain = await plainHooks({ host, recordingEnabled: false })
+  directory = plain.root
+  try {
+    // when
+    const first = await plain.hooks.directoryFor("ses_slow_start")
+    const second = await plain.hooks.directoryFor("ses_slow_start")
+
+    // then
+    expect(first).toBeUndefined()
+    expect(second).toBe(plain.root)
+    expect(lookups).toBe(2)
+  } finally {
+    await plain.cleanup()
+  }
+})
+
+test("#given a scope lookup slower than two seconds #when a session binds within the configured recording timeout #then it records", async () => {
+  // given
+  const sessionID = "ses_slow_scope"
+  let root = ""
+  const scope: ActiveAtomicRuntime["scope"] = (cwd, signal) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => resolve({ cwd, repository: root, view: "dev", needsReindex: false, clean: true }),
+        2200,
+      )
+      signal?.addEventListener("abort", () => {
+        clearTimeout(timer)
+        reject(new AtomicError("timeout", { operation: "scope", sideEffectsPossible: false }))
+      })
+    })
+  const plain = await plainHooks({ host: hostClient(() => root), scope, recordingTimeoutMs: 5000 })
+  root = plain.root
+  try {
+    // when
+    await plain.hooks.onPrompt(
+      { sessionID },
+      {
+        message: {
+          id: "msg_slow",
+          sessionID,
+          role: "user",
+          time: { created: 1 },
+          agent: "build",
+          model: { modelID: "fake", providerID: "fake" },
+        },
+        parts: [{ type: "text", id: "prt_slow", sessionID, messageID: "msg_slow", text: "edit" }],
+      },
+    )
+    await plain.hooks.dispose()
+
+    // then
+    expect(plain.verbs).toEqual(["session-start", "user-prompt"])
+  } finally {
+    await plain.cleanup()
+  }
+})
+
+test("#given the atomic-context hook is disabled #when hooks are created #then compaction recovery packets stay available", async () => {
+  // given
+  const plain = await plainHooks({ host: hostClient(() => undefined) })
+  try {
+    // when
+    const packet = plain.hooks.compactionPacket
+
+    // then
+    expect(packet).toBeInstanceOf(Function)
+  } finally {
+    await plain.cleanup()
   }
 })
 
