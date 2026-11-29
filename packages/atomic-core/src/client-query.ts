@@ -14,10 +14,16 @@ import { type AtomicCallOptions, type AtomicRunner, requireRepositoryRelativePat
 const READ = { sideEffectsPossible: false }
 
 export type AtomicQueryOperations = {
-  querySearch(call: AtomicCallOptions & { readonly query: string; readonly limit?: number }): Promise<readonly AtomicGraphNode[]>
-  queryCode(call: AtomicCallOptions & AtomicCodeFilters & { readonly pattern: string; readonly limit?: number }): Promise<AtomicCodeMatches>
+  querySearch(
+    call: AtomicCallOptions & { readonly query: string; readonly limit?: number },
+  ): Promise<readonly AtomicGraphNode[]>
+  queryCode(
+    call: AtomicCallOptions & AtomicCodeFilters & { readonly pattern: string; readonly limit?: number },
+  ): Promise<AtomicCodeMatches>
   queryEntities(call: AtomicCallOptions & { readonly filePath: string }): Promise<readonly AtomicCodeEntity[]>
-  queryNeighbors(call: AtomicCallOptions & { readonly nodeId: string; readonly depth?: 1 | 2 }): Promise<AtomicNeighbors>
+  queryNeighbors(
+    call: AtomicCallOptions & { readonly nodeId: string; readonly depth?: 1 | 2 },
+  ): Promise<AtomicNeighbors>
 }
 
 export type AtomicCodeFilters = {

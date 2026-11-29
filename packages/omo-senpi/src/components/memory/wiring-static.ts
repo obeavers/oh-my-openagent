@@ -213,24 +213,25 @@ export function registerMemoryStatic(input: {
     { hookLabel: "onSettled" },
   )
   registerMemoryWriteListener(pi, options, onMemoryWrite)
-  if (ctx.atomicDisplacement?.memory_tool !== true) registerMemoryToolSurface(
-    pi,
-    () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
-    {
-      onCommit: (commit) => {
-        const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
-        if (context !== undefined) noticeWiring.onCommit(context, commit)
-      },
-      // Read per call rather than latched at registration: the gate is presentation-only, so a
-      // config edit takes effect on the next write instead of at the next restart.
-      writeNotice: {
-        get enabled(): boolean {
-          return resolveWriteNoticeEnabled(loadCommandSettings, activeSession, resolveContext)
+  if (ctx.atomicDisplacement?.memory_tool !== true)
+    registerMemoryToolSurface(
+      pi,
+      () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
+      {
+        onCommit: (commit) => {
+          const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
+          if (context !== undefined) noticeWiring.onCommit(context, commit)
         },
-        resolveSessionId: () => activeSession.current,
+        // Read per call rather than latched at registration: the gate is presentation-only, so a
+        // config edit takes effect on the next write instead of at the next restart.
+        writeNotice: {
+          get enabled(): boolean {
+            return resolveWriteNoticeEnabled(loadCommandSettings, activeSession, resolveContext)
+          },
+          resolveSessionId: () => activeSession.current,
+        },
       },
-    },
-  )
+    )
   registerMemoryFilesystemPolicy(
     pi,
     () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),

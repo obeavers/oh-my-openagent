@@ -100,7 +100,10 @@ export function createVaultOperations(run: AtomicRunner): AtomicVaultOperations 
         outputLimitBytes: ATOMIC_CONTEXT_OUTPUT_LIMIT_BYTES,
       }
       const stdout = await run(command, call)
-      return parseJsonContract(AtomicVaultContextSchema, stdout, { operation: "vault context", sideEffectsPossible: false })
+      return parseJsonContract(AtomicVaultContextSchema, stdout, {
+        operation: "vault context",
+        sideEffectsPossible: false,
+      })
     },
     async vaultSync(call) {
       const command = { operation: "vault sync", args: ["vault", "sync"], mutation: true }
@@ -118,26 +121,49 @@ export function createVaultOperations(run: AtomicRunner): AtomicVaultOperations 
       ]
       const command = { operation: "memory new", args, mutation: true, timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS }
       const stdout = await run(command, call)
-      return parseJsonContract(AtomicMemoryCreatedSchema, stdout, { operation: "memory new", sideEffectsPossible: true })
+      return parseJsonContract(AtomicMemoryCreatedSchema, stdout, {
+        operation: "memory new",
+        sideEffectsPossible: true,
+      })
     },
     memoryValidate(call) {
-      return runConformance(run, { operation: "memory validate", args: ["memory", "validate", "--", call.id], mutation: false }, call)
+      return runConformance(
+        run,
+        { operation: "memory validate", args: ["memory", "validate", "--", call.id], mutation: false },
+        call,
+      )
     },
     memoryAttest(call) {
       const args = ["memory", "attest", "--", call.id]
-      return runConformance(run, { operation: "memory attest", args, mutation: true, timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS }, call)
+      return runConformance(
+        run,
+        { operation: "memory attest", args, mutation: true, timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS },
+        call,
+      )
     },
     async memoryList(call) {
       const limit = call.limit === undefined ? [] : [`--limit=${call.limit}`]
-      const stdout = await run({ operation: "memory list", args: ["memory", "list", "--json", ...limit], mutation: false }, call)
+      const stdout = await run(
+        { operation: "memory list", args: ["memory", "list", "--json", ...limit], mutation: false },
+        call,
+      )
       return parseJsonContract(AtomicMemoryListSchema, stdout, { operation: "memory list", sideEffectsPossible: false })
     },
     async memoryShow(call) {
-      const stdout = await run({ operation: "memory show", args: ["memory", "show", "--json", "--", call.id], mutation: false }, call)
-      return parseJsonContract(AtomicMemoryDocumentSchema, stdout, { operation: "memory show", sideEffectsPossible: false })
+      const stdout = await run(
+        { operation: "memory show", args: ["memory", "show", "--json", "--", call.id], mutation: false },
+        call,
+      )
+      return parseJsonContract(AtomicMemoryDocumentSchema, stdout, {
+        operation: "memory show",
+        sideEffectsPossible: false,
+      })
     },
     async memoryVerify(call) {
-      const stdout = await run({ operation: "memory verify", args: ["memory", "verify", "--", call.id], mutation: false }, call)
+      const stdout = await run(
+        { operation: "memory verify", args: ["memory", "verify", "--", call.id], mutation: false },
+        call,
+      )
       const verification = parseMemoryVerification(stdout)
       if (verification === undefined) {
         throw new AtomicError("invalid_response", {

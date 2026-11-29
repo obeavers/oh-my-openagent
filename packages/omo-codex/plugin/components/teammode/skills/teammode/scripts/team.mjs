@@ -221,22 +221,36 @@ const handlers = {
       const member = memberOrThrow(team, memberId)
       if (member.workspace) throw new Error("Member already has an Atomic sandbox; inspect or clean it up first.")
       const requested = flags.provider ?? (flags.intent === undefined ? undefined : "atomic")
-      if (!member.worktree?.path && !member.worktree?.branch && await workspaceProvider(cwd, requested) === "atomic") {
+      if (
+        !member.worktree?.path &&
+        !member.worktree?.branch &&
+        (await workspaceProvider(cwd, requested)) === "atomic"
+      ) {
         if (isMultiAgentV2(team)) {
           throw new Error("unsupported_capability: MultiAgentV2 cannot set member cwd; use --provider git.")
         }
         if (member.threadId) throw new Error("An already bound thread cannot be moved into an Atomic sandbox.")
         if (isUnderstaffed(team)) throw new Error(`Cannot launch a team member until there are ${MIN_MEMBERS} members.`)
-        const receipt = await workspaceCommand(cwd, {
-          operation: "run", team: team.teamId, member: member.id, transport: team.transport, teamDir: dir,
-          intent: requireFlag(flags, "intent"),
-          prompt: typeof flags.prompt === "string" ? flags.prompt :
-            `You are team member ${member.id} (${member.name}). Read ${team.paths.guide} for your scope. ` +
-            `Your task: ${member.focus}. Deliverable: ${member.deliverable}. Work only in your sandbox.`,
-        }, async (workspace) => {
-          setMemberWorkspace(team, { id: member.id, workspace })
-          await persist(team, dir)
-        })
+        const receipt = await workspaceCommand(
+          cwd,
+          {
+            operation: "run",
+            team: team.teamId,
+            member: member.id,
+            transport: team.transport,
+            teamDir: dir,
+            intent: requireFlag(flags, "intent"),
+            prompt:
+              typeof flags.prompt === "string"
+                ? flags.prompt
+                : `You are team member ${member.id} (${member.name}). Read ${team.paths.guide} for your scope. ` +
+                  `Your task: ${member.focus}. Deliverable: ${member.deliverable}. Work only in your sandbox.`,
+          },
+          async (workspace) => {
+            setMemberWorkspace(team, { id: member.id, workspace })
+            await persist(team, dir)
+          },
+        )
         setMemberWorkspace(team, { id: member.id, workspace: receipt.descriptor, thread: receipt.thread })
         await persist(team, dir)
         if (flags.json === true) process.stdout.write(`${JSON.stringify(receipt)}\n`)
@@ -250,7 +264,9 @@ const handlers = {
     })
     if (!result) {
       if (flags.json === true) return
-      process.stdout.write(`Atomic member ${member.id}: sandbox ${member.cwd} view ${member.workspace.view}, thread ${codexThreadLink(member.threadId)}; settled, pending integration.\n`)
+      process.stdout.write(
+        `Atomic member ${member.id}: sandbox ${member.cwd} view ${member.workspace.view}, thread ${codexThreadLink(member.threadId)}; settled, pending integration.\n`,
+      )
       return
     }
     const note = result.created ? "" : " (already exists)"
@@ -290,9 +306,10 @@ const handlers = {
   async integrate(cwd, flags) {
     const sessionId = requireFlag(flags, "team")
     await mutateTeam(cwd, sessionId, "integrate", async (team, dir) => {
-      const targets = typeof flags.id === "string"
-        ? [memberOrThrow(team, flags.id)]
-        : team.members.filter((member) => member.workspace || member.worktree?.branch)
+      const targets =
+        typeof flags.id === "string"
+          ? [memberOrThrow(team, flags.id)]
+          : team.members.filter((member) => member.workspace || member.worktree?.branch)
       if (targets.length === 0) throw new Error("no member has a worktree branch to integrate; run worktree-add first")
       let gitCount = 0
       for (const member of targets) {
@@ -303,7 +320,9 @@ const handlers = {
           }
           setMemberWorkspace(team, { id: member.id, workspace: result.descriptor })
           await persist(team, dir)
-          process.stdout.write(`member ${member.id}: promoted ${result.descriptor.view} into ${result.descriptor.target_view}\n`)
+          process.stdout.write(
+            `member ${member.id}: promoted ${result.descriptor.view} into ${result.descriptor.target_view}\n`,
+          )
           continue
         }
         if (!member.worktree?.branch) throw new Error(`member ${member.id} has no branch or Atomic sandbox`)

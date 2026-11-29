@@ -50,7 +50,8 @@ export async function cleanupSessionTeamRuns(args: {
   for (const teamRunId of getSessionCreatedTeamRunIds()) {
     try {
       const result = await deps.deleteTeam(teamRunId, args.config, args.tmuxMgr, args.bgMgr, {
-        force: true, ...(args.atomic ? { atomic: args.atomic } : {}),
+        force: true,
+        ...(args.atomic ? { atomic: args.atomic } : {}),
       })
       report.cleanedTeamRunIds.push(teamRunId)
       if (result.removedLayout) {

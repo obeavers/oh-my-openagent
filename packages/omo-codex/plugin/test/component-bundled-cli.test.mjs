@@ -40,7 +40,7 @@ test("#given required component CLI contracts #when workspaces are inspected #th
 
 test("#given built hook component CLIs #when import specifiers are inspected #then each CLI is self-contained except node builtins", async () => {
   // given
-  const components = [...await workspaceComponents(), "atomic"]
+  const components = [...(await workspaceComponents()), "atomic"]
 
   // when
   const invalidImports = []
@@ -59,7 +59,7 @@ test("#given built hook component CLIs #when import specifiers are inspected #th
 
 test("#given built hook component CLIs #when dynamically imported with hook argv and empty stdin #then each CLI loads without external module resolution", async () => {
   // given
-  const components = [...await workspaceComponents(), "atomic"]
+  const components = [...(await workspaceComponents()), "atomic"]
 
   // when
   const failures = []
@@ -223,7 +223,7 @@ test("#given aggregate hook manifest #when command hooks are inspected #then com
   // given
   const manifests = await readAggregateHookManifests()
   const commands = manifests.flatMap(({ hooks }) => collectHookCommands(hooks.hooks))
-  const components = [...await workspaceComponents(), "atomic"]
+  const components = [...(await workspaceComponents()), "atomic"]
 
   // when
   const missingContracts = components.filter(

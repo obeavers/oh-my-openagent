@@ -48,8 +48,13 @@ export function openCodeRecordingOwner(options: {
     for (const path of installedFiles) candidates.add(path)
     const [only] = candidates
     if (only === undefined && !installed.includes("opencode")) inventory = "none"
-    if (candidates.size === 1 && only !== undefined && installed.includes("opencode") &&
-      (PACKAGE.test(only) || INSTALL_FILE.test(only))) inventory = "one"
+    if (
+      candidates.size === 1 &&
+      only !== undefined &&
+      installed.includes("opencode") &&
+      (PACKAGE.test(only) || INSTALL_FILE.test(only))
+    )
+      inventory = "one"
   }
   return resolveAtomicRecordingOwner(preference, inventory)
 }

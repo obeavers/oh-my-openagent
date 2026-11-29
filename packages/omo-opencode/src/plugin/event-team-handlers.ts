@@ -15,7 +15,10 @@ export function createEventTeamHandlers(args: {
   const teamModeConfig = args.pluginConfig.team_mode?.enabled ? args.pluginConfig.team_mode : undefined
   const teamLeadOrphanHandler = teamModeConfig
     ? createTeamLeadOrphanHandler(
-        teamModeConfig, args.managers.tmuxSessionManager, args.managers.backgroundManager, args.managers.atomicTeamWorkspaces,
+        teamModeConfig,
+        args.managers.tmuxSessionManager,
+        args.managers.backgroundManager,
+        args.managers.atomicTeamWorkspaces,
       )
     : undefined
   const teamMemberErrorHandler = teamModeConfig

@@ -74,7 +74,9 @@ export function createToolRegistry(args: {
     ...createMonitorToolsRecord({ pluginConfig, ctx, managers, factories }),
     ...createTaskToolsRecord({ taskSystemEnabled, pluginConfig, ctx, factories }),
     ...createHashlineToolsRecord({ pluginConfig, ctx, factories }),
-    ...(args.atomicRuntime === undefined ? {} : createAtomicToolsRecord(args.atomicRuntime, pluginConfig.team_mode?.enabled)),
+    ...(args.atomicRuntime === undefined
+      ? {}
+      : createAtomicToolsRecord(args.atomicRuntime, pluginConfig.team_mode?.enabled)),
   }
 
   const allToolNames = Object.keys(allTools)

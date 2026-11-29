@@ -30,9 +30,15 @@ export function createChildResourceLoader(options: ChildResourceLoaderOptions): 
     noContextFiles: true,
     extensionFactories: [
       ...(options.extension === undefined ? [] : [options.extension]),
-      ...(options.onProviderRequest === undefined ? [] : [((pi) => {
-        pi.on("before_provider_request", () => { options.onProviderRequest?.() })
-      }) satisfies ExtensionFactory]),
+      ...(options.onProviderRequest === undefined
+        ? []
+        : [
+            ((pi) => {
+              pi.on("before_provider_request", () => {
+                options.onProviderRequest?.()
+              })
+            }) satisfies ExtensionFactory,
+          ]),
     ],
     ...(options.systemPrompt === undefined ? {} : { systemPrompt: options.systemPrompt }),
     extensionsOverride: (loaded) => {
