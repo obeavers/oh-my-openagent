@@ -110,6 +110,18 @@ The curated agents are read-only and in-process, so they can't write mailbox sta
 
 Add `"worktreePath": "../wt-scout"` to a member entry. Path is filesystem-relative or absolute; bare branch names are rejected. Requires `git`.
 
+## Atomic isolation (optional)
+
+When the [Atomic integration](../reference/atomic.md) is active and `atomic.isolation.teams` is on (the default once Atomic is enabled), a member that sets `worktreePath` gets an Atomic sandbox instead of a git worktree. Members without it still run in the canonical checkout. The runtime records the sandbox as the member's `atomic_workspace` descriptor, and the extra `atomic_workspace` tool appears with `inspect`, `promote` and `cleanup` operations.
+
+Before `team_create`, the lead needs an assigned intent in `in_progress` (`atomic_intent new`, then `start`). Each member's work stays in its sandbox until the lead promotes it:
+
+1. The member finishes and its session settles: the recorder drains and the sandbox is clean.
+2. A separate identity reviews the work and attests the review.
+3. `atomic_workspace promote` runs triage and inserts the change only on verdict `ready` with zero blocking findings.
+
+A blocked or conflicting workspace stays put with its content. `team_delete` with `force: true` removes the runtime state but never unpromoted sandboxes. To ship promoted work as a pull request, follow [Delivering to GitHub](../reference/atomic.md#delivering-to-github). Atomic isolation is refused on Windows, and an external recorder in the sandbox falls back to the plain member directory.
+
 ## tmux visualization (optional)
 
 Set `tmux_visualization: true`. Requires running inside a tmux session and tmux on PATH. Failures are isolated - a missing tmux never blocks team creation.

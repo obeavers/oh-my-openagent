@@ -112,6 +112,7 @@ No default profiles ship. A profile exists only when you write one under `profil
   "disabled_skills": [], // skill names hidden on every harness, unioned across layers
   "exclude_models": [], // models no category, agent, profile or task pin may run, unioned across layers (Native harness)
   "keyword_detector": {}, // which prompt keywords switch on a mode (OpenCode and Native harnesses)
+  "atomic": {},         // optional Atomic CLI integration, off by default (every harness)
   "[opencode]": {},     // OpenCode plugin config, freeform (see configuration.md)
   "[native]": {},       // OmO Native-only overrides, typed base keys
   "[codex]": {},        // Codex-only overrides, typed base keys
@@ -125,9 +126,48 @@ Source: `packages/omo-config-core/src/schema/config.ts`.
 
 ### Harness blocks
 
-`[opencode]` is a freeform record: it carries the full OpenCode plugin configuration documented in [`docs/reference/configuration.md`](./configuration.md) (background tasks, tmux, hooks, skills, and every other plugin key), and the strict schema does not validate its contents. `[native]` and `[codex]` are typed blocks accepting the shared base keys (`categories`, `agents`, `git_master`, `task`, `teams`, `models`, `model_profiles`, `model_profile`, `memory`, `telemetry`, `disabled_skills`, `exclude_models`, `keyword_detector`), so a harness-specific override stays schema-checked.
+`[opencode]` is a freeform record: it carries the full OpenCode plugin configuration documented in [`docs/reference/configuration.md`](./configuration.md) (background tasks, tmux, hooks, skills, and every other plugin key), and the strict schema does not validate its contents. `[native]` and `[codex]` are typed blocks accepting the shared base keys (`categories`, `agents`, `git_master`, `task`, `teams`, `models`, `model_profiles`, `model_profile`, `memory`, `telemetry`, `disabled_skills`, `exclude_models`, `keyword_detector`, `atomic`), so a harness-specific override stays schema-checked.
 
 `[senpi]` is the legacy spelling of `[native]`, kept working for one release line. It is canonicalized to `[native]` when the config is read, so a config that cannot be rewritten still applies every value it sets, and the startup migration rewrites the key in the file once, naming it in a notice. When a file carries both blocks, `[native]` wins and the ignored `[senpi]` block is reported as a deprecation diagnostic.
+
+### `atomic` (every harness)
+
+The optional `atomic` block turns on the Atomic CLI integration for OpenCode, Senpi and Codex (`schema/atomic.ts`). It's off by default, and with the block absent or `enabled: false` no harness spawns Atomic or registers anything. Setup, doctor, promotion and the support matrix are in [atomic.md](atomic.md).
+
+Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may set `enabled` and `binary_path`. A project layer that sets either, or `recording`, `isolation` or `displacement`, is ignored with an `unauthorized-setting` diagnostic. A project layer may only narrow `context`: `enabled: false` turns injection off, and each numeric limit can be lowered but never raised.
+
+| Field | Type | Default | Notes |
+|-------|------|---------|-------|
+| `enabled` | boolean | `false` | User layer only |
+| `binary_path` | absolute path | unset | User layer only; unset resolves `atomic` on PATH |
+| `context.enabled` | boolean | `true` | Inject bounded vault context while active |
+| `context.limit` | integer 1 to 20 | `5` | Entries per retrieval |
+| `context.budget_chars` | integer 256 to 16000 | `8000` | Characters per injected block |
+| `context.timeout_ms` | integer 100 to 5000 | `1000` | Per retrieval |
+| `context.cache_ttl_ms` | integer 0 to 60000 | `15000` | `0` disables the cache |
+| `recording.enabled` | boolean | `true` | Record agent turns into the Atomic graph |
+| `recording.owner` | `auto`, `omo`, `external` | `auto` | `auto` defers to an Atomic-installed recorder |
+| `recording.timeout_ms` | integer 1000 to 120000 | `30000` | Per recording call |
+| `isolation.enabled` | boolean | `true` | Atomic sandboxes for isolated work |
+| `isolation.teams` | boolean | `true` | Team members that request isolation |
+| `isolation.tasks` | boolean | `true` | Isolated Senpi tasks |
+| `isolation.timeout_ms` | integer 1000 to 600000 | `120000` | Per workspace operation |
+| `isolation.lease_seconds` | integer 60 to 86400 | `86400` | Lifecycle lease |
+| `isolation.promotion` | `manual`, `on_success` | `manual` | When promotion runs |
+| `displacement.memory_recall` | boolean | `true` | Senpi: suppress legacy memory recall while active |
+| `displacement.memory_tool` | boolean | `true` | Senpi: omit the legacy `memory` tool while active |
+| `displacement.git_master` | boolean | `false` | Suppress git skill guidance and attribution while active |
+
+```jsonc
+// ~/.omo/omo.jsonc
+{
+  "atomic": {
+    "enabled": true,
+    "recording": { "owner": "auto" },
+    "isolation": { "promotion": "manual" }
+  }
+}
+```
 
 ### `disabled_skills` (every harness)
 
