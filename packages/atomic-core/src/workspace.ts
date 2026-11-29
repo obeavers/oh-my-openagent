@@ -1,7 +1,6 @@
 import type { IsolationOwner, OwnerProbe } from "@oh-my-opencode/isolation-core/owner"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
-import type { AtomicRecordingLock } from "./recording"
-import { createAtomicMutationLock } from "./mutation-lock"
+import { createAtomicRecordingGuard } from "./recording-guard"
 import { promoteWorkspace } from "./promotion"
 import type { AtomicReadyProbe } from "./probe"
 import { adoptWorkspace, type AtomicWorkspaceAdoption } from "./workspace-adoption"
@@ -9,9 +8,8 @@ import { allocateWorkspace, type AtomicWorkspaceRequest } from "./workspace-allo
 import { workspaceLeases } from "./workspace-leases"
 import { endWorkspaceLifecycle, workspaceLifecycle } from "./workspace-lifecycle"
 import { markWorkspace, verifiedSandbox, workspaceOwner } from "./workspace-owner"
-import { workspaceError, workspaceRoots } from "./workspace-paths"
+import { workspaceError } from "./workspace-paths"
 import { stoppedSourceProjection } from "./workspace-snapshot"
-import { openWorkspaceStore } from "./workspace-store"
 import { sweepWorkspace } from "./workspace-sweep"
 
 export type AtomicWorkspaceOptions = {
@@ -34,8 +32,10 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     throw workspaceError("unsupported_platform", "workspace", "Atomic workspace mutations are unavailable.")
   if (identity !== "present")
     throw workspaceError("identity_missing", "workspace", "Atomic workspace requires a configured identity.")
-  const store = await openWorkspaceStore(await workspaceRoots({ home, repository }))
-  const acquire = await createAtomicMutationLock({ home, repository })
+  const { store, acquire, verifyNoInterruptedInsert, recordingLock } = await createAtomicRecordingGuard({
+    home,
+    repository,
+  })
   const ownerProbe = options.ownerProbe ?? processOwnerProbe
   const pending = new Set<Promise<unknown>>()
   const active = new Set<string>()
@@ -53,17 +53,6 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
   const healthy = async (scope: Parameters<AtomicWorkspaceOptions["recorderHealthy"]>[0]) => {
     if (!(await options.recorderHealthy(scope))) {
       throw workspaceError("recording_owner_conflict", "workspace", "The selected Atomic recorder is not healthy.")
-    }
-  }
-  async function verifyNoInterruptedInsert() {
-    for (const id of await store.ids()) {
-      if ((await store.load(id)).phase === "promoting") {
-        throw workspaceError(
-          "operation_indeterminate",
-          "repository lock",
-          "A previous repository insertion has no receipt; reconcile it before admitting another writer.",
-        )
-      }
     }
   }
   async function locked<T>(operation: () => Promise<T>): Promise<T> {
@@ -157,16 +146,6 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     )
   }
 
-  const recordingLock: AtomicRecordingLock = async (request) => {
-    const release = await acquire(request)
-    try {
-      await verifyNoInterruptedInsert()
-      return release
-    } catch (error) {
-      release()
-      throw error
-    }
-  }
   return {
     load: store.load,
     acquireRecordingLock: recordingLock,

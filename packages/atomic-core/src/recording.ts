@@ -1,3 +1,10 @@
+import { randomUUID } from "node:crypto"
+import type {
+  DurableRecordingEntry,
+  RecordingTransitions,
+  RecordingSnapshot,
+  AtomicRecordingReceipt,
+} from "./recording-port"
 import { setTimeout as delay } from "node:timers/promises"
 
 import type { AtomicClient } from "./client"
@@ -29,11 +36,12 @@ export type AtomicPendingRecording = {
   readonly state: "queued" | "in_flight"
 }
 
-type RecordingOptions = {
+export type RecordingOptions = {
   readonly client: Pick<AtomicClient, "dispatchHook"> & Partial<Pick<AtomicClient, "agentStatus">>
   readonly acquireLock: AtomicRecordingLock
   readonly invalidateContext: InvalidateAtomicContext
   readonly warn: (failure: { readonly session: AtomicRecordingSession; readonly error: unknown }) => void
+  readonly transitions?: RecordingTransitions
   readonly journal?: AtomicRecordingJournal
 }
 
@@ -47,9 +55,11 @@ export type AtomicRecordingJournal = {
   release(id: number): void
 }
 
-type Work = Omit<AtomicPendingRecording, "state"> & { readonly id?: number }
+type Work = Omit<AtomicPendingRecording, "state"> & { readonly id?: number; readonly eventId?: string }
 type RecordingKey = Pick<AtomicRecordingSession, "repository" | "sessionId" | "generation">
 type Lane = {
+  ackedVerbs: Set<string>
+  lastStoppedTurnId?: string
   current: RecordingSessionState
   readonly queue: Work[]
   worker?: Promise<void>
@@ -104,6 +114,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
             break
         }
       }
+      if (work.eventId) await options.transitions?.inFlight(work.eventId)
       lane.inFlight = work
       await options.client.dispatchHook({
         agent: event.agent,
@@ -111,8 +122,18 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
         payload: event.payload,
         cwd: session.cwd,
         timeoutMs: dispatchBudget,
+        onSpawn: work.eventId
+          ? (pid) => {
+              if (work.eventId) options.transitions?.spawned(work.eventId, pid)
+            }
+          : undefined,
         signal: shutdown.signal,
       })
+      if (work.eventId) await options.transitions?.acknowledged(work.eventId)
+      if (session.generation === lane.current.session.generation) {
+        lane.ackedVerbs.add(event.verb)
+        if (event.verb === "stop") lane.lastStoppedTurnId = event.turnId
+      }
       if (work.id !== undefined) journal?.acknowledge(work.id)
       if (event.verb === "stop") options.invalidateContext(session.repository)
       return true
@@ -148,6 +169,14 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
         if (lane.inFlight !== undefined && work.id !== undefined) {
           if (safe) journal?.requeue(work.id)
           else journal?.release(work.id)
+        }
+        if (work.eventId && lane.inFlight) {
+          if (safe) await options.transitions?.requeued(work.eventId)
+          else
+            await options.transitions?.uncertain(
+              work.eventId,
+              error instanceof AtomicError ? error.code : "operation_indeterminate",
+            )
         }
         if (safe) lane.inFlight = undefined
         if (shutdown.signal.aborted) return false
@@ -222,8 +251,12 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       retired: false,
       correlation: "complete",
     }
-    if (lane === undefined) lanes.set(key, { current, queue: [] })
-    else lane.current = current
+    if (lane === undefined) lanes.set(key, { current, queue: [], ackedVerbs: new Set() })
+    else {
+      lane.current = current
+      lane.ackedVerbs.clear()
+      delete lane.lastStoppedTurnId
+    }
     return true
   }
 
@@ -253,6 +286,106 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     return admitted
   }
 
+  const admissions = new Map<string, Promise<AtomicRecordingAdmission>>()
+  const tails = new Map<string, Promise<unknown>>()
+  function record(
+    session: AtomicRecordingSession,
+    event: AtomicRecordingEvent,
+    eventId = randomUUID().toString(),
+  ): Promise<AtomicRecordingAdmission> {
+    const prior = admissions.get(eventId)
+    if (prior) return prior
+    const key = keyOf(session),
+      previous = tails.get(key)
+    const next = (previous ?? Promise.resolve()).then(async () => {
+      if (closing) return "ignored" as const
+      open(session)
+      const lane = lanes.get(key)
+      if (!lane || lane.current.session.generation !== session.generation) return "ignored" as const
+      const current = { ...lane.current, seen: new Set(lane.current.seen) }
+      const admission = admitRecordingEvent(current, event)
+      if (admission === "degraded" || (admission === "incomplete" && current.correlation === "complete"))
+        current.correlation = admission
+      if (admission === "queued" || admission === "incomplete") {
+        await options.transitions?.queued({ eventId, session, event, admission })
+        lane.queue.push({ eventId, session, event })
+      }
+      lane.current = current
+      start(lane)
+      return admission
+    })
+    admissions.set(eventId, next)
+    const tail = next.then(
+      () => {},
+      () => {
+        admissions.delete(eventId)
+      },
+    )
+    tails.set(key, tail)
+    void tail.then(() => {
+      if (tails.get(key) === tail) tails.delete(key)
+    })
+    return next
+  }
+  function restoreDurable(snapshot: RecordingSnapshot, entries: readonly DurableRecordingEntry[], blocked: boolean) {
+    open(snapshot.session)
+    const lane = lanes.get(keyOf(snapshot.session))
+    if (!lane) return
+    lane.current = { ...snapshot, seen: new Set(snapshot.seen) }
+    lane.ackedVerbs = new Set(snapshot.ackedVerbs)
+    lane.lastStoppedTurnId = snapshot.lastStoppedTurnId
+    lane.queue.push(...entries)
+    if (blocked && entries.length) {
+      lane.inFlight = entries[0]
+      lane.failure = {
+        error: new AtomicError("operation_indeterminate", { operation: "recording", sideEffectsPossible: true }),
+      }
+    }
+    start(lane)
+  }
+  function receipt(session: RecordingKey): AtomicRecordingReceipt {
+    const lane = lanes.get(keyOf(session))
+    const current = lane?.current
+    return {
+      pending: lane?.queue.length ?? 0,
+      blocked: lane?.failure !== undefined,
+      started: current?.started ?? false,
+      ended: current?.retired ?? false,
+      turnOpen: current?.turnId !== undefined,
+      correlation: current?.correlation ?? "complete",
+      ackedVerbs: [...(lane?.ackedVerbs ?? [])],
+      lastStoppedTurnId: lane?.lastStoppedTurnId,
+      failure:
+        lane?.failure?.error instanceof AtomicError
+          ? lane.failure.error.code
+          : lane?.failure
+            ? "operation_indeterminate"
+            : undefined,
+    }
+  }
+  async function flushReceipt(session: RecordingKey, timeoutMs: number, signal?: AbortSignal) {
+    const key = keyOf(session)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let finish: (() => void) | undefined
+    try {
+      await Promise.race([
+        (async () => {
+          await tails.get(key)
+          await lanes.get(key)?.worker
+        })(),
+        new Promise<void>((resolve) => {
+          finish = resolve
+          timer = setTimeout(resolve, timeoutMs)
+          if (signal?.aborted) resolve()
+          else signal?.addEventListener("abort", finish, { once: true })
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+      if (finish) signal?.removeEventListener("abort", finish)
+    }
+    return receipt(session)
+  }
   /** Closes admission and hands remaining events to the adapter for durable persistence. */
   function drain(timeoutMs = DRAIN_TIMEOUT_MS): Promise<readonly AtomicPendingRecording[]> {
     closing = true
@@ -286,6 +419,10 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
   }
 
   return {
+    record,
+    restoreDurable,
+    flushReceipt,
+    receipt,
     open,
     enqueue,
     restore,

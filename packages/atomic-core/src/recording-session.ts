@@ -32,6 +32,7 @@ export type AtomicRecordingSession = {
   /** Canonical working copy, not an unverified session cwd or a view name. */
   readonly checkout: string
   readonly repository: string
+  readonly lifecycleRunId?: string
   readonly owner: AtomicRecordingOwner
   readonly timeoutMs: number
 }

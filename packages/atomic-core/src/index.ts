@@ -69,3 +69,14 @@ export { atomicEnvironment } from "./environment"
 export { resolveAtomicExecutable } from "./executable"
 export { workspaceCommands } from "./client-workspace"
 export { ATOMIC_ERROR_CODES } from "./errors"
+export { createAtomicRecordingGuard } from "./recording-guard"
+export { createLocalRecordingPort } from "./recording-local"
+export { ATOMIC_LANE_DRAIN_MS } from "./recording-budgets"
+export type {
+  AtomicRecordingPort,
+  AtomicRecordingReceipt,
+  DurableRecordingEntry,
+  RecordingTransitions,
+  RecordingSnapshot,
+} from "./recording-port"
+export { admitRecordingEvent, type RecordingSessionState } from "./recording-session"
