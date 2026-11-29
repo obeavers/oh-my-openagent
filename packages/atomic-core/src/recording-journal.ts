@@ -3,6 +3,7 @@ import { dirname, join } from "node:path"
 import { homedir } from "node:os"
 import * as z from "zod"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
+import type { AtomicAgentOperations } from "./client-agent"
 import { ATOMIC_HOOK_VERBS } from "./contracts"
 import { AtomicError } from "./errors"
 import type { AtomicPendingRecording, AtomicRecordingJournal } from "./recording"
@@ -190,5 +191,42 @@ export async function inspectAtomicRecordingJournal(path: string, repository: st
       .map(decode)
   } finally {
     db.close()
+  }
+}
+
+export async function discardAtomicRecording(
+  client: Pick<AtomicAgentOperations, "recordingSession">,
+  request: { readonly repository: string; readonly key: string; readonly signal?: AbortSignal },
+) {
+  const { key, repository, signal } = request
+  const agent = key.startsWith("pi:") ? "pi" : "opencode"
+  const id = Number(key.slice(agent.length + 1))
+  const path = atomicRecordingJournalPath(agent)
+  const matches = (entry: AtomicPendingRecording & { readonly id: number }) =>
+    entry.id === id && entry.state === "in_flight" && entry.session.agent === agent
+  const entry = (await inspectAtomicRecordingJournal(path, repository)).find(matches)
+  const refusal = () =>
+    new AtomicError("ownership_mismatch", {
+      operation: "discard recording",
+      sideEffectsPossible: false,
+      message: "No matching inactive in-flight recording entry with a verified Atomic session in this repository.",
+    })
+  if (entry === undefined) throw refusal()
+  const { cwd, sessionId } = entry.session
+  if ((await client.recordingSession({ cwd, sessionId, signal })) !== sessionId) throw refusal()
+  const journal = await openAtomicRecordingJournal(path, null)
+  try {
+    if (signal?.aborted)
+      throw new AtomicError("cancelled", { operation: "discard recording", sideEffectsPossible: false })
+    if (
+      !journal
+        .entries(repository)
+        .some((item) => matches(item) && item.session.sessionId === sessionId && item.session.cwd === cwd) ||
+      !(await journal.resolve(id))
+    )
+      throw refusal()
+    return { discarded: key }
+  } finally {
+    journal.close()
   }
 }

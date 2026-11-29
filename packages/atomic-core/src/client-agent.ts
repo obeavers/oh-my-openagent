@@ -1,3 +1,4 @@
+import * as z from "zod"
 import {
   type AtomicAgentStatus,
   AtomicAgentStatusSchema,
@@ -28,8 +29,11 @@ export type AtomicAgentOperations = {
     call: AtomicCallOptions & { readonly view: string; readonly pending?: string },
   ): Promise<AtomicAttestSummary>
   lifecycleStatus(call: AtomicCallOptions): Promise<AtomicLifecycleStatus>
+  recordingSession(call: AtomicCallOptions & { readonly sessionId: string }): Promise<string>
   dispatchHook<A extends AtomicHookAgent>(call: AtomicHookDispatch<A>): Promise<void>
 }
+
+const SessionLedger = z.tuple([z.object({ session_id: z.string().min(1) }), z.array(z.unknown())])
 
 export function createAgentOperations(run: AtomicRunner): AtomicAgentOperations {
   return {
@@ -64,6 +68,13 @@ export function createAgentOperations(run: AtomicRunner): AtomicAgentOperations 
         operation: "agent lifecycle status",
         sideEffectsPossible: false,
       })
+    },
+    async recordingSession(call) {
+      const operation = "session show"
+      const args = ["session", "show", "--json", "--", call.sessionId]
+      const stdout = await run({ operation, args, mutation: false }, call)
+      const [session] = parseJsonContract(SessionLedger, stdout, { operation, sideEffectsPossible: false })
+      return session.session_id
     },
     async dispatchHook(call) {
       const foreground = atomicHookRunsInForeground(call.agent, call.verb) ? ["--foreground"] : []

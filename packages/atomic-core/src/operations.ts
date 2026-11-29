@@ -5,6 +5,7 @@ import { AtomicError } from "./errors"
 import { requireAtomicConformance, submitAtomicIntentReview } from "./intent-workflow"
 import { atomicOperationInputs as inputs, parseAtomicOperationInput as parse } from "./operation-input"
 import { readAtomicWhy } from "./why"
+import { discardAtomicRecording } from "./recording-journal"
 
 type OperationsOptions = {
   readonly client: AtomicClient
@@ -49,6 +50,12 @@ export function createAtomicOperations(options: OperationsOptions) {
     }
 
     switch (tool) {
+      case "atomic_workspace": {
+        const args = parse(tool, inputs.atomic_workspace, input)
+        return serialize(() =>
+          discardAtomicRecording(client, { ...call, repository: scope.repository, key: args.recording_key }),
+        )
+      }
       case "atomic_vcs": {
         const args = parse(tool, inputs.atomic_vcs, input)
         switch (args.operation) {
