@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto"
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import ready from "./__fixtures__/0.22.1/workspace-ready.json"
 import { readFixture } from "./__fixtures__/replay-spawn"
 import { createAtomicClient } from "./client"
 import type { LifecycleRun } from "./client-workspace"
 import type { AtomicSpawn, AtomicSpawnOutcome } from "./process"
 import { createAtomicWorkspaceService } from "./workspace"
+import type { AtomicWorkspaceHandoffRequest } from "./workspace-sandbox-handoff"
 
 const change = "D25TSLVNRATJWUXCVLNGFHKXPSQMKHS62SL2EX63OS67O64XQZIA"
 const base = "ZIXZY6J4TPMGJ42DDIVBZIZYHBARCM4WB5GRD3RC6DKHHFAGZBFA"
@@ -29,7 +31,7 @@ type Branch = {
   released?: boolean
 }
 
-export async function workspaceFixture() {
+export async function workspaceFixture(isolation?: OmoAtomicSettings["isolation"]) {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "atomic-workspace-")))
   const home = join(temp, "home")
   const repository = join(temp, "repo")
@@ -51,7 +53,9 @@ export async function workspaceFixture() {
     orphan: false,
     leaseExpired: false,
     closure: "none" as "none" | "reviewed" | "unreviewed",
+    sandboxUnavailable: false,
   }
+  const sandboxRequests: Parameters<AtomicSpawn>[0][] = []
   let hasConflicts = false
   let reviews = 0
   let inserts = 0
@@ -69,11 +73,38 @@ export async function workspaceFixture() {
     lines[patch.line] = patch.value
     await writeFile(path, lines.join("\n"))
   }
-  const spawn: AtomicSpawn = async ({ cwd, args }) => {
+  const spawn: AtomicSpawn = async (request) => {
+    const { cwd, args } = request
     const branch = [...branches.values()].find((item) => item.dir === cwd) ?? target
     const flag = (name: string) => args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3)
     const last = args.at(-1) ?? ""
     const command = args.slice(0, 2).join(" ")
+    if (command === "sandbox open" || command === "sandbox materialize" || command === "sandbox stage") {
+      sandboxRequests.push(request)
+      if (args.includes("--help")) {
+        if (faults.sandboxUnavailable) return failure("unsupported subcommand")
+        return output(
+          command === "sandbox open"
+            ? "usage: atomic sandbox open <VIEW>\n  --ttl <SECS>\n  --acting-as <DID>\n  --capability <CAP>\n"
+            : command === "sandbox materialize"
+              ? "usage: atomic sandbox materialize\n  --prefix <PATH>\n"
+              : "usage: atomic sandbox stage <VIEW>\n  --out <DIR>\n  --base <VIEW>\n",
+        )
+      }
+      if (command === "sandbox open")
+        return output(readFixture("sandbox-open.txt").replace('"dev"', JSON.stringify(last)))
+      const out = flag("out")
+      if (command === "sandbox stage" && out !== undefined) {
+        await mkdir(out, { recursive: true })
+        await writeFile(join(out, "index.json"), '{"schemaVersion":2}')
+        return output(
+          readFixture("sandbox-stage.txt")
+            .replace("'member-b'", `'${last}'`)
+            .replace("/tmp/atomic-qa/live-layout", out),
+        )
+      }
+      throw new Error(`Unhandled workspace handoff: ${command}`)
+    }
     if (command === "conflicts --short") return output(hasConflicts ? readFixture("conflicts-short.txt") : "")
     if (args[0] === "status") {
       const projectedSiblingEdit =
@@ -260,9 +291,11 @@ export async function workspaceFixture() {
     throw new Error(`Unhandled Atomic command: ${args.join(" ")}`)
   }
   const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
-  const client = createAtomicClient({ executable: "/test/atomic", spawn, environment: {}, version })
+  const executable = join(temp, "atomic")
+  const client = createAtomicClient({ executable, spawn, environment: {}, version })
   const service = await createAtomicWorkspaceService({
     home,
+    isolation,
     authorization: {
       kind: "ready",
       client,
@@ -272,7 +305,7 @@ export async function workspaceFixture() {
       identity: "present",
       compatibility: "supported",
       hookInstalledAgents: [],
-      executable: "/test/atomic",
+      executable,
       capabilities: { mutations: true, recording: true },
     },
     recorderHealthy: () => true,
@@ -288,10 +321,11 @@ export async function workspaceFixture() {
     faults,
     service,
     client,
+    sandboxRequests,
     branches,
     insertCount: () => inserts,
     ids: () => [...branches.keys()].filter((name) => name !== "dev"),
-    prepare: (sessionId = "lead") =>
+    prepare: (sessionId = "lead", handoff?: AtomicWorkspaceHandoffRequest) =>
       service.prepare({
         cwd: repository,
         sourceView: "dev",
@@ -300,6 +334,7 @@ export async function workspaceFixture() {
         executor: "pi",
         workItem: intent,
         leaseSeconds: 3600,
+        handoff,
       }),
     async writeChange(id: string) {
       const member = branches.get(id)

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { readFile, readdir, rename, stat, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { createAtomicMutationLock } from "./mutation-lock"
 import type { AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 import { digest } from "./workspace-paths"
@@ -18,6 +19,111 @@ const state = () => join(fixture.home, ".omo", "atomic", "state", digest(fixture
 const stop = (id: string) => fixture.service.stop(id, async () => undefined)
 const adopt = (id: string) =>
   fixture.service.adopt(id, { owner: { host: { pid: process.pid } }, sessionId: "lead", executor: "pi" })
+
+test("disabled remote and OCI allocate local workspaces without probing", async () => {
+  // given
+  const settings = OmoAtomicSettingsSchema.parse({})
+  const local = await workspaceFixture(settings.isolation)
+  try {
+    // when
+    const results = await Promise.all([
+      local.prepare("remote-child", { kind: "remote", agentDid: "did:key:zChild" }),
+      local.prepare("oci-child", { kind: "oci" }),
+    ])
+    // then
+    for (const result of results) {
+      expect(Object.keys(result).sort()).toEqual(["cwd", "descriptor"])
+      expect(result.descriptor.phase).toBe("running")
+    }
+    expect(local.sandboxRequests).toEqual([])
+  } finally {
+    await local.dispose()
+  }
+})
+
+test.each([
+  ["remote", "remote_sandbox"],
+  ["oci", "oci_stage"],
+] as const)("unsupported %s fails admission before allocating a view", async (kind, capability) => {
+  // given
+  const settings = OmoAtomicSettingsSchema.parse({
+    isolation: { remote: { enabled: true }, oci: { enabled: true, out_dir: fixture.home } },
+  })
+  const local = await workspaceFixture(settings.isolation)
+  local.faults.sandboxUnavailable = true
+  try {
+    // when
+    await expect(local.prepare("child", { kind })).rejects.toMatchObject({
+      code: "version_unsupported",
+      message: expect.stringContaining(capability),
+      sideEffectsPossible: false,
+    })
+    // then
+    expect(local.ids()).toEqual([])
+    expect(local.sandboxRequests.map(({ args }) => args.at(-1))).toEqual(["--help"])
+  } finally {
+    await local.dispose()
+  }
+})
+
+test.each([["did:key:zChild"], [undefined]] as const)(
+  "remote grants only the child view with the bounded lease and DID %s",
+  async (agentDid) => {
+    // given
+    const settings = OmoAtomicSettingsSchema.parse({
+      isolation: { remote: { enabled: true, ttl_seconds: 7200, capabilities: ["view.read", "view.submit"] } },
+    })
+    const local = await workspaceFixture(settings.isolation)
+    try {
+      // when
+      const allocated = await local.prepare("child", { kind: "remote", agentDid })
+      // then
+      const descriptor = allocated.descriptor
+      expect(allocated).toMatchObject({
+        handoff: { kind: "remote", pointer: { view: descriptor.view, token: "<redacted bearer token>" } },
+      })
+      expect(local.sandboxRequests.map(({ args }) => args)).toEqual([
+        ["sandbox", "open", "--help"],
+        ["sandbox", "materialize", "--help"],
+        [
+          "sandbox",
+          "open",
+          "--no-color",
+          "--ttl=3600",
+          ...(agentDid === undefined ? [] : [`--acting-as=${agentDid}`]),
+          "--capability=view.read",
+          "--capability=view.submit",
+          "--",
+          descriptor.view,
+        ],
+      ])
+      expect(local.sandboxRequests.at(-1)?.environment["ATOMIC_SERVICE"]).toBe("reactor")
+      expect(await local.service.load(descriptor.workspace_id)).not.toHaveProperty("handoff")
+    } finally {
+      await local.dispose()
+    }
+  },
+)
+
+test("OCI handoff stages the child over its source under the configured directory", async () => {
+  // given
+  const out = join(fixture.home, "oci")
+  const settings = OmoAtomicSettingsSchema.parse({ isolation: { oci: { enabled: true, out_dir: out } } })
+  const local = await workspaceFixture(settings.isolation)
+  try {
+    // when
+    const allocated = await local.prepare("child", { kind: "oci" })
+    // then
+    const { descriptor } = allocated
+    const directory = join(out, descriptor.workspace_id)
+    expect(allocated).toMatchObject({
+      handoff: { kind: "oci", layout: { directory, base: "dev", view: descriptor.view } },
+    })
+    expect((await stat(join(directory, "index.json"))).isFile()).toBe(true)
+  } finally {
+    await local.dispose()
+  }
+})
 
 async function simulatePriorOwner(descriptor: AtomicWorkspaceDescriptor, hostname?: string) {
   const path = join(descriptor.base_dir, ".omo-isolation-owner.json")

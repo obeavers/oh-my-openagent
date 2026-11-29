@@ -39,6 +39,7 @@ const ENV_KEYS = [
   "XDG_DATA_HOME",
   "XDG_CACHE_HOME",
   "XDG_STATE_HOME",
+  "ATOMIC_DAEMON_SOCKET",
 ] as const
 
 export type ActiveAtomicRuntime = {
@@ -112,6 +113,7 @@ export async function createOpenCodeAtomicRuntime(
   const workspaceService = () =>
     (service ??= createAtomicWorkspaceService({
       authorization: { ...ready, repositoryRoot },
+      isolation: settings.isolation,
       home,
       recorderHealthy: () => settings.recording.enabled && recordingHookEnabled,
       invalidateContext: context.invalidate,
