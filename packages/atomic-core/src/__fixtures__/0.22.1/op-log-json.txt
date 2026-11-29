@@ -1,0 +1,76 @@
+{
+  "scope": {
+    "kind": "working_copy",
+    "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+  },
+  "head_state": {
+    "state": "single",
+    "head": "V5ARFDV3K3KDCEXH6JKAVN4JUM3TGEZ3L5DDYM3XGWC3LWH7Z3MQ"
+  },
+  "entries": [
+    {
+      "id": "V5ARFDV3K3KDCEXH6JKAVN4JUM3TGEZ3L5DDYM3XGWC3LWH7Z3MQ",
+      "encoding_version": 2,
+      "parents": [
+        "GQBZ5WQUDL3ACV3V7PHBXRTEGV47JW2BOUMWHVHOYD4AKTOHML5A"
+      ],
+      "kind": "record",
+      "relation": null,
+      "scope": {
+        "kind": "working_copy",
+        "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+      },
+      "actor": {
+        "kind": "system",
+        "name": "repository-record"
+      },
+      "timestamp_ms": 1795949272078,
+      "timestamp_utc": "2026-11-29T10:47:52.078Z",
+      "verification": "verified",
+      "is_head": true
+    },
+    {
+      "id": "GQBZ5WQUDL3ACV3V7PHBXRTEGV47JW2BOUMWHVHOYD4AKTOHML5A",
+      "encoding_version": 2,
+      "parents": [
+        "DH2SV2VSOHIHEF3VRXTIGAR6B2IVCLXN62LQH4P7ZN6HQHIQHH4A"
+      ],
+      "kind": "record",
+      "relation": null,
+      "scope": {
+        "kind": "working_copy",
+        "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+      },
+      "actor": {
+        "kind": "system",
+        "name": "repository-record"
+      },
+      "timestamp_ms": 1795949270562,
+      "timestamp_utc": "2026-11-29T10:47:50.562Z",
+      "verification": "verified",
+      "is_head": false
+    },
+    {
+      "id": "DH2SV2VSOHIHEF3VRXTIGAR6B2IVCLXN62LQH4P7ZN6HQHIQHH4A",
+      "encoding_version": 2,
+      "parents": [
+        "J3SRMULOXYEYTN2NLUCSXUYXOSCLINPGJMIRLTSWPCRQUZ2AXGTA",
+        "WRJXRDK5YF754VJ7BMIT3HBSTEEBAS4T35G2RPE3GBWBOBP55EWA"
+      ],
+      "kind": "record",
+      "relation": null,
+      "scope": {
+        "kind": "working_copy",
+        "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+      },
+      "actor": {
+        "kind": "system",
+        "name": "repository-record"
+      },
+      "timestamp_ms": 1795949270095,
+      "timestamp_utc": "2026-11-29T10:47:50.095Z",
+      "verification": "verified",
+      "is_head": false
+    }
+  ]
+}

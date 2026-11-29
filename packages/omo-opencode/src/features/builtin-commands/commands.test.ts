@@ -17,6 +17,19 @@ afterEach(() => {
 })
 
 describe("loadBuiltinCommands", () => {
+  test("#given Atomic is disabled or active #when built-ins load #then rewind exists only while it is active", () => {
+    //#given
+    const disabled = loadBuiltinCommands()
+    const active = loadBuiltinCommands(undefined, { atomicEnabled: true })
+    const optedOut = loadBuiltinCommands(["rewind"], { atomicEnabled: true })
+
+    //#when
+    const names = [disabled, active, optedOut].map((commands) => Object.keys(commands).includes("rewind"))
+
+    //#then
+    expect(names).toEqual([false, true, false])
+  })
+
   test("should include handoff command in loaded commands", () => {
     //#given
     const disabledCommands: BuiltinCommandName[] = []

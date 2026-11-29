@@ -7,6 +7,10 @@ export type AtomicVersion = {
 
 export type AtomicCompatibility = "supported" | "degraded" | "unsupported"
 
+export function atomicVersionFamily(version: AtomicVersion): string {
+  return `${version.major}.${version.minor}`
+}
+
 const VERSION_OUTPUT = /^atomic (\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?\r?\n?$/
 
 export function parseAtomicVersion(stdout: string): AtomicVersion | undefined {
@@ -22,8 +26,8 @@ export function parseAtomicVersion(stdout: string): AtomicVersion | undefined {
 }
 
 /**
- * 0.22.1 and later 0.22.x releases are supported. Older releases are refused outright. Newer families are
- * degraded: reads run only while their output still validates, and mutations are refused.
+ * 0.22.1 and later 0.22.x releases have a pinned contract. Newer families use capability
+ * admission and validated output; older releases are refused outright.
  */
 export function classifyAtomicVersion(version: AtomicVersion): AtomicCompatibility {
   if (version.major === 0 && version.minor === 22) return version.patch >= 1 ? "supported" : "unsupported"

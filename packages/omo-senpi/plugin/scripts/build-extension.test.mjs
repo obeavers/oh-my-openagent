@@ -588,11 +588,13 @@ describe("checkExtensionCurrent", () => {
     }
   })
 
-  test("#given the split extension build #when device-service inputs are inspected #then the start-up bootstrap runtime loads only from its lazy entry", async () => {
+  test("#given the split extension build #when device-service inputs are inspected #then the bootstrap and remote command runtimes stay in the lazy entry", async () => {
     const { mainInputs, deviceServiceInputs, deviceServiceOutputPath, outputPath } = await sharedOutputs()
     for (const suffix of [
       "packages/omo-senpi/src/components/device-service/runtime.ts",
       "packages/omo-senpi/src/components/device-service/runner.ts",
+      "packages/omo-senpi/src/components/remote/tui/command-runtime.ts",
+      "packages/omo-senpi/src/components/remote/tui/run-omo.ts",
     ]) {
       expect(
         mainInputs.some((input) => toPortableBuildPath(input).endsWith(suffix)),
@@ -832,6 +834,7 @@ describe("checkExtensionCurrent", () => {
     expect(main).not.toContain('import("#omo-agent-toolkit-runtime")')
     expect(manifest.imports).not.toHaveProperty("#omo-agent-toolkit-runtime")
     expect(manifest.imports).toEqual({
+      "#omo-atomic-broker": "./extensions/omo-atomic-broker.js",
       "#omo-atomic-runtime": "./extensions/omo-atomic.js",
       "#omo-task-runtime": "./extensions/omo-task.js",
       "#omo-computer-use-runtime": "./extensions/omo-computer-use.js",

@@ -1,14 +1,66 @@
 import { describe, expect, test } from "bun:test"
+import lifecycleEnd from "./__fixtures__/0.22.1/lifecycle-end.json"
+import { workspaceCommands } from "./client-workspace"
 
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
+import { AtomicQueryPlanInputSchema, AtomicSignedProvenanceSchema } from "./contracts"
+import { contractsForAtomicVersion } from "./contracts/families"
 import { type AtomicClient, type AtomicSpawnOutcome, AtomicError, createAtomicClient } from "./index"
 
 const SUPPORTED = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
 const call = { cwd: "/tmp/atomic-fixture/repo" }
+const g10Node =
+  "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/create-hooks.ts"
+const g10Path = "packages/omo-opencode/src/create-hooks.ts"
+const g10Change = "IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA"
+const g10BlameText: string = JSON.parse(readFixture("blame-stdout.json"))
+
+describe("Atomic 0.22.1 sandbox contracts", () => {
+  const sandbox = contractsForAtomicVersion(SUPPORTED)
+
+  test("open preserves the complete pointer needed by the external runner", () => {
+    // given
+    const stdout = readFixture("sandbox-open.txt")
+    // when
+    const pointer = sandbox.parseSandboxPointer(stdout)
+    // then
+    expect(pointer).toEqual(JSON.parse(stdout))
+  })
+
+  test("materialize reads the prefixed view receipt", () => {
+    // given
+    const stdout = readFixture("sandbox-materialize.txt")
+    // when
+    const receipt = sandbox.parseSandboxMaterialized(stdout)
+    // then
+    expect(receipt).toEqual({ entries: 2, view: "dev", directory: "/tmp/atomic-qa/materialize" })
+  })
+
+  test("stage reads the base, delta and OCI manifest receipt", () => {
+    // given
+    const stdout = readFixture("sandbox-stage.txt")
+    // when
+    const receipt = sandbox.parseSandboxStaged(stdout)
+    // then
+    expect(receipt).toEqual({
+      view: "member-b",
+      base: "dev",
+      directory: "/tmp/atomic-qa/live-layout",
+      manifest: "sha256:68710f2745c27f8266fdf4d54e00f0335f4c7d863be96b845664f161f9ab9388",
+      base_layer: "sha256:07fbca6335ca6e5e199b8e849758cd98981d3103e9f44b96d0182020767a5604",
+      delta_files: 0,
+    })
+  })
+})
 
 function clientReplaying(outcome: AtomicSpawnOutcome, version = SUPPORTED) {
   const replay = createReplaySpawn(() => outcome)
-  const client = createAtomicClient({ executable: "/opt/atomic/bin/atomic", spawn: replay.spawn, environment: {}, version })
+  const client = createAtomicClient({
+    executable: "/opt/atomic/bin/atomic",
+    spawn: replay.spawn,
+    environment: {},
+    version,
+  })
   return { client, requests: replay.requests }
 }
 
@@ -21,6 +73,17 @@ async function rejection(promise: Promise<unknown>): Promise<AtomicError> {
   return error
 }
 
+test("parses the 0.22.1 multi-session lifecycle receipt without losing change hashes", async () => {
+  // given
+  const { client } = clientReplaying(exited(JSON.stringify(lifecycleEnd)))
+  // when
+  const receipt = await client[workspaceCommands].lifecycleEnd({ ...call, run: lifecycleEnd.lifecycle.run_id })
+  // then
+  expect(receipt.sessions).toHaveLength(2)
+  expect(receipt.change_hashes).toEqual(receipt.sessions.flatMap((session) => session.change_hashes))
+  expect(receipt.views).toEqual(["receipt-child"])
+})
+
 type ReadCase = {
   readonly name: string
   readonly fixture: string
@@ -30,27 +93,164 @@ type ReadCase = {
 
 const READ_CASES: readonly ReadCase[] = [
   { name: "status", fixture: "status-json.txt", argv: ["status", "--json"], invoke: (c) => c.status(call) },
-  { name: "status with changes", fixture: "status-modified-json.txt", argv: ["status", "--json"], invoke: (c) => c.status(call) },
+  {
+    name: "status with changes",
+    fixture: "status-modified-json.txt",
+    argv: ["status", "--json"],
+    invoke: (c) => c.status(call),
+  },
   { name: "diff", fixture: "diff-json.txt", argv: ["diff", "--json"], invoke: (c) => c.diff(call) },
-  { name: "log", fixture: "log-json.txt", argv: ["log", "--format", "json", "--count=20"], invoke: (c) => c.log({ ...call, limit: 20 }) },
-  { name: "change", fixture: "change-json.txt", argv: ["change", "--format", "json", "--", "HASH"], invoke: (c) => c.change({ ...call, hash: "HASH" }) },
-  { name: "change with provenance", fixture: "change-provenance-json.txt", argv: ["change", "--format", "json", "--", "HASH"], invoke: (c) => c.change({ ...call, hash: "HASH" }) },
-  { name: "view list", fixture: "view-list-json.txt", argv: ["view", "list", "--json"], invoke: (c) => c.viewList(call) },
-  { name: "triage review", fixture: "triage-review-json.txt", argv: ["triage", "review", "--json", "--into=dev", "--", "feature"], invoke: (c) => c.triageReview({ ...call, view: "feature", into: "dev" }) },
-  { name: "query search", fixture: "query-search-json.txt", argv: ["query", "search", "--json", "--limit=5", "--", "greet"], invoke: (c) => c.querySearch({ ...call, query: "greet", limit: 5 }) },
-  { name: "query code", fixture: "query-code-json.txt", argv: ["query", "code", "--json", "--max-results=5", "--", "greet"], invoke: (c) => c.queryCode({ ...call, pattern: "greet", limit: 5 }) },
-  { name: "filtered query code", fixture: "query-code-json.txt", argv: ["query", "code", "--json", "--path-filter=src/*", "--file-type=ts", "--case-insensitive", "--", "-greet"], invoke: (c) => c.queryCode({ ...call, pattern: "-greet", pathFilter: "src/*", fileType: "ts", caseInsensitive: true }) },
-  { name: "triage candidates", fixture: "triage-candidates-json.txt", argv: ["triage", "candidates", "--json", "--into=dev", "--", "fixture-feature"], invoke: (c) => c.triageCandidates({ ...call, view: "fixture-feature", into: "dev" }) },
-  { name: "memory list", fixture: "memory-list-json.txt", argv: ["memory", "list", "--json", "--limit=20"], invoke: (c) => c.memoryList({ ...call, limit: 20 }) },
-  { name: "memory show", fixture: "memory-show-json.txt", argv: ["memory", "show", "--json", "--", "01m8ftn3zh35e1evsx9qj5jkzm"], invoke: (c) => c.memoryShow({ ...call, id: "01m8ftn3zh35e1evsx9qj5jkzm" }) },
-  { name: "query entities", fixture: "query-entities-json.txt", argv: ["query", "entities", "--json", "--", "src/greet.ts"], invoke: (c) => c.queryEntities({ ...call, filePath: "src/greet.ts" }) },
-  { name: "query neighbors", fixture: "query-neighbors-json.txt", argv: ["query", "neighbors", "--json", "--depth=2", "--", "urn:x"], invoke: (c) => c.queryNeighbors({ ...call, nodeId: "urn:x", depth: 2 }) },
-  { name: "vault context", fixture: "vault-context-json.txt", argv: ["vault", "context", "--json", "--files=src/a b.ts", "--limit=3", "--", "greet"], invoke: (c) => c.vaultContext({ ...call, query: ["greet"], files: ["src/a b.ts"], limit: 3 }) },
-  { name: "intent list", fixture: "intent-list-json.txt", argv: ["intent", "list", "--json"], invoke: (c) => c.intentList(call) },
-  { name: "intent show", fixture: "intent-show-json.txt", argv: ["intent", "show", "--json", "--", "FIXT::1"], invoke: (c) => c.intentShow({ ...call, id: "FIXT::1" }) },
-  { name: "agent status", fixture: "agent-status-json.txt", argv: ["agent", "status", "--json"], invoke: (c) => c.agentStatus(call) },
-  { name: "agent status with a session", fixture: "agent-status-session-json.txt", argv: ["agent", "status", "--json"], invoke: (c) => c.agentStatus(call) },
-  { name: "lifecycle status", fixture: "agent-lifecycle-status-json.txt", argv: ["agent", "lifecycle", "status", "--json"], invoke: (c) => c.lifecycleStatus(call) },
+  {
+    name: "log",
+    fixture: "log-json.txt",
+    argv: ["log", "--format", "json", "--count=20"],
+    invoke: (c) => c.log({ ...call, limit: 20 }),
+  },
+  {
+    name: "change",
+    fixture: "change-json.txt",
+    argv: ["change", "--format", "json", "--", "HASH"],
+    invoke: (c) => c.change({ ...call, hash: "HASH" }),
+  },
+  {
+    name: "change with provenance",
+    fixture: "change-provenance-json.txt",
+    argv: ["change", "--format", "json", "--", "HASH"],
+    invoke: (c) => c.change({ ...call, hash: "HASH" }),
+  },
+  {
+    name: "view list",
+    fixture: "view-list-json.txt",
+    argv: ["view", "list", "--json"],
+    invoke: (c) => c.viewList(call),
+  },
+  {
+    name: "triage review",
+    fixture: "triage-review-json.txt",
+    argv: ["triage", "review", "--json", "--into=dev", "--", "feature"],
+    invoke: (c) => c.triageReview({ ...call, view: "feature", into: "dev" }),
+  },
+  {
+    name: "query search",
+    fixture: "query-search-json.txt",
+    argv: ["query", "search", "--json", "--limit=5", "--", "greet"],
+    invoke: (c) => c.querySearch({ ...call, query: "greet", limit: 5 }),
+  },
+  {
+    name: "query code",
+    fixture: "query-code-json.txt",
+    argv: ["query", "code", "--json", "--max-results=5", "--", "greet"],
+    invoke: (c) => c.queryCode({ ...call, pattern: "greet", limit: 5 }),
+  },
+  {
+    name: "filtered query code",
+    fixture: "query-code-json.txt",
+    argv: ["query", "code", "--json", "--path-filter=src/*", "--file-type=ts", "--case-insensitive", "--", "-greet"],
+    invoke: (c) =>
+      c.queryCode({ ...call, pattern: "-greet", pathFilter: "src/*", fileType: "ts", caseInsensitive: true }),
+  },
+  {
+    name: "triage candidates",
+    fixture: "triage-candidates-json.txt",
+    argv: ["triage", "candidates", "--json", "--into=dev", "--", "fixture-feature"],
+    invoke: (c) => c.triageCandidates({ ...call, view: "fixture-feature", into: "dev" }),
+  },
+  {
+    name: "memory list",
+    fixture: "memory-list-json.txt",
+    argv: ["memory", "list", "--json", "--limit=20"],
+    invoke: (c) => c.memoryList({ ...call, limit: 20 }),
+  },
+  {
+    name: "memory show",
+    fixture: "memory-show-json.txt",
+    argv: ["memory", "show", "--json", "--", "01m8ftn3zh35e1evsx9qj5jkzm"],
+    invoke: (c) => c.memoryShow({ ...call, id: "01m8ftn3zh35e1evsx9qj5jkzm" }),
+  },
+  {
+    name: "query entities",
+    fixture: "query-entities-json.txt",
+    argv: ["query", "entities", "--json", "--", "src/greet.ts"],
+    invoke: (c) => c.queryEntities({ ...call, filePath: "src/greet.ts" }),
+  },
+  {
+    name: "query neighbors",
+    fixture: "query-neighbors-json.txt",
+    argv: ["query", "neighbors", "--json", "--depth=2", "--", "urn:x"],
+    invoke: (c) => c.queryNeighbors({ ...call, nodeId: "urn:x", depth: 2 }),
+  },
+  {
+    name: "G10 depth-two neighbors",
+    fixture: "query-neighbors.json",
+    argv: ["query", "neighbors", "--json", "--depth=2", "--", g10Node],
+    invoke: (c) => c.queryNeighbors({ ...call, nodeId: g10Node, depth: 2 }),
+  },
+  {
+    name: "G10 callers",
+    fixture: "query-callers.json",
+    argv: ["query", "callers", "--json", "--", "createHooks"],
+    invoke: (c) => c.queryCallers({ ...call, symbol: "createHooks" }),
+  },
+  {
+    name: "publication validation",
+    fixture: "query-validate-publication-json.txt",
+    argv: ["query", "validate", "--profile", "publication", "--format", "json"],
+    invoke: (c) => c.queryValidatePublication(call),
+  },
+  {
+    name: "vault context",
+    fixture: "vault-context-json.txt",
+    argv: ["vault", "context", "--json", "--files=src/a b.ts", "--limit=3", "--", "greet"],
+    invoke: (c) => c.vaultContext({ ...call, query: ["greet"], files: ["src/a b.ts"], limit: 3 }),
+  },
+  {
+    name: "intent list",
+    fixture: "intent-list-json.txt",
+    argv: ["intent", "list", "--json"],
+    invoke: (c) => c.intentList(call),
+  },
+  {
+    name: "intent show",
+    fixture: "intent-show-json.txt",
+    argv: ["intent", "show", "--json", "--", "FIXT::1"],
+    invoke: (c) => c.intentShow({ ...call, id: "FIXT::1" }),
+  },
+  {
+    name: "G10 linked intent",
+    fixture: "intent-show.json",
+    argv: ["intent", "show", "--json", "--", "OMO::g10-synthetic::1"],
+    invoke: (c) => c.intentShow({ ...call, id: "OMO::g10-synthetic::1" }),
+  },
+  {
+    name: "G10 provenance trace",
+    fixture: "provenance-trace.json",
+    argv: ["provenance", "trace", "--json", "--", g10Change],
+    invoke: (c) => c.provenanceTrace({ ...call, hash: g10Change }),
+  },
+  {
+    name: "agent status",
+    fixture: "agent-status-json.txt",
+    argv: ["agent", "status", "--json"],
+    invoke: (c) => c.agentStatus(call),
+  },
+  {
+    name: "agent status with a session",
+    fixture: "agent-status-session-json.txt",
+    argv: ["agent", "status", "--json"],
+    invoke: (c) => c.agentStatus(call),
+  },
+  {
+    name: "session ledger",
+    fixture: "session-show-ledger.json",
+    argv: ["session", "show", "--json", "--", "cost-evidence-pi"],
+    invoke: (c) => c.sessionShow({ ...call, sessionId: "cost-evidence-pi" }),
+  },
+  {
+    name: "lifecycle status",
+    fixture: "agent-lifecycle-status-json.txt",
+    argv: ["agent", "lifecycle", "status", "--json"],
+    invoke: (c) => c.lifecycleStatus(call),
+  },
 ]
 
 describe("atomic client read contracts (0.22.1 fixtures)", () => {
@@ -68,6 +268,89 @@ describe("atomic client read contracts (0.22.1 fixtures)", () => {
       expect(requests.map((request) => request.args)).toEqual([readCase.argv])
     })
   }
+
+  test.each(["query-plan", "query-plan-patch-evidence"])(
+    "#given a G10 %s plan #when executed #then one invocation round-trips the captured JSON",
+    async (name) => {
+      // given
+      const input: unknown = JSON.parse(readFixture(`${name}-input.json`))
+      const plan = AtomicQueryPlanInputSchema.parse(input)
+      const fixture = readFixture(`${name}.json`)
+      const { client, requests } = clientReplaying(exited(fixture))
+
+      // when
+      const result = await client.queryPlan({ ...call, plan })
+
+      // then
+      expect(result).toEqual(JSON.parse(fixture))
+      expect(requests.map(({ args, stdin }) => ({ args, stdin }))).toEqual([
+        { args: ["query", "plan", "--json"], stdin: JSON.stringify(input) },
+      ])
+    },
+  )
+
+  test("#given signed G10 provenance #when parsed #then the proof and graph survive", () => {
+    const fixture: unknown = JSON.parse(readFixture("provenance-show.json"))
+    expect<unknown>(AtomicSignedProvenanceSchema.parse(fixture)).toEqual(fixture)
+  })
+
+  test("#given an Atomic pending authorship summary #when read #then native fields survive without invented usage totals", async () => {
+    // given
+    const fixture = readFixture("agent-attest-pending.txt")
+    const { client, requests } = clientReplaying(exited(fixture))
+
+    // when
+    const result = await client.attestSummary({ ...call, view: "tiny-cliff-8ae7", pending: "dev" })
+
+    // then
+    expect(result).toEqual({
+      summary: fixture.trimEnd(),
+      pending_work: "tiny-cliff-8ae7 \u2192 dev",
+      ai_authored: "50% (1 of 2 authored changes)",
+      human_authored: "1 change",
+      ai_sources: "OpenAI 1",
+      tools: "Pi 1",
+    })
+    expect(requests.map(({ args }) => args)).toEqual([
+      ["agent", "attest", "--summary", "--no-color", "--view=tiny-cliff-8ae7", "--pending=dev"],
+    ])
+  })
+})
+
+describe("atomic blame text contract", () => {
+  test("#given a recorded insertion with restarted numbering #when blamed #then the insertion has its actual file position", async () => {
+    // given
+    const { client, requests } = clientReplaying(exited(g10BlameText))
+    const derived = JSON.parse(readFixture("blame.json"))
+
+    // when
+    const lines = await client.blame({ ...call, path: g10Path })
+
+    // then
+    expect(
+      lines.map(({ hash, author, date, reportedLine, text }) => ({
+        hashes: [hash],
+        author,
+        date,
+        reported_line: reportedLine,
+        text,
+      })),
+    ).toEqual(derived.lines)
+    expect(lines.at(-1)).toMatchObject({ hash: g10Change, line: 105, reportedLine: 2 })
+    expect(requests.map(({ args }) => args)).toEqual([["blame", "--no-color", "--", g10Path]])
+  })
+
+  test("#given a valid blame prefix followed by a malformed row #when blamed #then the entire response is rejected", async () => {
+    // given
+    const firstRow = g10BlameText.split("\n")[0]
+    const { client } = clientReplaying(exited(`${firstRow}\nunrecognized output\n`))
+
+    // when / then
+    await expect(client.blame({ ...call, path: g10Path })).rejects.toMatchObject({
+      code: "invalid_response",
+      sideEffectsPossible: false,
+    })
+  })
 })
 
 describe("atomic memory verification", () => {
@@ -110,6 +393,17 @@ describe("atomic memory verification", () => {
 })
 
 describe("atomic client failure mapping", () => {
+  test("does not accept a publication report accompanying an unrelated command failure", async () => {
+    // given
+    const { client } = clientReplaying(exited(readFixture("query-validate-publication-json.txt"), 1, "query failed"))
+
+    // when
+    const error = await rejection(client.queryValidatePublication(call))
+
+    // then
+    expect([error.code, error.sideEffectsPossible]).toEqual(["command_failed", false])
+  })
+
   test("#given a usage error block on exit 2 #when status runs #then it is command_failed naming the CLI code", async () => {
     // given
     const { client } = clientReplaying(exited("", 2, readFixture("usage-unknown-arg.stderr.txt")))
@@ -124,7 +418,9 @@ describe("atomic client failure mapping", () => {
 
   test("#given the same usage block with exit 0 #when log runs #then it still fails instead of parsing stdout", async () => {
     // given
-    const { client } = clientReplaying(exited(readFixture("log-json.txt"), 0, readFixture("usage-invalid-value.stderr.txt")))
+    const { client } = clientReplaying(
+      exited(readFixture("log-json.txt"), 0, readFixture("usage-invalid-value.stderr.txt")),
+    )
 
     // when
     const error = await rejection(client.log(call))
@@ -144,6 +440,50 @@ describe("atomic client failure mapping", () => {
     // then
     expect(error.code).toBe("not_repository")
     expect(error.retryable).toBe(false)
+  })
+
+  test("#given another Atomic process holds the store once #when a read runs #then it is retried and succeeds", async () => {
+    // given
+    let attempts = 0
+    const replay = createReplaySpawn(() =>
+      attempts++ === 0 ? exited("", 3, readFixture("store-busy.stderr.txt")) : exited(readFixture("status-json.txt")),
+    )
+    const client = createAtomicClient({
+      executable: "/opt/atomic/bin/atomic",
+      spawn: replay.spawn,
+      environment: {},
+      version: SUPPORTED,
+    })
+
+    // when
+    const status = await client.status(call)
+
+    // then
+    expect(status.schema_version).toBe(1)
+    expect(replay.requests).toHaveLength(2)
+  })
+
+  test("#given a store that stays busy and a caller that gives up meanwhile #when a mutation runs #then it is lock_timeout with no side effects", async () => {
+    // given
+    const controller = new AbortController()
+    const replay = createReplaySpawn(() => {
+      controller.abort()
+      return exited("", 3, readFixture("store-busy.stderr.txt"))
+    })
+    const client = createAtomicClient({
+      executable: "/opt/atomic/bin/atomic",
+      spawn: replay.spawn,
+      environment: {},
+      version: SUPPORTED,
+    })
+    const { requests } = replay
+
+    // when
+    const error = await rejection(client.opUndo({ ...call, id: "ABCD", signal: controller.signal }))
+
+    // then
+    expect([error.code, error.sideEffectsPossible, error.retryable]).toEqual(["lock_timeout", false, true])
+    expect(requests).toHaveLength(1)
   })
 
   test("#given truncated JSON #when status runs #then it is invalid_response", async () => {

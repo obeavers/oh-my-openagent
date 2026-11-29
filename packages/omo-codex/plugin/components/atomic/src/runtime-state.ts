@@ -12,10 +12,11 @@ const stateSchema = z.strictObject({
   repository: z.string(),
   recording: z.enum(["disabled", "recording_owner_unknown", "omo"]),
   ended: z.boolean(),
+  compacted: z.boolean().optional(),
   intent: z.string().optional(),
   seen: z.array(z.string()).max(256),
   edited: z.array(z.string()).max(8).optional(),
-  cached: z.strictObject({ key: z.string(), expiresAt: z.number() }).optional(),
+  cached: z.object({ key: z.string() }).optional(),
 })
 export type SessionState = z.infer<typeof stateSchema>
 
@@ -37,10 +38,14 @@ export async function writePrivate(path: string, payload: string): Promise<void>
   }
 }
 
-export function sessionRoot(sessionId: string): string {
+export function codexAtomicStateRoot(): string {
   const override = process.env["CODEX_HOME"]
   const home = override && isAbsolute(override) ? override : join(homedir(), ".codex")
-  return resolve(home, "omo-atomic", digest(sessionId))
+  return resolve(home, "omo-atomic")
+}
+
+export function sessionRoot(sessionId: string): string {
+  return join(codexAtomicStateRoot(), digest(sessionId))
 }
 
 export async function withSession<T>(

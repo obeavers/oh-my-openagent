@@ -12,6 +12,30 @@ afterEach(async () => {
 	for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true });
 });
 
+it("#given a validated plan declaration #when a plan is published and then replayed #then kickoff belongs only to the first revision", async () => {
+	const cwd = await mkdtemp(join(tmpdir(), "sdk-kickoff-"));
+	directories.push(cwd);
+	const scope = { sessionId: "kickoff" };
+	let calls = 0;
+	const toolkit = createAgentToolkit(
+		{ cwd, ...scope, surface: "omo-senpi" },
+		{
+			hooks: {
+				kickoff: async () => {
+					calls++;
+					return "loop-intent";
+				},
+			},
+		},
+	);
+	expect((await toolkit.createGoals({ brief: "Ship", validationBatchesJson: "invalid json" })).ok).toBe(false);
+	expect(calls).toBe(0);
+	expect((await toolkit.createGoals({ brief: "Ship" })).ok).toBe(true);
+	expect((await toolkit.createGoals({ brief: "Duplicate" })).ok).toBe(false);
+	expect(await readUlwLoopPlan(cwd, scope)).toMatchObject({ revision: 1, intent_id: "loop-intent" });
+	expect(calls).toBe(1);
+});
+
 const surfaces: UlwLoopToolkitSurface[] = ["lazycodex", "omo-senpi"];
 describe.each(surfaces)("#given a completed plan on %s", (surface) => {
 	it("#when createGoals is called #then it rejects without overwriting, unless explicitly forced", async () => {
@@ -26,6 +50,7 @@ describe.each(surfaces)("#given a completed plan on %s", (surface) => {
 			await commit(cwd, scope, { plan, entries: [] });
 		});
 		const before = await readUlwLoopPlan(cwd, scope);
+		expect(before).not.toHaveProperty("intent_id");
 		const response = await toolkit.createGoals({ brief: "- replacement" });
 		expect(response).toMatchObject({ ok: false, error: { code: "ULW_LOOP_PLAN_EXISTS_COMPLETE" } });
 		if (response.ok) throw new Error("expected createGoals to fail");

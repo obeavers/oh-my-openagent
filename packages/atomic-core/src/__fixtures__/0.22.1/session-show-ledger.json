@@ -1,0 +1,32 @@
+[
+  {
+    "session_id": "cost-evidence-pi",
+    "json_path": "/private/var/folders/g1/8492sgnd1bvgv0mdjfblysv00000gn/T/tmp.f4MHh8oyER/repo/.atomic/sessions/cost-evidence-pi.json",
+    "view_name": "tiny-cliff-8ae7",
+    "parent_view": "qa-cost",
+    "first_provenance": "4LH3ODDD5B2JGIYQU2D3YCGIZA737M7QD73OGON64GLJIC65Q4EQ",
+    "latest_provenance": "4LH3ODDD5B2JGIYQU2D3YCGIZA737M7QD73OGON64GLJIC65Q4EQ",
+    "turn_count": 1,
+    "started_at": 1795932307613,
+    "ended_at": null,
+    "status": "active"
+  },
+  [
+    {
+      "session_id": "cost-evidence-pi",
+      "turn_number": 0,
+      "goal": "Update the controlled cost fixture",
+      "provenance_hash": "4LH3ODDD5B2JGIYQU2D3YCGIZA737M7QD73OGON64GLJIC65Q4EQ",
+      "change_hashes": [
+        "A6RF53EL4SVSQPTDXAUNDGSN7CWTM4H3W4DLPQZNM5RRY2CWBL5Q"
+      ],
+      "previous_provenance": null,
+      "timestamp": 1795932308726,
+      "plan_id": null,
+      "todos": [],
+      "boundary_start": null,
+      "boundary_end": null,
+      "outcome": null
+    }
+  ]
+]

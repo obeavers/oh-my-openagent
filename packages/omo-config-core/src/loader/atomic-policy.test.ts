@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { availableParallelism, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 
@@ -46,7 +46,8 @@ const OFF_PATH_USER = {
   "[codex]": { telemetry: {} },
 }
 
-// Resolved senpi config for OFF_PATH_USER, captured from origin/dev eb6f16df59 before `atomic` existed.
+// Resolved senpi config for OFF_PATH_USER, recaptured from upstream 08b76bdeaa.
+// The upstream default for global_concurrency depends on the host CPU count.
 const ORIGIN_DEV_SENPI_CONFIG = {
   categories: {},
   agents: {},
@@ -57,7 +58,7 @@ const ORIGIN_DEV_SENPI_CONFIG = {
     host_engine_policy: "upgrade",
     host_shard_prewarm: "first-turn",
     default_concurrency: 3,
-    global_concurrency: 32,
+    global_concurrency: Math.max(8, availableParallelism() * 2),
     max_depth: 4,
     residency_max_children: "unlimited",
     resident_idle_timeout_ms: 900_000,
@@ -119,10 +120,25 @@ describe("loadOmoConfig atomic authorization", () => {
     expect(result.config.atomic).toEqual({
       enabled: true,
       binary_path: "/opt/atomic/bin/atomic",
+      why_timeout_ms: 1500,
       context: { enabled: true, limit: 5, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
       recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
-      isolation: { enabled: true, teams: true, tasks: true, timeout_ms: 120_000, lease_seconds: 86_400, promotion: "manual" },
+      isolation: {
+        enabled: true,
+        teams: true,
+        tasks: true,
+        subagents: true,
+        timeout_ms: 120_000,
+        lease_seconds: 86_400,
+        promotion: "manual",
+        remote: { enabled: false, ttl_seconds: 7200, capabilities: [] },
+        oci: { enabled: false },
+      },
+      git_bridge: { enabled: false },
       displacement: { memory_recall: true, memory_tool: true, git_master: false },
+      broker: { transport: "cli" },
+      memory_scope: "project_only",
+      enrich: { enabled: false, debounce_ms: 5000 },
     })
   })
 
@@ -171,11 +187,19 @@ describe("loadOmoConfig atomic authorization", () => {
     expect(result.diagnostics.map((diagnostic) => diagnostic.issuePaths)).toEqual([["atomic.binary_path"]])
   })
 
-  test("#given user and project displacement settings #when loading a Senpi profile #then only user settings apply", () => {
+  test("#given user and project displacement and git bridge settings #when loading a Senpi profile #then only user settings apply", () => {
     // given
     const fixture = makeFixture(
       { atomic: { enabled: true, displacement: { memory_tool: false } } },
-      { profiles: { work: { "[native]": { atomic: { displacement: { memory_tool: true, git_master: true } } } } } },
+      {
+        profiles: {
+          work: {
+            "[native]": {
+              atomic: { displacement: { memory_tool: true, git_master: true }, git_bridge: { enabled: true } },
+            },
+          },
+        },
+      },
     )
 
     // when
@@ -183,26 +207,113 @@ describe("loadOmoConfig atomic authorization", () => {
 
     // then
     expect(result.config.atomic?.displacement).toEqual({ memory_tool: false, memory_recall: true, git_master: false })
+    expect(result.config.atomic?.git_bridge).toEqual({ enabled: false })
     expect(result.diagnostics).toEqual([
       expect.objectContaining({
         kind: "unauthorized-setting",
         path: fixture.projectFile,
         issuePaths: ["profiles.work.[native].atomic.displacement"],
       }),
+      expect.objectContaining({
+        kind: "unauthorized-setting",
+        path: fixture.projectFile,
+        issuePaths: ["profiles.work.[native].atomic.git_bridge"],
+      }),
     ])
   })
 
-  test("#given a project profile tries to enable promotion #when loaded #then the user alone controls isolation", () => {
+  test.each([
+    [{ broker: { transport: "napi" } }, "napi"],
+    [{}, "cli"],
+  ] as const)(
+    "#given the user broker block %j and a project that asks for reactor #when loaded #then the transport is %s and the project key is reported",
+    (userBroker, transport) => {
+      // given
+      const fixture = makeFixture(
+        { atomic: { enabled: true, ...userBroker } },
+        { atomic: { broker: { transport: "reactor" } } },
+      )
+
+      // when
+      const result = load(fixture, { harness: "senpi" })
+
+      // then
+      expect(result.config.atomic?.broker).toEqual({ transport })
+      expect(result.diagnostics).toEqual([
+        expect.objectContaining({
+          kind: "unauthorized-setting",
+          path: fixture.projectFile,
+          issuePaths: ["atomic.broker"],
+        }),
+      ])
+    },
+  )
+
+  test("#given conflicting user and project memory scopes and enrich switches #when loading #then only the user selects them", () => {
+    const user = makeFixture(
+      { atomic: { enabled: true, memory_scope: "all", enrich: { enabled: true, debounce_ms: 250 } } },
+      { "[native]": { atomic: { memory_scope: "project_only", enrich: { enabled: false } } } },
+    )
+    const project = makeFixture(
+      { atomic: { enabled: true } },
+      { atomic: { memory_scope: "all", enrich: { enabled: true } } },
+    )
+
+    const userResult = load(user, { harness: "senpi" })
+    const projectResult = load(project, { harness: "senpi" })
+
+    expect(userResult.config.atomic?.memory_scope).toBe("all")
+    expect(userResult.config.atomic?.enrich).toEqual({ enabled: true, debounce_ms: 250 })
+    expect(userResult.diagnostics.map(({ issuePaths }) => issuePaths)).toEqual([
+      ["[native].atomic.memory_scope"],
+      ["[native].atomic.enrich"],
+    ])
+    expect(projectResult.config.atomic?.memory_scope).toBe("project_only")
+    expect(projectResult.config.atomic?.enrich).toEqual({ enabled: false, debounce_ms: 5000 })
+    expect(projectResult.diagnostics.map(({ issuePaths }) => issuePaths)).toEqual([
+      ["atomic.memory_scope"],
+      ["atomic.enrich"],
+    ])
+  })
+
+  test("#given a project profile tries to enable isolation features #when loaded #then the user alone controls isolation", () => {
     // given
     const fixture = makeFixture(
-      { atomic: { enabled: true, isolation: { tasks: false } } },
-      { profiles: { work: { "[native]": { atomic: { isolation: { tasks: true, promotion: "on_success" } } } } } },
+      { atomic: { enabled: true, isolation: { tasks: false, sandbox_root: "/private/user-root" } } },
+      {
+        profiles: {
+          work: {
+            "[native]": {
+              atomic: {
+                isolation: {
+                  tasks: true,
+                  subagents: false,
+                  sandbox_root: "/tmp/project-root",
+                  promotion: "on_success",
+                  remote: { enabled: true, ttl_seconds: 60, capabilities: ["read"] },
+                  oci: { enabled: true, out_dir: "/project/oci" },
+                },
+              },
+            },
+          },
+        },
+      },
     )
     // when
     const result = load(fixture, { harness: "senpi", profile: "work" })
     // then
-    expect(result.config.atomic?.isolation).toMatchObject({ tasks: false, promotion: "manual" })
-    expect(result.diagnostics.map((diagnostic) => diagnostic.issuePaths)).toEqual(["profiles.work.[native].atomic.isolation"].map((path) => [path]))
+    expect(result.config.atomic?.isolation).toMatchObject({
+      tasks: false,
+      subagents: true,
+      sandbox_root: "/private/user-root",
+      promotion: "manual",
+      remote: { enabled: false, ttl_seconds: 7200, capabilities: [] },
+      oci: { enabled: false },
+    })
+    expect(result.config.atomic?.isolation.oci.out_dir).toBeUndefined()
+    expect(result.diagnostics.map((diagnostic) => diagnostic.issuePaths)).toEqual(
+      ["profiles.work.[native].atomic.isolation"].map((path) => [path]),
+    )
   })
 
   test("#given project profile and harness blocks enabling atomic #when loading that harness and profile #then they grant no authority", () => {

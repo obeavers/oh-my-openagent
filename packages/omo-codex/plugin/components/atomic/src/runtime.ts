@@ -1,16 +1,19 @@
 import { existsSync } from "node:fs"
 import { realpath } from "node:fs/promises"
-import { isAbsolute } from "node:path"
+import { isAbsolute, join } from "node:path"
 import {
   AtomicError,
-  createAtomicContextService,
+  buildAtomicCompactionPacket,
+  formatAtomicContextReference,
   createAtomicEditedFiles,
   createAtomicOperations,
+  openAtomicOpLedger,
 } from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
-import { serializeAtomicPointer } from "./hook-output"
-import { codexRecordingState, probeCodexAtomic } from "./runtime-probe"
-import { digest, type SessionState, withSession, writePrivate } from "./runtime-state"
+import { serializeAtomicCompaction, serializeAtomicPointer } from "./hook-output"
+import { codexRecordingState, type CodexBackendInvocation } from "./runtime-probe"
+import { codexAtomicStateRoot, digest, type SessionState, withSession, writePrivate } from "./runtime-state"
+import { runCodexWhyInjector } from "./why-injector"
 
 type Policy = ResolvedOmoAtomicPolicy
 type Hook = {
@@ -24,26 +27,39 @@ type Hook = {
   readonly tool_input?: unknown
 }
 
-async function scopeFor(cwd: string, policy: Policy) {
-  const probe = await probeCodexAtomic(cwd, policy)
+async function scopeFor(cwd: string, policy: Policy, invocation: CodexBackendInvocation) {
+  const backend = await invocation.get(cwd, policy)
+  const probe = backend.probe
   if (probe.kind === "unavailable") throw probe.error
   if (probe.kind !== "ready") {
     throw new AtomicError("unauthorized", { operation: "Codex component", sideEffectsPossible: false })
   }
-  const status = await probe.client.status({ cwd })
-  return {
-    probe,
-    scope: { cwd, repository: await realpath(status.repository_root), view: status.view, needsReindex: status.needs_reindex },
-  }
+  return { backend, probe, scope: await backend.scope(cwd) }
 }
 
-export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording = false): Promise<string> {
+export async function runAtomicHook(
+  hook: Hook,
+  policy: Policy,
+  invocation: CodexBackendInvocation,
+  managedRecording = false,
+): Promise<string> {
   if (!policy.authorized || !isAbsolute(hook.cwd)) return ""
   const { hook_event_name: event, session_id: sessionId, turn_id: turnId } = hook
+  if (event === "PreToolUse") return runCodexWhyInjector(hook, policy, invocation)
+  if (event === "PostCompact") {
+    if (!policy.settings.context.enabled) return ""
+    return withSession(sessionId, async (store) => {
+      const state = await store.read()
+      if (state && !state.ended && state.cwd === (await realpath(hook.cwd))) {
+        await store.save({ ...state, compacted: true })
+      }
+      return ""
+    })
+  }
   if (event === "SessionEnd") {
     return withSession(sessionId, async (store) => {
       const state = await store.read()
-      if (!state || state.cwd !== await realpath(hook.cwd)) return ""
+      if (!state || state.cwd !== (await realpath(hook.cwd))) return ""
       await store.save({ ...state, ended: true, cached: undefined })
       await store.clearContext()
       return ""
@@ -67,44 +83,78 @@ export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording
   return withSession(sessionId, async (store) => {
     const cwd = await realpath(hook.cwd)
     const previous = await store.read()
-    if (event === "SessionStart" && previous && previous.cwd === cwd &&
-        (!previous.ended || hook.source !== "resume")) return ""
+    const compactStart = event === "SessionStart" && hook.source === "compact" && policy.settings.context.enabled
+    if (
+      event === "SessionStart" &&
+      !compactStart &&
+      previous &&
+      previous.cwd === cwd &&
+      (!previous.ended || hook.source !== "resume")
+    )
+      return ""
     if (event === "UserPromptSubmit" && (previous?.ended || (turnId && previous?.seen.includes(turnId)))) return ""
-    const { probe, scope } = await scopeFor(cwd, policy)
+    const { backend, probe, scope } = await scopeFor(cwd, policy, invocation)
     const sameRepository = previous?.repository === scope.repository
+    const sameCheckout = sameRepository && previous.cwd === cwd
     const state: SessionState = {
-      cwd, repository: scope.repository, recording: managedRecording ? "omo" : codexRecordingState(policy), ended: false,
-      seen: sameRepository ? previous.seen : [], intent: sameRepository ? previous.intent : undefined,
+      cwd,
+      repository: scope.repository,
+      recording: managedRecording ? "omo" : codexRecordingState(policy),
+      ended: false,
+      seen: sameRepository ? previous.seen : [],
+      intent: sameRepository ? previous.intent : undefined,
       edited: sameRepository ? previous.edited : undefined,
     }
+    const settings = policy.settings.context
+    const packet =
+      compactStart || (sameCheckout && previous.compacted && settings.enabled)
+        ? await buildAtomicCompactionPacket({
+            client: probe.client,
+            policy: settings,
+            scope,
+            sessionId,
+            harness: "codex",
+            intentId: sameCheckout && !previous.ended ? state.intent : undefined,
+            signal: AbortSignal.timeout(settings.timeout_ms),
+            jsonBudgetBytes: compactStart ? 3900 : 2400,
+          })
+        : undefined
     if (event === "SessionStart" || turnId === undefined) {
+      if (compactStart && sameCheckout && !previous.ended) {
+        await store.save({ ...previous, compacted: undefined })
+        return serializeAtomicCompaction("SessionStart", packet)
+      }
       await store.clearContext()
       await store.save(state)
-      return ""
+      return compactStart ? serializeAtomicCompaction("SessionStart", packet) : ""
     }
-    const settings = policy.settings.context
     const query = hook.prompt?.trim().replace(/\s+/g, " ").slice(0, 4096)
     const files = state.edited ?? []
-    const key = digest(JSON.stringify([scope, state.intent, query, files, settings]))
-    const cached = settings.enabled && sameRepository && previous.cached?.key === key && previous.cached.expiresAt > Date.now()
-      && existsSync(store.contextPath) ? previous.cached : undefined
-    const context = createAtomicContextService({ client: probe.client, policy: settings, warn: () => undefined })
-    const reference = cached ? undefined : await context.inject({ scope, sessionId, intentId: state.intent, query, files })
-    if (reference) await writePrivate(store.contextPath, reference.reference)
-    else if (!cached) await store.clearContext()
+    const context = backend.context(settings, () => undefined)
+    const reference = await context.inject({ scope, sessionId, intentId: state.intent, query, files })
+    const key = reference && digest(JSON.stringify([reference.cacheKey, reference.reference]))
+    if (reference) {
+      if (key !== previous?.cached?.key || !existsSync(store.contextPath))
+        await writePrivate(store.contextPath, formatAtomicContextReference({ ...reference, stale: false }))
+    } else await store.clearContext()
     await store.save({
-      ...state, seen: [...state.seen.slice(-255), turnId],
-      cached: reference ? { key, expiresAt: Date.now() + settings.cache_ttl_ms } : cached,
+      ...state,
+      seen: [...state.seen.slice(-255), turnId],
+      cached: key ? { key } : undefined,
     })
     return serializeAtomicPointer({
-      sessionId, recording: state.recording, stale: scope.needsReindex,
-      ...(reference || cached ? { contextPath: store.contextPath } : {}),
+      sessionId,
+      recording: state.recording,
+      stale: scope.needsReindex,
+      packet,
+      ...(reference ? { contextPath: store.contextPath } : {}),
     })
   })
 }
 
 export async function executeAtomicTool(input: {
   readonly sessionId: string
+  readonly backend: CodexBackendInvocation
   readonly tool: string
   readonly args: unknown
   readonly mutation: boolean
@@ -119,14 +169,15 @@ export async function executeAtomicTool(input: {
     if (!state || state.ended) {
       throw new AtomicError("ownership_mismatch", { operation: "Codex session", sideEffectsPossible: false })
     }
-    const { probe, scope } = await scopeFor(cwd, input.policy)
+    const { backend, probe, scope } = await scopeFor(cwd, input.policy, input.backend)
     if (scope.repository !== state.repository) {
       throw new AtomicError("ownership_mismatch", { operation: "Codex session repository", sideEffectsPossible: false })
     }
     if (input.mutation) {
       if (!probe.capabilities.mutations) {
         throw new AtomicError(process.platform === "win32" ? "unsupported_platform" : "version_unsupported", {
-          operation: "Codex tool", sideEffectsPossible: false,
+          operation: "Codex tool",
+          sideEffectsPossible: false,
         })
       }
       if (probe.identity === "missing") {
@@ -135,9 +186,15 @@ export async function executeAtomicTool(input: {
       await store.clearContext()
       await store.save({ ...state, cached: undefined })
     }
-    const context = createAtomicContextService({ client: probe.client, policy: input.policy.settings.context, warn: () => undefined })
+    const context = backend.context(input.policy.settings.context, () => undefined)
     const operations = createAtomicOperations({
-      client: probe.client, context, sessionId: input.sessionId,
+      client: probe.client,
+      context,
+      sessionId: input.sessionId,
+      opLedger: openAtomicOpLedger(join(codexAtomicStateRoot(), "ops"), {
+        repository: scope.repository,
+        sessionId: input.sessionId,
+      }),
       ...(state.intent === undefined ? {} : { assignedIntentId: state.intent }),
     })
     const result = await operations.execute({ tool: input.tool, input: input.args, scope })

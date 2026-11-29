@@ -9,6 +9,8 @@ import { getRuntimeStateDir, resolveBaseDir } from "../team-mode/team-registry/p
 import { listActiveTeams, loadRuntimeState } from "../team-mode/team-state-store/store"
 import type { ActiveAtomicRuntime } from "./runtime"
 
+const workspaceIdPattern = /^atomic-[0-9a-f]{32}$/
+
 export function createAtomicWorkspaceTool(options: {
   readonly runtime: ActiveAtomicRuntime
   readonly atomic: TeamAtomicWorkspaces
@@ -20,26 +22,45 @@ export function createAtomicWorkspaceTool(options: {
     description: "Inspect, explicitly promote, or conservatively clean an owned Atomic team workspace.",
     args: {
       operation: tool.schema.enum(["inspect", "promote", "cleanup"]),
-      workspace_id: tool.schema.string().regex(/^atomic-[0-9a-f]{32}$/),
+      workspace_id: tool.schema.string().regex(workspaceIdPattern),
     },
     async execute({ operation, workspace_id: id }, ctx) {
       try {
+        if (typeof id !== "string" || !workspaceIdPattern.test(id)) {
+          throw new AtomicError("invalid_input", { operation, sideEffectsPossible: false })
+        }
         const scope = await runtime.scope(ctx.directory, ctx.abort)
         const service = await atomic.service()
         const workspace = await service.load(id)
-        if (operation === "inspect") return JSON.stringify(workspace)
+        if (operation === "inspect")
+          return JSON.stringify({
+            ...workspace,
+            ...(workspace.run_id && leadOwnsWorkspace(workspace, ctx.sessionID) && runtime.backend.inspectRunChild
+              ? { mergeQueue: await runtime.backend.inspectRunChild(id) }
+              : {}),
+          })
         if (scope.workspace || !leadOwnsWorkspace(workspace, ctx.sessionID)) {
           throw new AtomicError("unauthorized", {
-            operation, sideEffectsPossible: false, message: "Only the workspace's lead session can mutate it from canonical.",
+            operation,
+            sideEffectsPossible: false,
+            message: "Only the workspace's lead session can mutate it from canonical.",
           })
         }
-        await ctx.ask({ permission: "atomic_workspace", patterns: [scope.repository], always: [], metadata: { operation } })
+        await ctx.ask({
+          permission: "atomic_workspace",
+          patterns: [scope.repository],
+          always: [],
+          metadata: { operation },
+        })
         const child = workspace.owner.child
         const teams = await listActiveTeams(config)
         const apply = async () => {
-          const task = child?.kind === "host-session"
-            ? background.getTasksByParentSession(ctx.sessionID).find((entry) => entry.sessionId === child.session_path)
-            : undefined
+          const task =
+            child?.kind === "host-session"
+              ? background
+                  .getTasksByParentSession(ctx.sessionID)
+                  .find((entry) => entry.sessionId === child.session_path)
+              : undefined
           await atomic.stop(id, { taskId: task?.id, cancelTask: background.cancelTask.bind(background) })
           return operation === "promote" ? service.promote(id) : service.cleanup(id)
         }
@@ -54,7 +75,9 @@ export function createAtomicWorkspaceTool(options: {
         return JSON.stringify(await apply())
       } catch (error) {
         if (error instanceof AtomicError) {
-          return JSON.stringify({ error: { code: error.code, message: error.message, recovery: error.recovery, diagnostic: error.diagnostic } })
+          return JSON.stringify({
+            error: { code: error.code, message: error.message, recovery: error.recovery, diagnostic: error.diagnostic },
+          })
         }
         if (error instanceof Error && "code" in error && error.code === "ENOENT") {
           return JSON.stringify({ error: { code: "ownership_mismatch", message: "No owned workspace with that id." } })

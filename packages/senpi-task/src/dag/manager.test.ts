@@ -189,6 +189,39 @@ describe("createDagManager start", () => {
     })
   })
 
+  test("#given a pending intent bind #when concurrent callers start the same key #then one locked checkpoint carries the intent", async () => {
+    const { store } = manager(tempProject())
+    const entered = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<string>()
+    let calls = 0
+    const dag = createDagManager({
+      store,
+      kickoffIntent: async () => {
+        calls++
+        entered.resolve()
+        return resume.promise
+      },
+    })
+    const params = { definition: definition(), parentSessionId, rootSessionId }
+    // when
+    const first = dag.start(params)
+    await entered.promise
+    expect(fs.existsSync(store.paths.keyLock(parentSessionId, params.definition.key))).toBe(true)
+    expect(runFiles(store)).toEqual([])
+    const second = dag.start(params)
+    resume.resolve("dag-intent")
+    const [created, reused] = await Promise.all([first, second])
+    // then
+    expect(reused.reused).toBe(true)
+    expect(reused.snapshot.runId).toBe(created.snapshot.runId)
+    expect(dag.record(created.snapshot.runId, parentSessionId).intent_id).toBe("dag-intent")
+    expect(reused.snapshot.nodes.map((n) => n.intent_id)).toEqual(["dag-intent", "dag-intent"])
+    await expect(dag.start({ ...params, definition: definition({ name: "conflict" }) })).rejects.toMatchObject({
+      code: "definition_conflict",
+    })
+    expect(calls).toBe(1)
+  })
+
   test("#given a run created from a definition #when the identical definition is resubmitted #then the existing run is reused without new writes", async () => {
     // given
     const { store, dag } = manager(tempProject())
@@ -198,6 +231,7 @@ describe("createDagManager start", () => {
     const second = await dag.start({ definition: definition(), parentSessionId, rootSessionId })
 
     // then
+    expect(dag.record(first.snapshot.runId, parentSessionId)).not.toHaveProperty("intent_id")
     expect(second.reused).toBe(true)
     expect(second.snapshot.runId).toBe(first.snapshot.runId)
     expect(runFiles(store)).toHaveLength(1)

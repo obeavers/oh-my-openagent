@@ -134,7 +134,7 @@ Source: `packages/omo-config-core/src/schema/config.ts`.
 
 The optional `atomic` block turns on the Atomic CLI integration for OpenCode, Senpi and Codex (`schema/atomic.ts`). It's off by default, and with the block absent or `enabled: false` no harness spawns Atomic or registers anything. Setup, doctor, promotion and the support matrix are in [atomic.md](atomic.md).
 
-Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may set `enabled` and `binary_path`. A project layer that sets either, or `recording`, `isolation` or `displacement`, is ignored with an `unauthorized-setting` diagnostic. A project layer may only narrow `context`: `enabled: false` turns injection off, and each numeric limit can be lowered but never raised.
+Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may set `enabled` and `binary_path`. A project layer that sets either, or `recording`, `isolation`, `displacement` or `broker`, is ignored with an `unauthorized-setting` diagnostic. A project layer may only narrow `context`: `enabled: false` turns injection off, and each numeric limit can be lowered but never raised.
 
 | Field | Type | Default | Notes |
 |-------|------|---------|-------|
@@ -157,6 +157,7 @@ Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may 
 | `displacement.memory_recall` | boolean | `true` | Senpi: suppress legacy memory recall while active |
 | `displacement.memory_tool` | boolean | `true` | Senpi: omit the legacy `memory` tool while active |
 | `displacement.git_master` | boolean | `false` | Suppress git skill guidance and attribution while active |
+| `broker.transport` | `cli`, `reactor`, `napi` | `cli` | User layer only; how the broker reaches Atomic. An unverified choice falls back to `cli`, see [atomic.md](atomic.md#broker-transport) |
 
 ```jsonc
 // ~/.omo/omo.jsonc

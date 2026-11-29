@@ -97,9 +97,13 @@ function checkpointWithValidatedSnapshot(
 	context: ToolkitContext,
 	scope: UlwLoopScope,
 	args: Exclude<CheckpointArgs, { readonly printTemplate: true }>,
+	hooks?: AgentToolkitDependencies["hooks"],
 ): ReturnType<typeof checkpointUlwLoop> {
 	validateCodexGoalJson(args.codexGoalJson);
-	return checkpointUlwLoop(context.cwd, args, scope, { surface: context.surface });
+	return checkpointUlwLoop(context.cwd, args, scope, {
+		surface: context.surface,
+		...(hooks?.completeAtomic ? { completeAtomic: hooks.completeAtomic } : {}),
+	});
 }
 
 export function createAgentToolkit(context: ToolkitContext, deps: AgentToolkitDependencies = {}): AgentToolkit {
@@ -177,7 +181,10 @@ export function createAgentToolkit(context: ToolkitContext, deps: AgentToolkitDe
 			}
 		},
 		help: () => invoke("help", async () => ULW_LOOP_MANIFEST),
-		createGoals: (args) => invoke("create-goals", () => createUlwLoopPlan(context.cwd, args, scope, context.surface)),
+		createGoals: (args) =>
+			invoke("create-goals", () =>
+				createUlwLoopPlan(context.cwd, args, scope, context.surface, deps.hooks?.kickoff),
+			),
 		status: () =>
 			invoke("status", async () => {
 				const plan = await readUlwLoopPlan(context.cwd, scope);
@@ -198,7 +205,7 @@ export function createAgentToolkit(context: ToolkitContext, deps: AgentToolkitDe
 			invoke("checkpoint", () =>
 				args.printTemplate === true
 					? checkpointTemplate(context.cwd, scope, args.goalId, { surface: context.surface })
-					: checkpointWithValidatedSnapshot(context, scope, args),
+					: checkpointWithValidatedSnapshot(context, scope, args, deps.hooks),
 			),
 		steer: (args) => invoke("steer", () => steerUlwLoop(context.cwd, args, scope, context.surface)),
 		addGoal: (args) => invoke("add-goal", () => addUlwLoopGoal(context.cwd, args, scope, context.surface)),

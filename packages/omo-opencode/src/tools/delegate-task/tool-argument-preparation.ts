@@ -88,6 +88,7 @@ export async function prepareDelegateTaskArgs(
   const command = typeof args.command === "string" ? args.command : undefined
 
   return {
+    ...(typeof args.isolated === "boolean" ? { isolated: args.isolated } : {}),
     category,
     subagent_type: subagentType,
     requested_subagent_type: originalSubagentType,

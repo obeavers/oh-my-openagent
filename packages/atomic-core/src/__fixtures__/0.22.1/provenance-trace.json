@@ -1,0 +1,26 @@
+{
+  "@context": "https://atomic.dev/ns/ctx.jsonld",
+  "@graph": [
+    {
+      "@id": "urn:atomic:activity:g10hook1#IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA",
+      "@type": "prov:Activity",
+      "actedOnBehalfOf": "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA",
+      "associatedWith": "urn:atomic:agent:pi",
+      "generated": [
+        "urn:atomic:change:IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA"
+      ]
+    },
+    {
+      "@id": "urn:atomic:agent:pi",
+      "@type": "prov:SoftwareAgent",
+      "actedOnBehalfOf": "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA",
+      "label": "Pi",
+      "vendor": "openai"
+    },
+    {
+      "@id": "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA",
+      "@type": "prov:Person"
+    }
+  ],
+  "@id": "urn:atomic:provgraph:IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA"
+}

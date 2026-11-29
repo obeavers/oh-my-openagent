@@ -33,7 +33,8 @@ test("continues a persisted list so a new edit moves ahead of earlier ones", () 
 test("reads every file named by an apply_patch envelope", () => {
   // given
   const edited = createAtomicEditedFiles()
-  const patch = "*** Begin Patch\n*** Update File: src/one.ts\n@@\n*** Add File: two.md\n*** Update File: old.ts\n*** Move to: new.ts\n*** End Patch"
+  const patch =
+    "*** Begin Patch\n*** Update File: src/one.ts\n@@\n*** Add File: two.md\n*** Update File: old.ts\n*** Move to: new.ts\n*** End Patch"
   // when
   edited.note({ repository, cwd: "/repo", tool: "apply_patch", input: { input: patch } })
   // then
@@ -71,4 +72,25 @@ test("ignores reads, paths outside the repository and malformed input", () => {
   edited.note({ repository, cwd: "/repo", tool: "write", input: "a.ts" })
   // then
   expect(edited.list()).toEqual([])
+})
+
+test("reports paths relative to the sandbox root for a nested sandbox cwd", () => {
+  // given
+  const root = mkdtempSync(join(tmpdir(), "atomic-edited-"))
+  try {
+    const repository = join(root, "repo")
+    const sandbox = join(root, "sandbox")
+    const cwd = join(sandbox, "src")
+    mkdirSync(cwd, { recursive: true })
+    mkdirSync(repository)
+    writeFileSync(join(sandbox, ".atomic-sandbox"), "{}")
+    const edited = createAtomicEditedFiles()
+    // when
+    const patch = `*** Update File: main.ts\n*** Update File: ${join(sandbox, "README.md")}\n*** Update File: ${join(repository, "outside.ts")}`
+    edited.note({ repository, cwd, tool: "apply_patch", input: { patch } })
+    // then
+    expect(edited.list()).toEqual(["src/main.ts", "README.md"])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

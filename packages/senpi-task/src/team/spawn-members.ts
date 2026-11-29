@@ -20,6 +20,7 @@ export type SpawnedMember = {
 }
 
 export type SpawnMembersInput = {
+  readonly intentId?: string
   readonly spec: TeamSpec
   readonly teamRunId: string
   readonly manager: TeamRuntimeManagerPort
@@ -143,6 +144,7 @@ function buildMemberStartSpec(
   const recordWorkspace = input.recordAtomicWorkspace
   return {
     prompt: buildMemberPrompt(input.spec, member),
+    ...(input.intentId ? { intent_id: input.intentId } : {}),
     parent_session_id: input.leadSessionId,
     root_session_id: input.rootSessionId ?? input.leadSessionId,
     depth: input.spawnDepth,
@@ -155,10 +157,14 @@ function buildMemberStartSpec(
     team_name: input.spec.name,
     team_member_name: member.name,
     team_role: "member",
-    ...(member.worktreePath === undefined ? {} : recordWorkspace === undefined ? { cwd: member.worktreePath } : {
-      atomicTeamWorkspace: true,
-      recordAtomicWorkspace: (descriptor) => recordWorkspace(member.name, descriptor),
-    }),
+    ...(member.worktreePath === undefined
+      ? {}
+      : recordWorkspace === undefined
+        ? { cwd: member.worktreePath }
+        : {
+            atomicTeamWorkspace: true,
+            recordAtomicWorkspace: (descriptor) => recordWorkspace(member.name, descriptor),
+          }),
     ...(extensions !== undefined ? { extensions } : {}),
     ...(launch !== undefined
       ? {

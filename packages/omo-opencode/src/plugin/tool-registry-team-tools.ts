@@ -21,21 +21,35 @@ export function createTeamModeToolsRecord(args: {
   const { pluginConfig, ctx, managers, factories } = args
   if (!pluginConfig.team_mode?.enabled) return {}
   const runtime = args.atomicRuntime?.kind === "active" ? args.atomicRuntime : undefined
+  const kickoff = runtime?.kickoffIntent
   const atomic = managers.atomicTeamWorkspaces
   const createDeps: [deps?: undefined, workspace?: TeamAtomicWorkspaces] =
     runtime?.teamIsolation && atomic ? [undefined, atomic] : []
   const deleteDeps: [deps?: undefined, workspace?: TeamAtomicWorkspaces] = atomic ? [undefined, atomic] : []
 
   return {
-    ...(runtime?.workspaceActive && atomic ? {
-      atomic_workspace: createAtomicWorkspaceTool({ runtime, atomic, config: pluginConfig.team_mode, background: managers.backgroundManager }),
-    } : {}),
+    ...(runtime?.workspaceActive && atomic
+      ? {
+          atomic_workspace: createAtomicWorkspaceTool({
+            runtime,
+            atomic,
+            config: pluginConfig.team_mode,
+            background: managers.backgroundManager,
+          }),
+        }
+      : {}),
     team_create: factories.createTeamCreateTool(
       pluginConfig.team_mode,
       ctx.client,
       managers.backgroundManager,
       managers.tmuxSessionManager,
       {
+        ...(kickoff
+          ? {
+              kickoffIntent: (id: string, title: string, directory: string) =>
+                kickoff(id, title, directory, ctx.client),
+            }
+          : {}),
         userCategories: pluginConfig.categories,
         sisyphusJuniorModel: getSisyphusJuniorModelOverride(pluginConfig.agents?.["sisyphus-junior"]),
         agentOverrides: pluginConfig.agents,
@@ -54,7 +68,9 @@ export function createTeamModeToolsRecord(args: {
     team_approve_shutdown: factories.createTeamApproveShutdownTool(pluginConfig.team_mode, ctx.client),
     team_reject_shutdown: factories.createTeamRejectShutdownTool(pluginConfig.team_mode, ctx.client),
     team_send_message: factories.createTeamSendMessageTool(pluginConfig.team_mode, ctx.client),
-    team_task_create: factories.createTeamTaskCreateTool(pluginConfig.team_mode, ctx.client),
+    team_task_create: kickoff
+      ? factories.createTeamTaskCreateTool(pluginConfig.team_mode, ctx.client, undefined, true)
+      : factories.createTeamTaskCreateTool(pluginConfig.team_mode, ctx.client),
     team_task_list: factories.createTeamTaskListTool(pluginConfig.team_mode, ctx.client),
     team_task_update: factories.createTeamTaskUpdateTool(pluginConfig.team_mode, ctx.client),
     team_task_get: factories.createTeamTaskGetTool(pluginConfig.team_mode, ctx.client),

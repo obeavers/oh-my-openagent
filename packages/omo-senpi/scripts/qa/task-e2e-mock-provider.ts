@@ -56,6 +56,8 @@ type MockStep =
 interface MockScript {
   parentSteps: MockStep[]
   childSteps: MockStep[]
+  childStepsByPrompt?: Record<string, MockStep[]>
+  rpcParent?: boolean
   models?: readonly string[]
   failChildModels?: readonly string[]
   customMessages?: ReadonlyArray<{
@@ -233,7 +235,7 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
   // RPC children (--mode rpc) never see the in-process subagent identity line in their
   // message context, so argv mode is the structural child signal; the identity line stays the
   // in-process signal.
-  const isChild = messagesContainChild(context) || process.argv.includes("rpc")
+  const isChild = messagesContainChild(context) || (process.argv.includes("rpc") && script.rpcParent !== true)
   if (isChild && script.failChildModels?.includes(streamModel.id)) {
     if (process.argv.includes("rpc")) {
       queueMicrotask(() => process.exit(42))
@@ -265,8 +267,18 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
     const tools = (context.tools ?? []).map((tool) => ({ name: tool.name, description: tool.description }))
     appendFileSync(toolsDumpTarget, `${JSON.stringify(tools)}\n`)
   }
-  const steps = isChild ? script.childSteps : script.parentSteps
-  const index = isChild ? childCallCount : parentCallCount
+  const messages = context.messages ?? []
+  const keyed =
+    isChild &&
+    Object.entries(script.childStepsByPrompt ?? {}).find(([text]) =>
+      messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes(text)),
+    )
+  const steps = keyed ? keyed[1] : isChild ? script.childSteps : script.parentSteps
+  const index = keyed
+    ? messages.filter((message) => message.role === "assistant").length
+    : isChild
+      ? childCallCount
+      : parentCallCount
   const step = steps[Math.min(index, steps.length - 1)]
   if (isChild) childCallCount += 1
   else parentCallCount += 1
@@ -291,7 +303,8 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
       stream.push({ type: "text_end", contentIndex: 0, content: step.text, partial: message })
     } else {
       const toolCall = message.content[0]
-      stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message, content: [] } })
+      const partial = { ...message, content: [{ ...toolCall, arguments: {} }] }
+      stream.push({ type: "toolcall_start", contentIndex: 0, partial })
       stream.push({ type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(step.arguments), partial: message })
       stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: message })
     }

@@ -1,0 +1,951 @@
+{
+  "format": "derived-from-atomic-blame-text",
+  "path": "packages/omo-opencode/src/create-hooks.ts",
+  "lines": [
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 1,
+      "text": "import type { AvailableSkill } from \"./agents/dynamic-agent-prompt-builder\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 2,
+      "text": "import type { HookName, OhMyOpenCodeConfig } from \"./config\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 3,
+      "text": "import type { LoadedSkill } from \"./features/opencode-skill-loader/types\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 4,
+      "text": "import type { BackgroundManager } from \"./features/background-agent\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 5,
+      "text": "import type { MonitorManager } from \"./features/monitor\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 6,
+      "text": "import type { ModelFallbackControllerAccessor } from \"./hooks/model-fallback\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 7,
+      "text": "import type { PluginContext } from \"./plugin/types\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 8,
+      "text": "import type { ModelCacheState } from \"./plugin-state\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 9,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 10,
+      "text": "import { createCoreHooks } from \"./plugin/hooks/create-core-hooks\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 11,
+      "text": "import { createContinuationHooks } from \"./plugin/hooks/create-continuation-hooks\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 12,
+      "text": "import { createSkillHooks } from \"./plugin/hooks/create-skill-hooks\""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 13,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 14,
+      "text": "export type CreatedHooks = ReturnType<typeof createHooks>"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 15,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 16,
+      "text": "type DisposableHook = { dispose?: () => void } | null | undefined"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 17,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 18,
+      "text": "export type DisposableCreatedHooks = {"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 19,
+      "text": "  claudeCodeHooks?: DisposableHook"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 20,
+      "text": "  commentChecker?: DisposableHook"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 21,
+      "text": "  runtimeFallback?: DisposableHook"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 22,
+      "text": "  atlasHook?: DisposableHook"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 23,
+      "text": "  todoContinuationEnforcer?: DisposableHook"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 24,
+      "text": "  autoSlashCommand?: DisposableHook"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 25,
+      "text": "  anthropicContextWindowLimitRecovery?: DisposableHook"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 26,
+      "text": "}"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 27,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 28,
+      "text": "export function disposeCreatedHooks(hooks: DisposableCreatedHooks): void {"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 29,
+      "text": "  hooks.claudeCodeHooks?.dispose?.()"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 30,
+      "text": "  hooks.commentChecker?.dispose?.()"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 31,
+      "text": "  hooks.runtimeFallback?.dispose?.()"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 32,
+      "text": "  hooks.atlasHook?.dispose?.()"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 33,
+      "text": "  hooks.todoContinuationEnforcer?.dispose?.()"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 34,
+      "text": "  hooks.autoSlashCommand?.dispose?.()"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 35,
+      "text": "  hooks.anthropicContextWindowLimitRecovery?.dispose?.()"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 36,
+      "text": "}"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 37,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 38,
+      "text": "export function createHooks(args: {"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 39,
+      "text": "  ctx: PluginContext"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 40,
+      "text": "  pluginConfig: OhMyOpenCodeConfig"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 41,
+      "text": "  modelCacheState: ModelCacheState"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 42,
+      "text": "  backgroundManager: BackgroundManager"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 43,
+      "text": "  modelFallbackControllerAccessor?: ModelFallbackControllerAccessor"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 44,
+      "text": "  monitorManager?: MonitorManager"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 45,
+      "text": "  isHookEnabled: (hookName: HookName) => boolean"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 46,
+      "text": "  safeHookEnabled: boolean"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 47,
+      "text": "  mergedSkills: LoadedSkill[]"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 48,
+      "text": "  availableSkills: AvailableSkill[]"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 49,
+      "text": "}) {"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 50,
+      "text": "  const {"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 51,
+      "text": "    ctx,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 52,
+      "text": "    pluginConfig,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 53,
+      "text": "    modelCacheState,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 54,
+      "text": "    backgroundManager,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 55,
+      "text": "    modelFallbackControllerAccessor,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 56,
+      "text": "    monitorManager,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 57,
+      "text": "    isHookEnabled,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 58,
+      "text": "    safeHookEnabled,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 59,
+      "text": "    mergedSkills,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 60,
+      "text": "    availableSkills,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 61,
+      "text": "  } = args"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 62,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 63,
+      "text": "  const core = createCoreHooks({"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 64,
+      "text": "    ctx,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 65,
+      "text": "    pluginConfig,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 66,
+      "text": "    modelCacheState,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 67,
+      "text": "    backgroundManager,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 68,
+      "text": "    modelFallbackControllerAccessor,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 69,
+      "text": "    monitorManager,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 70,
+      "text": "    isHookEnabled,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 71,
+      "text": "    safeHookEnabled,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 72,
+      "text": "  })"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 73,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 74,
+      "text": "  const continuation = createContinuationHooks({"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 75,
+      "text": "    ctx,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 76,
+      "text": "    pluginConfig,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 77,
+      "text": "    isHookEnabled,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 78,
+      "text": "    safeHookEnabled,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 79,
+      "text": "    backgroundManager,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 80,
+      "text": "  })"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 81,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 82,
+      "text": "  const skill = createSkillHooks({"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 83,
+      "text": "    ctx,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 84,
+      "text": "    pluginConfig,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 85,
+      "text": "    isHookEnabled,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 86,
+      "text": "    safeHookEnabled,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 87,
+      "text": "    mergedSkills,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 88,
+      "text": "    availableSkills,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 89,
+      "text": "  })"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 90,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 91,
+      "text": "  const hooks = {"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 92,
+      "text": "    ...core,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 93,
+      "text": "    ...continuation,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 94,
+      "text": "    ...skill,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 95,
+      "text": "  }"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 96,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 97,
+      "text": "  return {"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 98,
+      "text": "    ...hooks,"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 99,
+      "text": "    disposeHooks: (): void => {"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 100,
+      "text": "      disposeCreatedHooks(hooks)"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 101,
+      "text": "    },"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 102,
+      "text": "  }"
+    },
+    {
+      "hashes": [
+        "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA"
+      ],
+      "author": "G10 Synthetic",
+      "date": "2026-11-29",
+      "reported_line": 103,
+      "text": "}"
+    },
+    {
+      "hashes": [
+        "IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA"
+      ],
+      "author": "pi+g10h",
+      "date": "2026-11-29",
+      "reported_line": 1,
+      "text": ""
+    },
+    {
+      "hashes": [
+        "IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA"
+      ],
+      "author": "pi+g10h",
+      "date": "2026-11-29",
+      "reported_line": 2,
+      "text": "// G10 synthetic hook checkpoint marker"
+    }
+  ]
+}

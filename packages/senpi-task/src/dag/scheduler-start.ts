@@ -1,3 +1,4 @@
+import { predecessorWorkspace } from "./atomic-integration"
 import type { ExecutionMode, ManagerStartSpec } from "../manager/types"
 import { resolveDagNodeExecutionMode } from "./execution-mode"
 import { dagFingerprint, ownerFingerprintInput } from "./fingerprint"
@@ -20,6 +21,16 @@ export function startSpec(context: SchedulerContext, nodeId: DagNodeId): Manager
   if (persisted === undefined) throw new Error(`missing persisted definition for DAG node "${nodeId}"`)
   const spec: ManagerStartSpec = {
     prompt: persisted.effectivePrompt,
+    ...(record.atomic_run_view
+      ? {
+          atomicRunId: record.runId,
+          isolated: true,
+          predecessorWorkspaces: node.dependsOn.map((id) =>
+            predecessorWorkspace(record, id, (taskId) => context.taskManager.get(taskId)),
+          ),
+        }
+      : {}),
+    ...(record.intent_id ? { intent_id: record.intent_id } : {}),
     ...(persisted.task_summary === undefined ? {} : { task_summary: persisted.task_summary }),
     parent_session_id: record.parentSessionId,
     root_session_id: record.rootSessionId,

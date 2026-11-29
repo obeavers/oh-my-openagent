@@ -1,7 +1,8 @@
 import {
   AtomicError,
   createAtomicEditedFiles,
-  createAtomicRecordingCoordinator,
+  atomicRecordingSettled,
+  createAtomicEnrichScheduler,
   type AtomicEditedFiles,
   type AtomicHookVerb,
   type AtomicRecordingEvent,
@@ -11,10 +12,12 @@ import type { Hooks } from "@opencode-ai/plugin"
 import type { PluginContext } from "../../plugin/types"
 import { isRealUserTextPart } from "../../shared"
 import { log } from "../../shared/logger"
+import { createOpenCodeBatchTransactions } from "./batch-transaction"
+import { createAtomicCompactionReader } from "./compaction"
 import { createAtomicContextTransform } from "./context-transform"
-import { acquireOpenCodeAtomicRecordingLock } from "./recording-lock"
+import { rewindAtomicSession } from "./operation-call"
+import { createOpenCodeRecordingFiles } from "./recording-files"
 import type { ActiveAtomicRuntime } from "./runtime"
-import { persistAtomicRecording } from "./session-state"
 import { bindWorkspaceRecording, closeWorkspaceRecording, takeWorkspaceBootstrap } from "./workspace-recording"
 
 type NativeEvent = Parameters<NonNullable<Hooks["event"]>>[0]["event"]
@@ -24,13 +27,19 @@ type Turn = {
   readonly provider: string | null
   readonly number: number
   readonly assistants: Set<string>
+  readonly files: ReturnType<typeof createOpenCodeRecordingFiles>
 }
 type Session = {
   readonly directory: Promise<string | undefined>
-  readonly recording?: Promise<{
-    readonly session: AtomicRecordingSession
-    readonly enqueue: (event: AtomicRecordingEvent) => void
-  } | undefined>
+  readonly recording?: Promise<
+    | {
+        readonly session: AtomicRecordingSession
+        readonly enqueue: (event: AtomicRecordingEvent) => Promise<unknown>
+        readonly explicitFiles: boolean
+        readonly settleDeletedTask?: () => Promise<void>
+      }
+    | undefined
+  >
   readonly seen: Set<string>
   readonly tools: Map<string, string>
   readonly edited: AtomicEditedFiles
@@ -39,7 +48,7 @@ type Session = {
 
 export function createOpenCodeAtomicHooks(options: {
   readonly runtime: ActiveAtomicRuntime
-  readonly ctx: PluginContext
+  readonly ctx: Pick<PluginContext, "client" | "directory">
   readonly contextEnabled: boolean
   readonly recordingEnabled: boolean
   readonly teamIsolationEnabled?: boolean
@@ -49,92 +58,180 @@ export function createOpenCodeAtomicHooks(options: {
   const deleted = new Set<string>()
   const initializing = new Set<Promise<unknown>>()
   let closed = false
-  const recording = options.recordingEnabled && runtime.ready.capabilities.recording && runtime.ready.identity === "present"
-    ? createAtomicRecordingCoordinator({
-        client: runtime.ready.client,
-        acquireLock: async (request) => {
-          const releaseLegacy = await acquireOpenCodeAtomicRecordingLock(request)
-          if (!options.teamIsolationEnabled || !runtime.workspaceActive) return releaseLegacy
-          try {
-            const releaseWorkspace = await (await runtime.workspaceService()).acquireRecordingLock(request)
-            return () => {
-              releaseWorkspace()
-              releaseLegacy()
-            }
-          } catch (error) {
-            releaseLegacy()
-            throw error
-          }
-        },
-        invalidateContext: runtime.context.invalidate,
-        warn: ({ session, error }) => log("[atomic] OpenCode recording failed", {
-          sessionId: session.sessionId, code: error instanceof AtomicError ? error.code : "unexpected_error",
-        }),
-      })
-    : undefined
-  const context = options.contextEnabled && runtime.settings.context.enabled
-    ? createAtomicContextTransform(runtime, {
-        directoryFor: async (sessionId) => getSession(sessionId)?.directory,
-        filesFor: (sessionId) => sessions.get(sessionId)?.edited.list() ?? [],
-      })
-    : undefined
+  const enrich =
+    runtime.settings.enrich.enabled && runtime.mutationRefusal === undefined
+      ? createAtomicEnrichScheduler({
+          client: runtime.ready.client,
+          cwd: runtime.checkoutRoot,
+          debounceMs: runtime.settings.enrich.debounce_ms,
+          warn: (code) => log("[atomic] query enrich skipped", { code }),
+        })
+      : undefined
+  const recording =
+    options.recordingEnabled && runtime.ready.identity === "present" ? runtime.backend.recording : undefined
+  const context =
+    options.contextEnabled && runtime.settings.context.enabled
+      ? createAtomicContextTransform(runtime, {
+          directoryFor: async (sessionId) => getSession(sessionId)?.directory,
+          filesFor: (sessionId) => sessions.get(sessionId)?.edited.list() ?? [],
+        })
+      : undefined
 
-  function getSession(sessionId: string, observedDirectory = runtime.isSandbox ? ctx.directory : undefined): Session | undefined {
+  const batches = createOpenCodeBatchTransactions(runtime, async (sessionId) => getSession(sessionId)?.directory)
+
+  function getSession(
+    sessionId: string,
+    observedDirectory = runtime.isSandbox ? ctx.directory : undefined,
+    observedParent?: string,
+  ): Session | undefined {
     if (closed || deleted.has(sessionId)) return undefined
     const existing = sessions.get(sessionId)
     if (existing !== undefined) return existing
-    const directory = observedDirectory === undefined
-      ? ctx.client.session.get({ path: { id: sessionId }, signal: AbortSignal.timeout(1000) })
-        .then((response) => response.data?.directory).catch(() => undefined)
-      : Promise.resolve(observedDirectory)
-    const binding = recording === undefined ? undefined : directory.then(async (cwd) => {
-      if (cwd === undefined) return undefined
-      const scope = await runtime.scope(cwd, AbortSignal.timeout(2000))
-      const owner = await runtime.recordingOwner(ctx.client, cwd)
-      if (owner === "conflict" || owner === "unavailable") log("[atomic] OpenCode recording unavailable", {
-        sessionId, code: owner === "conflict" ? "recording_owner_conflict" : "recording_owner_unknown",
-      })
-      if (owner !== "omo") return undefined
-      const repository = runtime.ready.repositoryRoot
-      const session: AtomicRecordingSession = {
-        agent: "opencode", sessionId, generation: 1, cwd, repository, checkout: repository,
-        owner, timeoutMs: runtime.settings.recording.timeout_ms,
-      }
-      if (scope.workspace !== undefined) {
-        const child = scope.workspace.owner.child
-        if (child?.kind !== "host-session" || child.session_path !== sessionId) {
-          log("[atomic] Sandbox recorder has no matching child ownership", { sessionId, workspaceId: scope.workspace.workspace_id })
-          return undefined
-        }
-        const lane = bindWorkspaceRecording(runtime, session, scope.workspace)
-        log("[atomic] Sandbox recording binding", { sessionId, workspaceId: scope.workspace.workspace_id, bound: lane !== undefined })
-        return lane === undefined ? undefined : { session, enqueue: lane.enqueue }
-      }
-      return recording.open(session) ? { session, enqueue: (event: AtomicRecordingEvent) => { recording.enqueue(session, event) } } : undefined
-    }).catch((error: unknown) => {
-      log("[atomic] OpenCode recording binding failed", {
-        sessionId, code: error instanceof AtomicError ? error.code : "unexpected_error",
-      })
-      return undefined
-    })
-    const session: Session = { directory, recording: binding, seen: new Set(), tools: new Map(), edited: createAtomicEditedFiles() }
+    const info =
+      observedDirectory === undefined
+        ? ctx.client.session
+            .get({ path: { id: sessionId }, signal: AbortSignal.timeout(1000) })
+            .then((response) => response.data)
+            .catch(() => undefined)
+        : Promise.resolve({ directory: observedDirectory, parentID: observedParent })
+    const directory = info.then((value) => value?.directory)
+    const binding =
+      recording === undefined
+        ? undefined
+        : directory
+            .then(async (cwd) => {
+              if (cwd === undefined) return undefined
+              const scope = await runtime.scope(cwd, AbortSignal.timeout(2000))
+              const owner = await runtime.recordingOwner(ctx.client, cwd)
+              if (owner === "conflict" || owner === "unavailable")
+                log("[atomic] OpenCode recording unavailable", {
+                  sessionId,
+                  code: owner === "conflict" ? "recording_owner_conflict" : "recording_owner_unknown",
+                })
+              if (owner !== "omo") return undefined
+              const parent = (await info)?.parentID
+              if (!scope.workspace && parent && runtime.settings.isolation?.enabled) {
+                await runtime.ready.client.dispatchHook({
+                  cwd,
+                  agent: "opencode",
+                  verb: "session-start",
+                  timeoutMs: runtime.settings.recording.timeout_ms,
+                  payload: {
+                    cwd,
+                    session_id: sessionId,
+                    parent_session_id: parent,
+                    source: "startup",
+                    timestamp: new Date().toISOString(),
+                  },
+                })
+                return undefined
+              }
+              const repository = runtime.ready.repositoryRoot
+              const session: AtomicRecordingSession = {
+                agent: "opencode",
+                sessionId,
+                generation: 1,
+                cwd,
+                repository,
+                checkout: repository,
+                owner,
+                timeoutMs: runtime.settings.recording.timeout_ms,
+              }
+              if (scope.workspace !== undefined) {
+                const child = scope.workspace.owner.child
+                if (child?.kind !== "host-session" || child.session_path !== sessionId) {
+                  log("[atomic] Sandbox recorder has no matching child ownership", {
+                    sessionId,
+                    workspaceId: scope.workspace.workspace_id,
+                  })
+                  return undefined
+                }
+                const lane = bindWorkspaceRecording(runtime, session, scope.workspace)
+                log("[atomic] Sandbox recording binding", {
+                  sessionId,
+                  workspaceId: scope.workspace.workspace_id,
+                  bound: lane !== undefined,
+                })
+                return lane === undefined
+                  ? undefined
+                  : {
+                      session,
+                      enqueue: lane.enqueue,
+                      explicitFiles: false,
+                      settleDeletedTask: () => lane.settleDeletedTask(),
+                    }
+              }
+              const explicitFiles = await runtime.ready.client
+                .supportsCapability("explicit_files_v1_opencode")
+                .catch((error: unknown) => {
+                  log("[atomic] OpenCode file snapshot probe failed", {
+                    sessionId,
+                    code: error instanceof AtomicError ? error.code : "unexpected_error",
+                  })
+                  return false
+                })
+              return {
+                session,
+                explicitFiles: explicitFiles === true,
+                enqueue: (event: AtomicRecordingEvent) => recording.record(session, event),
+              }
+            })
+            .catch((error: unknown) => {
+              log("[atomic] OpenCode recording binding failed", {
+                sessionId,
+                code: error instanceof AtomicError ? error.code : "unexpected_error",
+              })
+              return undefined
+            })
+    const session: Session = {
+      directory,
+      recording: binding,
+      seen: new Set(),
+      tools: new Map(),
+      edited: createAtomicEditedFiles(),
+    }
     sessions.set(sessionId, session)
     enqueue(session, "session-start", { source: "startup" })
     return session
   }
 
   function enqueue(
-    session: Session, verb: AtomicHookVerb<"opencode">, payload: Readonly<Record<string, unknown>>,
+    session: Session,
+    verb: AtomicHookVerb<"opencode">,
+    payload: Readonly<Record<string, unknown>>,
     ids?: { readonly turnId: string; readonly toolCallId?: string },
   ) {
     if (session.recording === undefined) return
     const timestamp = new Date().toISOString()
+    const recordFiles = verb === "stop" ? session.turn?.files.manifest() : undefined
     const admission = session.recording.then((bound) => {
       if (bound === undefined) return
-      bound.enqueue({
-        ...ids, agent: "opencode", verb,
-        payload: { session_id: bound.session.sessionId, cwd: bound.session.cwd, timestamp, ...payload },
-      })
+      const admitted = bound
+        .enqueue({
+          ...ids,
+          agent: "opencode",
+          verb,
+          payload: {
+            session_id: bound.session.sessionId,
+            cwd: bound.session.cwd,
+            timestamp,
+            ...payload,
+            ...(bound.explicitFiles && recordFiles !== undefined ? { record_files: recordFiles } : {}),
+          },
+        })
+        .catch((error: unknown) =>
+          log("[atomic] OpenCode recording admission failed", {
+            sessionId: bound.session.sessionId,
+            code: error instanceof AtomicError ? error.code : "unexpected_error",
+          }),
+        )
+      if (verb !== "stop" || enrich === undefined || recording === undefined) return
+      // Enrichment reads the changes a stop recorded, so it is scheduled once the port acknowledged that stop.
+      return admitted
+        .then(() => atomicRecordingSettled(recording, bound.session, bound.session.timeoutMs))
+        .then((settled) => {
+          if (settled) enrich.recorded(bound.session.sessionId)
+        })
     })
     initializing.add(admission)
     void admission.then(
@@ -151,43 +248,84 @@ export function createOpenCodeAtomicHooks(options: {
     const session = getSession(input.sessionID)
     if (session === undefined) return
     const real = output.parts.filter(isRealUserTextPart)
-    const delegated = takeWorkspaceBootstrap(input.sessionID, output.parts.flatMap((part) =>
-      part.type === "text" ? [part.text] : [],
-    ))
+    const delegated = takeWorkspaceBootstrap(
+      input.sessionID,
+      output.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
+    )
     const messageId = output.message.id
     if ((real.length === 0 && delegated === undefined) || !messageId || session.seen.has(messageId)) return
     session.seen.add(messageId)
     const model = output.message.model ?? input.model
     const turn: Turn = {
-      id: messageId, number: session.seen.size, assistants: new Set(),
-      model: model?.modelID ?? null, provider: model?.providerID ?? null,
+      id: messageId,
+      number: session.seen.size,
+      assistants: new Set(),
+      files: createOpenCodeRecordingFiles(),
+      model: model?.modelID ?? null,
+      provider: model?.providerID ?? null,
     }
     session.turn = turn
-    enqueue(session, "user-prompt", {
-      model: turn.model, provider: turn.provider,
-      prompt: delegated ?? real.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n"),
-    }, { turnId: turn.id })
+    enqueue(
+      session,
+      "user-prompt",
+      {
+        model: turn.model,
+        provider: turn.provider,
+        prompt: delegated ?? real.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
+      },
+      { turnId: turn.id },
+    )
   }
 
   const beforeTool: NonNullable<Hooks["tool.execute.before"]> = async (input, output) => {
+    await batches.before(input, output.args)
     const session = sessions.get(input.sessionID)
     const turn = session?.turn
     if (session === undefined || turn === undefined) return
     if (input.callID) session.tools.set(input.callID, turn.id)
-    enqueue(session, "before-tool", {
-      tool_name: input.tool, tool_call_id: input.callID, tool_input: output.args ?? {},
-    }, { turnId: turn.id, toolCallId: input.callID })
+    enqueue(
+      session,
+      "before-tool",
+      {
+        tool_name: input.tool,
+        tool_call_id: input.callID,
+        tool_input: output.args ?? {},
+      },
+      { turnId: turn.id, toolCallId: input.callID },
+    )
+    const bound = await session.recording
+    if (bound?.explicitFiles) {
+      await turn.files.before(runtime.ready.client, bound.session, {
+        id: input.callID,
+        tool: input.tool,
+        args: output.args,
+      })
+    }
   }
 
   const afterTool: NonNullable<Hooks["tool.execute.after"]> = async (input, output) => {
+    await batches.after(input, output)
     const session = context === undefined ? sessions.get(input.sessionID) : getSession(input.sessionID)
     if (session === undefined) return
     const turn = session.turn
     if (turn !== undefined) {
-      enqueue(session, "after-tool", {
-        tool_name: input.tool, tool_call_id: input.callID, tool_input: input.args ?? {},
-        tool_output: output.output.slice(0, 8192), title: output.title, status: "completed",
-      }, { turnId: session.tools.get(input.callID) ?? turn.id, toolCallId: input.callID })
+      enqueue(
+        session,
+        "after-tool",
+        {
+          tool_name: input.tool,
+          tool_call_id: input.callID,
+          tool_input: input.args ?? {},
+          tool_output: output.output.slice(0, 8192),
+          title: output.title,
+          status: "completed",
+        },
+        { turnId: session.tools.get(input.callID) ?? turn.id, toolCallId: input.callID },
+      )
+      const bound = await session.recording
+      if (bound?.explicitFiles) {
+        await turn.files.after(runtime.ready.client, bound.session, input.callID)
+      }
     }
     if (context !== undefined) {
       const cwd = await session.directory
@@ -202,7 +340,7 @@ export function createOpenCodeAtomicHooks(options: {
       case "session.created":
         // A sandbox child is attached durably after session.create and before its first prompt.
         if (!runtime.isSandbox && event.properties.info.directory === ctx.directory) {
-          getSession(event.properties.info.id, event.properties.info.directory)
+          getSession(event.properties.info.id, event.properties.info.directory, event.properties.info.parentID)
         }
         break
       case "session.deleted": {
@@ -210,6 +348,15 @@ export function createOpenCodeAtomicHooks(options: {
         deleted.add(id)
         const session = sessions.get(id)
         if (session !== undefined) enqueue(session, "session-end", { reason: "deleted" })
+        if (session?.recording) {
+          const settled = session.recording
+            .then((binding) => binding?.settleDeletedTask?.())
+            .catch((error: unknown) =>
+              log("[atomic] Deleted child retained after settlement failure", { sessionId: id, error: String(error) }),
+            )
+          initializing.add(settled)
+          void settled.finally(() => initializing.delete(settled))
+        }
         sessions.delete(id)
         context?.forget(id)
         runtime.forgetSession(id)
@@ -223,24 +370,40 @@ export function createOpenCodeAtomicHooks(options: {
       }
       case "message.part.updated": {
         const { part } = event.properties
+        if (part.type !== "tool" || part.state.status !== "error") break
+        void batches.failed(part.callID)
         const session = sessions.get(part.sessionID)
         const turn = session?.turn
-        if (part.type !== "tool" || part.state.status !== "error" || session === undefined ||
-          turn === undefined || !turn.assistants.has(part.messageID)) break
-        enqueue(session, "after-tool", {
-          tool_name: part.tool, tool_call_id: part.callID, tool_input: part.state.input, status: "failed",
-        }, { turnId: turn.id, toolCallId: part.callID })
+        if (session === undefined || turn === undefined || !turn.assistants.has(part.messageID)) break
+        turn.files.discard(part.callID)
+        enqueue(
+          session,
+          "after-tool",
+          {
+            tool_name: part.tool,
+            tool_call_id: part.callID,
+            tool_input: part.state.input,
+            status: "failed",
+          },
+          { turnId: turn.id, toolCallId: part.callID },
+        )
         break
       }
       case "session.idle":
       case "session.status": {
         if (event.type === "session.status" && event.properties.status.type !== "idle") break
-        if (event.type === "session.idle" && "synthetic" in event.properties && event.properties.synthetic === true) break
+        if (event.type === "session.idle" && "synthetic" in event.properties && event.properties.synthetic === true)
+          break
         const session = sessions.get(event.properties.sessionID)
         const turn = session?.turn
         if (session === undefined || turn === undefined || turn.assistants.size === 0) break
+        enqueue(
+          session,
+          "stop",
+          { turn_number: turn.number, model: turn.model, provider: turn.provider },
+          { turnId: turn.id },
+        )
         session.turn = undefined
-        enqueue(session, "stop", { turn_number: turn.number, model: turn.model, provider: turn.provider }, { turnId: turn.id })
         break
       }
       default:
@@ -252,21 +415,44 @@ export function createOpenCodeAtomicHooks(options: {
   function dispose() {
     closed = true
     context?.dispose()
-    const deadline = performance.now() + 5000
-    disposing ??= Promise.allSettled(initializing).then(() =>
-      Promise.all([
-        recording?.drain(Math.max(0, deadline - performance.now())),
-        ...[...sessions.keys()].map(closeWorkspaceRecording),
-      ]),
-    ).then(async ([pending]) => {
-      if (pending !== undefined) await persistAtomicRecording(pending)
-    }).catch((error: unknown) => log("[atomic] OpenCode recording shutdown failed", {
-      error: error instanceof Error ? error.name : "unknown",
-    }))
+    disposing ??= (async () => {
+      await Promise.allSettled(initializing)
+      for (const id of sessions.keys()) closeWorkspaceRecording(id)
+      await enrich?.flush()
+      await runtime.backend.close({ timeoutMs: 5000 })
+    })().catch((error: unknown) =>
+      log("[atomic] OpenCode recording shutdown failed", {
+        error: error instanceof Error ? error.name : "unknown",
+      }),
+    )
     return disposing
   }
 
-  return { onPrompt, beforeTool, afterTool, onEvent, contextTransform: context?.transform, dispose }
+  const compactionPacket = context && createAtomicCompactionReader(runtime, (id) => getSession(id)?.directory)
+
+  async function rewind(sessionID: string) {
+    const session = getSession(sessionID)
+    // The finished turn must be recorded first, or the undo would miss it and it would land afterwards.
+    const bound = await session?.recording
+    if (bound !== undefined) await recording?.flush(bound.session, { timeoutMs: bound.session.timeoutMs })
+    const directory = (await session?.directory) ?? ctx.directory
+    return rewindAtomicSession(runtime, {
+      sessionID,
+      directory,
+      teamIsolationEnabled: options.teamIsolationEnabled === true,
+    })
+  }
+
+  return {
+    onPrompt,
+    beforeTool,
+    afterTool,
+    onEvent,
+    contextTransform: context?.transform,
+    compactionPacket,
+    dispose,
+    rewind,
+  }
 }
 
 export type OpenCodeAtomicHooks = ReturnType<typeof createOpenCodeAtomicHooks>

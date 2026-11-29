@@ -1,0 +1,204 @@
+import { test, expect, afterEach } from "bun:test"
+import { mkdtempSync, realpathSync, rmSync, writeFileSync, readFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { AtomicError, createAtomicClient, type AtomicTransport } from "@oh-my-opencode/atomic-core"
+import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
+import { createProbeCache } from "./probe-cache"
+import { createScopeCache } from "./scope-cache"
+import { createContextCache } from "./context-cache"
+import { createExecHandler } from "./exec-handler"
+import { createCheckoutGate } from "./checkout-gate"
+import { createHealth } from "./health"
+import { openJournal } from "./journal"
+const roots: string[] = []
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { force: true, recursive: true })
+})
+const fixture = (name: string) =>
+  readFileSync(join(import.meta.dirname, "../../../atomic-core/src/__fixtures__/0.22.1", name), "utf8")
+function setup() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "caches-")))
+  roots.push(root)
+  const status = JSON.parse(fixture("status-json.txt"))
+  status.repository_root = root
+  const hooks = JSON.parse(fixture("agent-status-session-json.txt"))
+  const executable = join(root, "binary")
+  writeFileSync(executable, "")
+  const calls: string[] = []
+  let error: AtomicError | undefined,
+    block: Promise<void> | undefined,
+    time = 0
+  const transport: AtomicTransport = {
+    kind: "cli",
+    async execute(c) {
+      calls.push(c.operation)
+      if (error) throw error
+      if (c.operation === "version") return "atomic 0.22.1"
+      if (c.operation === "status") return JSON.stringify(status)
+      if (c.operation === "identity whoami") return "Current identity: local"
+      if (c.operation === "agent status") return JSON.stringify(hooks)
+      if (c.operation === "vault context") {
+        await block
+        return fixture(c.args.includes("--candidates-only") ? "vault-candidates-json.txt" : "vault-context-json.txt")
+      }
+      return ""
+    },
+  }
+  const client = createAtomicClient({
+    executable,
+    transport,
+    version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
+  })
+  const now = () => time
+  const probe = createProbeCache(
+      { platform: "linux", repository: root, executable, transport, onMismatch: () => {} },
+      now,
+    ),
+    scope = createScopeCache(client, now),
+    context = createContextCache(client, now)
+  const exec = createExecHandler({
+    transport,
+    gate: createCheckoutGate(),
+    dropProbe: probe.invalidate,
+    dropScope: scope.invalidate,
+    dropContext: context.invalidate,
+  })
+  return {
+    root,
+    client,
+    calls,
+    probe,
+    scope,
+    context,
+    hooks,
+    now,
+    executable,
+    exec,
+    status,
+    setTime(n: number) {
+      time = n
+    },
+    fail(e?: AtomicError) {
+      error = e
+    },
+    block(p: Promise<void>) {
+      block = p
+    },
+  }
+}
+test("given positive and negative probe results when time or binary changes then no stale snapshot survives", async () => {
+  const c = setup()
+  expect((await c.probe.read(c.root)).kind).toBe("ready")
+  await c.probe.read(c.root)
+  c.setTime(60000)
+  await c.probe.read(c.root)
+  expect(c.calls.filter((s) => s === "version")).toHaveLength(2)
+  writeFileSync(c.executable, "new version")
+  c.setTime(65000)
+  await c.probe.read(c.root)
+  expect(c.calls.filter((s) => s === "version")).toHaveLength(3)
+  c.fail(new AtomicError("binary_missing", { operation: "version", sideEffectsPossible: false }))
+  expect((await c.probe.read(c.root, true)).kind).toBe("unavailable")
+  c.fail()
+  c.setTime(69999)
+  expect((await c.probe.read(c.root)).kind).toBe("unavailable")
+  c.setTime(70000)
+  expect((await c.probe.read(c.root)).kind).toBe("ready")
+})
+test.each(["binary_missing", "spawn_failed", "version_unsupported", "identity_missing"] as const)(
+  "given a cached probe when exec reports %s then the next probe checks the binary",
+  async (code) => {
+    const c = setup()
+    await c.probe.read(c.root)
+    c.fail(new AtomicError(code, { operation: "test", sideEffectsPossible: false }))
+    await expect(
+      c.exec({ operation: "test", args: [], mutation: false }, c.root, c.root, new AbortController().signal),
+    ).rejects.toMatchObject({ code })
+    c.fail()
+    await c.probe.read(c.root)
+    expect(c.calls.filter((v) => v === "version")).toHaveLength(2)
+  },
+)
+test("given a scope entry when reads, mutations and TTL settle then only fresh checkout identity is returned", async () => {
+  const c = setup()
+  const call = (op: string, mutation: boolean) =>
+    c.exec({ operation: op, args: [], mutation }, c.root, c.root, new AbortController().signal)
+  const first = await c.scope.read(c.root)
+  c.status.state = "next"
+  await call("read", false)
+  expect((await c.scope.read(c.root)).state).toBe(first.state)
+  c.fail(new AtomicError("timeout", { operation: "write", sideEffectsPossible: true }))
+  await expect(call("write", true)).rejects.toMatchObject({ code: "timeout" })
+  c.fail()
+  expect((await c.scope.read(c.root)).state).toBe("next")
+  c.status.state = "third"
+  c.setTime(2000)
+  expect((await c.scope.read(c.root)).state).toBe("third")
+})
+test("given concurrent readers when one cancels then the shared retrieval survives and keys track content, settings and epochs", async () => {
+  const c = setup()
+  const scope = await c.scope.read(c.root),
+    policy = OmoAtomicSettingsSchema.parse({}).context
+  const p = { cwd: c.root, sessionId: "s", policy, files: ["b", "a"], tiers: ["vault-v1" as const], query: "alpha" }
+  const controller = new AbortController(),
+    signal = new AbortController().signal,
+    release = Promise.withResolvers<void>()
+  c.block(release.promise)
+  const lost = c.context.read(p, scope, controller.signal),
+    kept = c.context.read(p, scope, signal)
+  controller.abort()
+  await expect(lost).rejects.toThrow()
+  release.resolve()
+  const initial = await kept
+  expect(initial.reference).toBeDefined()
+  expect(c.calls.filter((v) => v === "vault context")).toHaveLength(1)
+  expect((await c.context.read({ ...p, files: ["a", "b", "b"] }, scope, signal)).cache).toBe("hit")
+  for (const variation of [
+    { query: "beta" },
+    { files: ["c"] },
+    { limit: 1 },
+    { budgetChars: 256 },
+    { intentId: "topic" },
+  ])
+    expect((await c.context.read({ ...p, ...variation }, scope, signal)).cacheKey).not.toBe(initial.cacheKey)
+  for (const changed of [{ view: "other" }, { state: "other" }])
+    expect((await c.context.read(p, { ...scope, ...changed }, signal)).cacheKey).not.toBe(initial.cacheKey)
+  c.setTime(policy.cache_ttl_ms)
+  expect((await c.context.read(p, scope, signal)).cache).toBe("miss")
+  await c.exec({ operation: "memory new", args: [], mutation: true }, c.root, c.root, signal)
+  expect((await c.context.read(p, scope, signal)).cacheKey).not.toBe(initial.cacheKey)
+})
+test("given a native failing verb when reading health then it is scoped and clears only after same-verb success", async () => {
+  const c = setup()
+  const j = await openJournal(join(c.root, "journal"), { nonce: "owner", pid: process.pid, startedAt: "now" }, () => {})
+  const session = c.hooks.hook_sessions[0].session_id
+  await j.transitions.queued({
+    session: {
+      sessionId: session,
+      agent: "codex",
+      cwd: c.root,
+      repository: c.root,
+      checkout: c.root,
+      generation: 1,
+      owner: "omo",
+      timeoutMs: 5000,
+    },
+    event: { agent: "codex", verb: "session-start", payload: { session_id: session } },
+    admission: "queued",
+    eventId: "a",
+  })
+  const h = createHealth(c.client, c.root, j)
+  c.hooks.hook_sessions[0].health.verbs.stop.outcome = "failed"
+  c.hooks.hook_health = [{ name: "codex", last_fired: null, last_error: null, failing_verbs: ["stop"] }]
+  expect((await h.read()).healthy).toBe(false)
+  expect((await h.read("other")).healthy).toBe(true)
+  expect((await h.read(session)).atomic?.failingVerbs).toEqual(["stop"])
+  h.fail(session, "stop", "command_failed")
+  h.ok(session, "after-tool")
+  c.hooks.hook_health = []
+  c.hooks.hook_sessions = []
+  expect((await h.read(session)).healthy).toBe(false)
+  h.ok(session, "stop")
+  expect((await h.read(session)).healthy).toBe(true)
+})

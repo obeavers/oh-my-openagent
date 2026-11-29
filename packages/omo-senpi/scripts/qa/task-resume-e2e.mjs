@@ -40,6 +40,10 @@ const POLL_MS = 60_000
 
 export const verdict = (ok) => (ok === true ? "PASS" : "FAIL")
 
+export function seedTaskResumeProject(sandbox, taskOverrides) {
+  seedResumeProject(sandbox, resumeOmoConfig(taskOverrides), { daemonMockProvider: mockProviderEntry })
+}
+
 export async function runTaskResumeScenarios({ senpiBin, checks, capture, pids, outDir }) {
   const ctx = { senpiBin, checks, capture, pids, outDir, sandboxes: [] }
   await runHappyLane(ctx)
@@ -87,7 +91,7 @@ export function witnessRevived(sandbox, name) {
 async function runHappyLane(ctx) {
   const sandbox = createSandbox()
   ctx.sandboxes.push(sandbox)
-  seedResumeProject(sandbox, resumeOmoConfig())
+  seedTaskResumeProject(sandbox)
   const sentinel1 = join(sandbox.root, "happy-release-1")
   const run1 = startRun(ctx, sandbox, happyRun1Script(sentinel1))
   const seeded = await pollUntil(

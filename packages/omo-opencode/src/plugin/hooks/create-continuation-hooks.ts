@@ -1,6 +1,7 @@
 import type { HookName, OhMyOpenCodeConfig } from "../../config"
 import type { BackgroundManager } from "../../features/background-agent"
 import type { PluginContext } from "../types"
+import type { AtomicCompletionGate } from "../../features/atomic/completion"
 
 import {
   createTodoContinuationEnforcer,
@@ -29,6 +30,7 @@ export function createContinuationHooks(args: {
   isHookEnabled: (hookName: HookName) => boolean
   safeHookEnabled: boolean
   backgroundManager: BackgroundManager
+  completeAtomic?: AtomicCompletionGate
 }): ContinuationHooks {
   const { ctx, pluginConfig, isHookEnabled, safeHookEnabled, backgroundManager } = args
 
@@ -78,6 +80,7 @@ export function createContinuationHooks(args: {
           isContinuationStopped: (sessionID: string) => stopContinuationGuard?.isStopped(sessionID) ?? false,
           agentOverrides: pluginConfig.agents,
           autoCommit: pluginConfig.ulw_execute?.auto_commit,
+          ...(args.completeAtomic ? { completeAtomic: args.completeAtomic } : {}),
         }),
       )
     : null

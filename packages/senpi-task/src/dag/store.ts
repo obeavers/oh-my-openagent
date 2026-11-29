@@ -111,6 +111,7 @@ export type DagFileStore = {
   readonly writeResult: (runId: DagRunId, nodeId: string, result: string) => string
   readonly readResult: (runId: DagRunId, nodeId: string) => string | null
   readonly withRunLock: <T>(runId: DagRunId, operation: () => T) => T
+  readonly withAsyncKeyLock: <T>(parentSessionId: string, runKey: string, operation: () => Promise<T>) => Promise<T>
   readonly withKeyLock: <T>(parentSessionId: string, runKey: string, operation: () => T) => T
   readonly withTaskOwnerLock: <T>(taskOwner: string, runId: DagRunId, operation: () => T) => T
   /** Runs `operation` under the session capacity lock once `runId` fits under the active-run cap (it is not counted). */
@@ -285,6 +286,20 @@ export function createDagFileStore(config: DagStoreConfig, options: StoreOptions
     withRunLock(runId, operation) {
       assertSafeSegment(runId, "run id")
       return withLock(paths.runLock(runId), runId, operation, isProcessAlive, now, fsyncWrites)
+    },
+    async withAsyncKeyLock(parentSessionId, runKey, operation) {
+      const path = paths.keyLock(parentSessionId, runKey)
+      const lock = acquireLock(path, undefined, isProcessAlive, now, fsyncWrites)
+      let step = lock.next()
+      while (!step.done) {
+        await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS))
+        step = lock.next()
+      }
+      try {
+        return await operation()
+      } finally {
+        removeObservedLock(path, step.value, () => true)
+      }
     },
     withKeyLock: (parentSessionId, runKey, operation) =>
       withLock(paths.keyLock(parentSessionId, runKey), undefined, operation, isProcessAlive, now, fsyncWrites),
@@ -637,6 +652,26 @@ function withLock<T>(
   now: () => number,
   fsyncWrites: boolean,
 ): T {
+  const lock = acquireLock(path, runId, isProcessAlive, now, fsyncWrites)
+  let step = lock.next()
+  while (!step.done) {
+    Atomics.wait(sleeper, 0, 0, LOCK_RETRY_MS)
+    step = lock.next()
+  }
+  try {
+    return operation()
+  } finally {
+    removeObservedLock(path, step.value, () => true)
+  }
+}
+
+function* acquireLock(
+  path: string,
+  runId: DagRunId | undefined,
+  isProcessAlive: (pid: number) => boolean,
+  now: () => number,
+  fsyncWrites: boolean,
+): Generator<void, LockHolder> {
   assertSafeSegment(basename(path), "lock name")
   // LOCK_WAIT_TIMEOUT_MS bounds how long we sit behind ONE unchanged holder, not wall clock: a holder
   // that changes or vanishes is the system making progress, our own reclaim I/O on a slow host is
@@ -672,14 +707,10 @@ function withLock<T>(
       if (outcome.clearedStaleMutex) stalledSince = now()
     }
     if (now() - stalledSince >= LOCK_WAIT_TIMEOUT_MS) throw new Error(`Timed out acquiring DAG lock: ${path}`)
-    Atomics.wait(sleeper, 0, 0, LOCK_RETRY_MS)
+    yield
   }
   if (acquiredHolder === undefined) throw new Error(`Failed to acquire DAG lock: ${path}`)
-  try {
-    return operation()
-  } finally {
-    removeObservedLock(path, acquiredHolder, () => true)
-  }
+  return acquiredHolder
 }
 
 type LockHolder = {

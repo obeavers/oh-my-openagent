@@ -2,6 +2,7 @@
 // reviving a child of a settled run, the release when no revive happened, and the watcher that folds
 // a revived child's outcome (the write whose reducer gives the lease up).
 import type { TaskRecord, TaskStatus } from "../state"
+import { atomicCompletion } from "./atomic-integration"
 import { dagNodeTransitionedEvent } from "./events"
 import type { DagRunRecordV1 } from "./manager"
 import {
@@ -165,13 +166,25 @@ function foldRevived(
     const failure = revivedTaskFailure(settled.status, settled.error_message)
     return failRevivedNode(options, nodeId, taskId, failure.code, failure.message, now)
   }
+  const run = currentRecord(options, runId)
+  const node = run.nodes.find((candidate) => candidate.id === nodeId)
+  const completion = run.atomic_run_view && node ? atomicCompletion(run, node, settled) : undefined
+  if (run.atomic_run_view && !completion)
+    return failRevivedNode(
+      options,
+      nodeId,
+      taskId,
+      "task_error",
+      "Revived child has no verified integration receipt.",
+      now,
+    )
   // Persist before the transition: the reducer rebuilds artifact metadata and run stats from the
   // durable copy, so a crash between the two still replays into an identical checkpoint.
   const persisted = persistDagNodeResult({ store: options.store, runId, nodeId, record: settled, now })
   if (persisted.kind === "failed") throw new Error(persisted.diagnostic.message)
   const skip = (fresh: DagRunRecordV1) => !stillRevived(fresh, nodeId, taskId)
   controlJournal(options, currentRecord(options, runId), undefined, skip).append(
-    dagNodeTransitionedEvent({ nodeId, from: "running", to: "completed", reason: { kind: "succeeded" } }),
+    completion ?? dagNodeTransitionedEvent({ nodeId, from: "running", to: "completed", reason: { kind: "succeeded" } }),
   )
 }
 

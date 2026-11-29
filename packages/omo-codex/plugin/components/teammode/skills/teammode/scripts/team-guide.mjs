@@ -35,7 +35,9 @@ function memberEndpoint(member, v2) {
 function memberLine(member, v2) {
   const wt = member.workspace
     ? ` | Atomic sandbox ${member.workspace.sandbox_dir} | view ${member.workspace.view} | phase ${member.workspace.phase}`
-    : member.worktree?.path ? ` | worktree ${member.worktree.path}` : ""
+    : member.worktree?.path
+      ? ` | worktree ${member.worktree.path}`
+      : ""
   const name = member.name ? ` "${member.name}"` : ""
   return `- **${member.id}**${name} (${member.lens}) - ${member.focus}${member.deliverable ? ` -> ${member.deliverable}` : ""}${memberEndpoint(member, v2)}${wt} [${member.status}]`
 }
@@ -58,14 +60,16 @@ then bind that real id and send the bootstrap.`
 
 function worktreeSection(team) {
   const atomic = team.members.filter((member) => member.workspace)
-  const sandboxes = atomic.length ? `## Atomic sandboxes
+  const sandboxes = atomic.length
+    ? `## Atomic sandboxes
 
 Members with an Atomic sandbox work only in the assigned sandbox directory. Verify that your
 session cwd matches your row above before editing. Do not use the copied Git metadata.
 The managed Codex Stop hook records work on the assigned view, and the leader integrates it
 only after Atomic review approves the recorded changes. Do not delete, move, or switch the sandbox.
 
-` : ""
+`
+    : ""
   const v2 = isMultiAgentV2(team)
   if (!team.worktree?.enabled) {
     if (atomic.length === team.members.length && atomic.length > 0) return sandboxes.trimEnd()
@@ -221,8 +225,8 @@ export function buildMemberPrompt(team, id) {
   const readiness = member.workspace
     ? "\nVerify your native session cwd matches the assigned sandbox before editing; do not use its copied Git metadata."
     : team.worktree?.enabled
-    ? "\nBefore editing, verify that your assigned worktree exists and contains repo files. If this prompt arrived before your Codex worktree checkout is ready, or the path is missing, empty, or not a git worktree/repository yet, report `BLOCKED: worktree not ready` to the leader and wait."
-    : ""
+      ? "\nBefore editing, verify that your assigned worktree exists and contains repo files. If this prompt arrived before your Codex worktree checkout is ready, or the path is missing, empty, or not a git worktree/repository yet, report `BLOCKED: worktree not ready` to the leader and wait."
+      : ""
   return `You are member ${member.id}${member.name ? ` (${member.name})` : ""} of team ${team.teamName} - owner of: ${member.focus}. ${memberIdentityLine(team, member)}
 FIRST read your field manual at \`${guide}\`, then the team state at \`${teamJson}\`; they define your scope, deliverable, the leader, the artifacts directory, and the communication rules.
 ${where}${memberEndpointNote(team, member)}${readiness}

@@ -2,20 +2,27 @@ import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import type { AtomicPendingRecording } from "@oh-my-opencode/atomic-core"
 import { log } from "../../shared/logger"
 
 function stateRoot() {
   return join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "oh-my-openagent", "atomic")
 }
 
+export function opLedgerDirectory() {
+  return join(stateRoot(), "ops")
+}
+
 function assignmentName(repository: string, sessionId: string) {
-  return `${createHash("sha256").update(JSON.stringify([repository, sessionId])).digest("hex")}.json`
+  return `${createHash("sha256")
+    .update(JSON.stringify([repository, sessionId]))
+    .digest("hex")}.json`
 }
 
 export async function readIntentAssignment(repository: string, sessionId: string): Promise<string | undefined> {
   try {
-    const input: unknown = JSON.parse(await readFile(join(stateRoot(), "intent", assignmentName(repository, sessionId)), "utf8"))
+    const input: unknown = JSON.parse(
+      await readFile(join(stateRoot(), "intent", assignmentName(repository, sessionId)), "utf8"),
+    )
     return typeof input === "string" && input.length > 0 ? input : undefined
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
@@ -38,10 +45,4 @@ async function writeState(directory: string, name: string, value: unknown): Prom
 
 export function saveIntentAssignment(repository: string, sessionId: string, intentId: string) {
   return writeState("intent", assignmentName(repository, sessionId), intentId)
-}
-
-export async function persistAtomicRecording(pending: readonly AtomicPendingRecording[]): Promise<void> {
-  if (pending.length === 0) return
-  // An in-flight event might already have changed the graph. Leave it for reconciliation.
-  await writeState("recording", `${randomUUID()}.json`, pending)
 }

@@ -7,6 +7,7 @@ export type GoalStatus = z.infer<typeof GoalStatusSchema>
 
 export const GoalSchema = z.object({
   id: z.string(),
+  intent_id: z.string().optional(),
   sessionID: z.string(),
   objective: z.string(),
   status: GoalStatusSchema,

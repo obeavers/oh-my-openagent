@@ -32,6 +32,7 @@ export function createTaskRecord(input: TaskRecordInput, nowMs?: number): TaskRe
     background_mode,
   } = input
   return {
+    ...(input.intent_id ? { intent_id: input.intent_id } : {}),
     task_id: input.task_id ?? (nowMs === undefined ? createTaskId() : createTaskId(nowMs)),
     status: "pending",
     residency_state: "resident",

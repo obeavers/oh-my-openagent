@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test"
 
 import { FakeExtensionAPI } from "../../../../test-support/fake-extension-api"
-import { COMMAND_DEADLINE_MS, registerRemoteCommand, SEND_DEADLINE_MS } from "./command"
+import { registerRemoteCommand } from "./command"
+import { COMMAND_DEADLINE_MS, SEND_DEADLINE_MS } from "./command-runtime"
 import type { OmoRun, OmoRunner, OmoRunOptions } from "./run-omo"
 
 const DEVICES = [

@@ -1,0 +1,8 @@
+[
+  {
+    "path": "src/greet.ts",
+    "name": "callGreet",
+    "line": 2,
+    "summary": "function callGreet()"
+  }
+]

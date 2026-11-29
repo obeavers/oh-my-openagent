@@ -141,9 +141,12 @@ export type DagNodeError = {
 }
 
 export type { DagDiagnostic, DagHeldTrigger, DagHeldTriggerFact } from "./diagnostic-types"
+import type { DagIntegrationReceipt } from "./atomic-integration"
 import type { DagDiagnostic, DagHeldTrigger } from "./diagnostic-types"
 
 export type DagNode = {
+  readonly atomic_receipt?: DagIntegrationReceipt
+  readonly intent_id?: string
   readonly id: DagNodeId
   readonly label?: string
   readonly prompt: string
@@ -210,7 +213,12 @@ export type DagNodeCounts = {
   readonly skipped: number
 }
 
+export type DagPromotion = "manual" | "review_required" | "promoted" | "indeterminate"
+
 export type DagRunSnapshot = {
+  readonly atomic_promotion?: DagPromotion
+  readonly atomic_run_view?: string
+  readonly intent_id?: string
   readonly pause?: { readonly reason: "user_stop"; readonly pauseSeq: number }
   readonly schemaVersion: 1
   readonly runId: DagRunId

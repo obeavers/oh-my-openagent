@@ -13,7 +13,7 @@ import {
   findInlineFinal,
   findRevived,
   findTranscript,
-  findWakeNotification,
+  isCompletedTaskWake,
   jsonlSignatures,
   MAIN_FLOW_EXPECTED_SEQUENCE,
   matchesOrderedSubsequence,
@@ -33,6 +33,7 @@ import {
   SYNC_SCRIPT,
 } from "./task-e2e-scenarios.mjs"
 import { isAlive, killTree } from "./task-e2e-process.mjs"
+import { driveWakeParent } from "./task-e2e-wake-parent.mjs"
 import { runTaskResumeScenarios } from "./task-resume-e2e.mjs"
 import { isolatedChildEnv, sandboxStateDir } from "./sandbox-child-env.mjs"
 
@@ -56,7 +57,7 @@ function findOnPath(bin) {
 
 function seedScenario(script, { withMarker } = {}) {
   const sandbox = createSandbox()
-  seedSandbox(sandbox)
+  seedSandbox(sandbox, { daemonMockProvider: mockProviderEntry })
   const sessionDir = join(sandbox.root, "sessions")
   mkdirSync(sessionDir, { recursive: true })
   const omoDir = join(sandbox.cwd, ".omo")
@@ -96,20 +97,25 @@ function driveSenpi(senpiBin, scenario, prompt, pids, sessionId) {
     ],
     {
       cwd: scenario.sandbox.cwd,
-      env: {
-        ...isolatedChildEnv(process.env, scenario.sandbox.agentDir),
-        SENPI_CODING_AGENT_DIR: scenario.sandbox.agentDir,
-        XDG_CONFIG_HOME: scenario.sandbox.xdgConfigHome,
-        SENPI_CODING_AGENT_SESSION_DIR: scenario.sessionDir,
-        OMO_SENPI_QA: "1",
-      },
+      env: taskParentEnv(scenario),
       encoding: "utf8",
-      timeout: 120_000,
+      timeout: process.env.TASK_E2E_ATOMIC_DIAMOND === "1" ? 300_000 : 120_000,
       maxBuffer: 64 * 1024 * 1024,
     },
   )
   if (typeof run.pid === "number") pids.push(run.pid)
   return { run, events: parseJsonEvents(run.stdout ?? "") }
+}
+
+function taskParentEnv(scenario) {
+  return {
+    ...isolatedChildEnv(process.env, scenario.sandbox.agentDir),
+    XDG_CONFIG_HOME: scenario.sandbox.xdgConfigHome,
+    HOME: scenario.sandbox.homeDir,
+    USERPROFILE: scenario.sandbox.homeDir,
+    SENPI_CODING_AGENT_SESSION_DIR: scenario.sessionDir,
+    OMO_SENPI_QA: "1",
+  }
 }
 
 function readStoreTaskIds(stateDir) {
@@ -133,11 +139,21 @@ function markerCount(markerLog) {
     .filter((line) => line.length > 0).length
 }
 
-function runMainFlow(senpiBin, checks, capture, pids) {
+async function runMainFlow(senpiBin, checks, capture, pids) {
   const scenario = seedScenario(MAIN_SPAWN_SCRIPT, { withMarker: true })
-  const first = driveSenpi(senpiBin, scenario, "spawn a background child and keep working", pids)
+  const first = await driveWakeParent({
+    senpiBin,
+    mockProviderEntry,
+    scenario,
+    env: taskParentEnv(scenario),
+    pids,
+  })
   const taskId = readStoreTaskIds(scenario.stateDir)[0]
-  const sessionId = sessionIdFromEvents(first.events)
+  const sessionFile = readdirSync(scenario.sessionDir).find((file) => file.endsWith(".jsonl"))
+  const sessionId =
+    sessionFile === undefined
+      ? undefined
+      : sessionIdFromEvents(parseJsonEvents(readFileSync(join(scenario.sessionDir, sessionFile), "utf8")))
   writeFileSync(join(scenario.sandbox.cwd, "mock-script.json"), `${JSON.stringify(MAIN_FOLLOWUP_SCRIPT, null, 2)}\n`)
   const second = driveSenpi(
     senpiBin,
@@ -147,7 +163,6 @@ function runMainFlow(senpiBin, checks, capture, pids) {
     sessionId,
   )
   const jsonl = taskId === undefined ? "" : readStoreJsonl(scenario.stateDir, taskId)
-  const events = [...first.events, ...second.events]
   capture.main = {
     firstExit: first.run.status,
     followupExit: second.run.status,
@@ -159,7 +174,7 @@ function runMainFlow(senpiBin, checks, capture, pids) {
   capture.mainStderr = `${first.run.stderr ?? ""}\n${second.run.stderr ?? ""}`
   capture.mainJsonl = jsonl
   capture.mainTaskId = taskId
-  const wake = findWakeNotification(first.events, taskId)
+  const wake = typeof taskId === "string" && first.events.some((event) => isCompletedTaskWake(event, taskId))
   const signatures = jsonlSignatures(jsonl)
   capture.mainEventSummary = summarizeEvents(second.events)
   checks.spawn_background =
@@ -168,7 +183,7 @@ function runMainFlow(senpiBin, checks, capture, pids) {
     existsSync(join(scenario.stateDir, "tasks", `${taskId}.json`))
       ? "PASS"
       : "FAIL"
-  checks.unconditional_wake = wake.ok ? "PASS" : "FAIL"
+  checks.unconditional_wake = first.wakeTurnEnded && wake ? "PASS" : "FAIL"
   checks.task_output_polling_guard = hasSuccessfulNoProgressFollowup(second.run.status, second.events) ? "PASS" : "FAIL"
   checks.jsonl_sequence = matchesOrderedSubsequence(signatures, MAIN_FLOW_EXPECTED_SEQUENCE.slice(0, 3))
     ? "PASS"
@@ -226,8 +241,14 @@ async function main() {
   const pids = []
   const sandboxes = []
   try {
-    sandboxes.push(runMainFlow(senpiBin, checks, capture, pids))
-    if (process.env.TASK_E2E_SCOPE !== "task-output") {
+    if (process.env.TASK_E2E_SCOPE === "atomic-receipt") {
+      const { runAtomicReceipt } = await import("./task-e2e-atomic-receipt.mjs")
+      const scenario = seedScenario(SYNC_SCRIPT)
+      sandboxes.push(scenario.sandbox)
+      capture.atomicReceipt = runAtomicReceipt({ scenario, senpiBin, driveSenpi, env: taskParentEnv(scenario), pids })
+      checks.child_lifecycle_receipt = capture.atomicReceipt.verified ? "PASS" : "FAIL"
+    } else sandboxes.push(await runMainFlow(senpiBin, checks, capture, pids))
+    if (!["atomic-receipt", "task-output"].includes(process.env.TASK_E2E_SCOPE)) {
       for (const runner of [runBatchFlow, runSyncFlow, runNegativeFlow]) {
         sandboxes.push(runner(senpiBin, checks, capture, pids))
       }
@@ -265,6 +286,7 @@ async function main() {
     sandboxAgentDirs: sandboxes.map((sandbox) => sandbox.agentDir),
     sandboxCwds: sandboxes.map((sandbox) => sandbox.cwd),
     sandboxTokens,
+    ...(capture.atomicReceipt ? { atomicReceipt: capture.atomicReceipt } : {}),
     markerChildExtensions: capture.markerCount,
     mainTaskId: capture.mainTaskId,
     mainSignatures: capture.mainSignatures,
@@ -279,6 +301,9 @@ async function main() {
 
 function evidenceReceipt(payload) {
   return {
+    ...(payload.atomicReceipt
+      ? { atomicReceipt: payload.atomicReceipt, sandboxAgentDirs: payload.sandboxAgentDirs }
+      : {}),
     result: payload.result,
     checks: payload.checks,
     leakedPids: payload.leakedPids,
@@ -353,13 +378,23 @@ function batchChildrenCompleted(events, items) {
 function runSelfTest() {
   const wakeEvents = parseJsonEvents(
     `banner\n${JSON.stringify({
-      type: "custom",
-      content:
-        'task completion name:e2echild id:st_abc status:completed duration:3ms\nresult:"done"\nnext:Use task_send({ to: "st_abc", message: "..." }) to continue.',
+      type: "message_end",
+      message: {
+        customType: "omo-senpi:wake",
+        details: {
+          producerDetails: [
+            {
+              customType: "senpi-task.completion",
+              details: [{ task_id: "st_abc", status: "completed", continuation_hint: "Use task_send(...)" }],
+            },
+          ],
+        },
+      },
     })}`,
   )
-  if (!findWakeNotification(wakeEvents, "st_abc").ok) throw new Error("self-test: wake notification must be detected")
-  if (findWakeNotification(wakeEvents, "st_missing").ok)
+  if (!wakeEvents.some((event) => isCompletedTaskWake(event, "st_abc")))
+    throw new Error("self-test: wake notification must be detected")
+  if (wakeEvents.some((event) => isCompletedTaskWake(event, "st_missing")))
     throw new Error("self-test: wake must not match a foreign task id")
   if (sessionIdFromEvents([{ type: "session", id: "ses_e2e" }]) !== "ses_e2e")
     throw new Error("self-test: session id must be recovered for the follow-up turn")

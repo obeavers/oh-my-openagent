@@ -123,7 +123,11 @@ export function transition(
   reason: DagNodeTransitionReason,
 ): void {
   const from = nodeById(context.journal.snapshot(), nodeId).state
-  context.journal.append(dagNodeTransitionedEvent({ nodeId, from, to, reason }))
+  const error =
+    context.journal.snapshot().atomic_run_view && to === "failed" ? context.pendingErrors.get(nodeId) : undefined
+  context.journal.append(
+    dagNodeTransitionedEvent({ nodeId, from, to, reason, ...(error ? { atomic_error: error } : {}) }),
+  )
 }
 
 /**

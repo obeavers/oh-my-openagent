@@ -88,6 +88,7 @@ test.each(["root", "in-process", "hosted"] as const)(
       engine.runtime.captureFrom({ modelRegistry, sessionManager: { getSessionId: () => leadSessionId } })
     }
     const service = createTeamService({
+      kickoffIntent: async () => "ancestry-intent",
       manager: engine.manager,
       destruction: engine.lifecycle,
       runtime: engine.runtime,
@@ -112,6 +113,7 @@ test.each(["root", "in-process", "hosted"] as const)(
         // then both disk and launch records retain the immediate parent and the original root
         const record = store.load(taskId)
         expect(record).toMatchObject({
+          intent_id: "ancestry-intent",
           parent_session_id: leadSessionId,
           root_session_id: "tree-root",
           depth,

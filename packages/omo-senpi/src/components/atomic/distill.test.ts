@@ -1,0 +1,126 @@
+import { describe, expect, test } from "bun:test"
+import type { DistillationLedgerEntry } from "@oh-my-opencode/atomic-core"
+
+import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import type { ComponentContext } from "../../extension/types"
+import { createAtomicDistillation, registerAtomicDistillation } from "./distill"
+
+const CWD = "/repo"
+const sessionCtx = (id: string, cwd = CWD) => ({
+  cwd,
+  agentDir: "/agent",
+  sessionManager: { getSessionId: () => id, getEntries: () => [], getBranch: () => [] },
+})
+
+function harness(notes: readonly { path: string; text: string }[]) {
+  const pi = new FakeExtensionAPI()
+  const logs: unknown[] = []
+  const ctx = {
+    logger: { info: (...args: unknown[]) => logs.push(args), warn: () => {}, error: () => {}, debug: () => {} },
+    config: { getFlag: () => false },
+    atomicProjectMemory: async () => notes,
+  } as unknown as ComponentContext
+  const written: string[] = []
+  let entries: readonly DistillationLedgerEntry[] = []
+  const client = {
+    memoryNew: async ({ text }: { text: string }) => {
+      written.push(text)
+      return { file: "x", id: `01m8kepr8scmh59aetkdb4qsc${written.length}`, kind: "context" }
+    },
+    memoryAttest: async () => ({ conforms: true, violations: [] }),
+    vaultSync: async () => {},
+    memoryShow: async ({ id }: { id: string }) => ({
+      "@id": id,
+      "@type": "Memory" as const,
+      memoryKind: "context",
+      status: "active",
+      text: "",
+    }),
+  }
+  const distillation = createAtomicDistillation(ctx, {
+    client,
+    cwd: CWD,
+    repository: CWD,
+    env: {},
+    assignedIntent: () => "PIMO-9",
+    ledger: {
+      read: async () => entries,
+      write: async (next) => {
+        entries = next
+      },
+    },
+  })
+  registerAtomicDistillation(pi, ctx, distillation, CWD)
+  const command = pi.commands.find((entry) => entry.name === "atomic-distill")?.options["handler"] as (
+    args: string,
+  ) => Promise<string>
+  const tool = pi.tools.find((entry) => entry["name"] === "atomic_distill")?.["execute"] as (
+    id: string,
+    args: unknown,
+    signal: undefined,
+    update: undefined,
+    eventCtx: unknown,
+  ) => Promise<{ details: unknown; isError?: boolean }>
+  return { pi, ctx, command, tool, written, ledger: () => entries, logs, distillation }
+}
+
+describe("atomic distillation surface", () => {
+  test("#given project and personal notes #when the user applies distillation #then only the project note moves and the move is recorded", async () => {
+    const { pi, ctx, command, written, ledger } = harness([
+      { path: "notes/build.md", text: "bun 1.4.5 is the pinned toolchain" },
+      { path: "people/oliver.md", text: "prefers terse replies" },
+      { path: "system/human.md", text: "works from Lisbon" },
+    ])
+    await pi.dispatch("session_start", { type: "session_start" }, sessionCtx("s1"))
+
+    const output = JSON.parse(await command("apply"))
+
+    expect(written).toEqual(["bun 1.4.5 is the pinned toolchain"])
+    expect(output.moves).toEqual([
+      { path: "notes/build.md", memory_id: "01m8kepr8scmh59aetkdb4qsc1", status: "active" },
+    ])
+    expect(output.skipped_private).toEqual(["people/oliver.md", "system/human.md"])
+    expect(ledger().map(({ path, status, intent_id }) => [path, status, intent_id])).toEqual([
+      ["notes/build.md", "active", "PIMO-9"],
+    ])
+    expect([...((await ctx.atomicDistilledPaths?.()) ?? [])]).toEqual(["notes/build.md"])
+  })
+
+  test("#given a bound session #when the tool plans without applying #then the plan is summarized and the vault is untouched", async () => {
+    const { tool, written } = harness([
+      { path: "notes/build.md", text: "fact" },
+      { path: "people/x.md", text: "p" },
+    ])
+
+    const result = await tool("call", { operation: "plan" }, undefined, undefined, sessionCtx("s2"))
+
+    expect(result.isError).toBeUndefined()
+    expect(result.details).toMatchObject({
+      intent_id: "PIMO-9",
+      create: 1,
+      skip_private: 1,
+      keep: 0,
+      supersede: 0,
+      retract: 0,
+    })
+    expect(written).toEqual([])
+  })
+
+  test("#given a session in another checkout #when the tool runs #then it refuses without touching the vault", async () => {
+    const { tool, written } = harness([{ path: "notes/build.md", text: "fact" }])
+
+    const result = await tool("call", { operation: "apply" }, undefined, undefined, sessionCtx("s3", "/elsewhere"))
+
+    expect(result.isError).toBe(true)
+    expect(written).toEqual([])
+  })
+
+  test("#given a submitted intent #when post-intent distillation runs #then the move is logged under that intent", async () => {
+    const { distillation, ledger, logs } = harness([{ path: "notes/build.md", text: "fact" }])
+
+    await distillation.onIntentSubmitted("PIMO-12", "s4")
+
+    expect(ledger().map(({ intent_id }) => intent_id)).toEqual(["PIMO-12"])
+    expect(logs).toHaveLength(1)
+  })
+})

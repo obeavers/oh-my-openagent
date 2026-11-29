@@ -6,6 +6,8 @@ import type { PluginContext, ToolsRecord } from "./types"
 import type { ToolRegistryFactories } from "./tool-registry-factories"
 import type { OpenCodeAtomicRuntime } from "../features/atomic/runtime"
 import { createAtomicToolsRecord } from "../features/atomic/tools"
+import { openCodeCompletionGate } from "../features/atomic/completion"
+import { createAtomicGitBridgeTools } from "../features/atomic/git-bridge-tool"
 
 import { isInteractiveBashEnabled } from "../interactive-bash-availability"
 import { filterDisabledTools } from "../shared/disabled-tools"
@@ -60,8 +62,23 @@ export function createToolRegistry(args: {
     ...toolFactories,
   }
   const taskSystemEnabled = getTaskSystemEnabled(pluginConfig)
+  const kickoff = args.atomicRuntime?.kind === "active" ? args.atomicRuntime.kickoffIntent : undefined
+  const { atomic_workspace: workspace, ...teamTools } = createTeamModeToolsRecord({
+    pluginConfig,
+    ctx,
+    managers,
+    factories,
+    atomicRuntime: args.atomicRuntime,
+  })
   const allTools = {
     ...createCoreTools({
+      ...(args.atomicRuntime?.kind === "active" ? { completeAtomic: openCodeCompletionGate(args.atomicRuntime) } : {}),
+      ...(kickoff
+        ? {
+            kickoffIntent: (id: string, title: string, directory: string) =>
+              kickoff(id, title, directory, ctx.client, true),
+          }
+        : {}),
       ctx,
       pluginConfig,
       managers,
@@ -70,11 +87,14 @@ export function createToolRegistry(args: {
       factories,
     }),
     ...(interactiveBashEnabled ? { interactive_bash: factories.interactive_bash } : {}),
-    ...createTeamModeToolsRecord({ pluginConfig, ctx, managers, factories, atomicRuntime: args.atomicRuntime }),
+    ...teamTools,
     ...createMonitorToolsRecord({ pluginConfig, ctx, managers, factories }),
     ...createTaskToolsRecord({ taskSystemEnabled, pluginConfig, ctx, factories }),
     ...createHashlineToolsRecord({ pluginConfig, ctx, factories }),
-    ...(args.atomicRuntime === undefined ? {} : createAtomicToolsRecord(args.atomicRuntime, pluginConfig.team_mode?.enabled)),
+    ...(args.atomicRuntime === undefined
+      ? {}
+      : createAtomicToolsRecord(args.atomicRuntime, pluginConfig.team_mode?.enabled, workspace)),
+    ...createAtomicGitBridgeTools(pluginConfig.atomic),
   }
 
   const allToolNames = Object.keys(allTools)

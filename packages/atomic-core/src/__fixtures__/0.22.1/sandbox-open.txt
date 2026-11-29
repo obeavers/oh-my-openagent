@@ -1,0 +1,9 @@
+{
+  "repository": {
+    "authority": "local",
+    "repository_id": "bac52a16f2adc62735a0657fc7f5446c31e27dc645bc4210ada85d39d9ddcb6f"
+  },
+  "view": "dev",
+  "view_id": "b7cb6f1c04d6b5ca86d921baff4119ad2f1e7a5f3a50182d88efbf0f1f165ca4",
+  "token": "<redacted bearer token>"
+}

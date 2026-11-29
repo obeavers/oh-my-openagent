@@ -20,6 +20,8 @@ export const corePackagePaths = [
   "packages/boulder-state",
   "packages/isolation-core",
   "packages/atomic-core",
+  "packages/atomic-broker",
+  "packages/daemon-core",
   "packages/memory-core",
   "packages/device-service-core",
   "packages/telemetry-core",

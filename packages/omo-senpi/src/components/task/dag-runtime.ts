@@ -83,6 +83,8 @@ export interface DagRuntime {
 }
 
 export interface DagRuntimeDeps {
+  readonly createRunView?: (sessionId: string, runId: string, count: number) => Promise<string | undefined>
+  readonly kickoffIntent?: (sessionId: string, title: string) => Promise<string | undefined>
   readonly pausedGuidance?: DagGuidanceDelivery
   readonly pausedChildren?: PausedChildRecoveryPort
   readonly pausedNodeHoldPort?: PausedNodeHoldPort
@@ -134,6 +136,8 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
   const materializeSkills = (input: Parameters<ReturnType<typeof createDagSkillMaterializer>>[0]) =>
     createDagSkillMaterializer({ store, cwd: deps.engine.runtime.cwd(), loadSkills: deps.engine.loadSkills })(input)
   const coreManager = createDagManager({
+    createRunView: deps.createRunView,
+    ...(deps.kickoffIntent ? { kickoffIntent: deps.kickoffIntent } : {}),
     store,
     materializeSkills,
     ownedTasks: deps.engine.manager,

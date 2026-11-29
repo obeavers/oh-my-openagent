@@ -1,5 +1,35 @@
 import * as z from "zod"
 
+export const AtomicVaultCandidatesSchema = z.object({
+  candidate_authority: z.literal("untrusted_historical_data"),
+  mode: z.literal("candidates"),
+  schema_version: z.literal(1),
+  candidates: z.array(
+    z.object({
+      kind: z.string(),
+      memory_id: z.string(),
+      kg_node_id: z.string().optional(),
+      path: z.string(),
+      revision_hash: z.string(),
+      score: z.number(),
+    }),
+  ),
+})
+
+export const AtomicVaultEntrySchema = z.object({
+  schema_version: z.literal(1),
+  mode: z.literal("vault_entry_body"),
+  path: z.string(),
+  revision_hash: z.string(),
+  content_authority: z.string(),
+  content: z.string(),
+})
+
+export const AtomicGoalSummariesSchema = z.record(z.string(), z.unknown())
+
+export type AtomicVaultCandidate = z.infer<typeof AtomicVaultCandidatesSchema>["candidates"][number]
+export type AtomicVaultEntry = z.infer<typeof AtomicVaultEntrySchema>
+
 export const ATOMIC_INTENT_KINDS = ["feature", "review", "bug", "chore", "remediation"] as const
 const ATOMIC_INTENT_STATUSES = ["backlog", "planned", "in_progress", "needs-review", "done", "icebox"] as const
 export const ATOMIC_MEMORY_KINDS = ["decision", "lesson", "constraint", "preference", "context"] as const
@@ -56,6 +86,15 @@ export const AtomicIntentDocumentSchema = z.looseObject({
   "@id": z.string(),
   "@type": z.literal("Intent"),
   status: z.string(),
+  title: z.string().optional(),
+  why: z.string().optional(),
+  revision_hash: z.string().optional(),
+  kind: z.string().optional(),
+  attributedTo: z.string().optional(),
+  motivatedBy: z.string().optional(),
+  dependsOn: z.array(z.looseObject({ edge: z.string(), to: z.string() })).optional(),
+  hasAcceptanceCriterion: z.array(z.looseObject({ text: z.string(), acStatus: z.string() })).optional(),
+  hasTask: z.array(z.looseObject({ text: z.string(), taskStatus: z.string() })).optional(),
 })
 
 export const AtomicMemoryCreatedSchema = z.object({ file: z.string(), id: z.string(), kind: z.string() })

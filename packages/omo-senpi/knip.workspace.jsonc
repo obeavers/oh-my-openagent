@@ -3,6 +3,13 @@
   "workspaces": {
     "packages/omo-senpi": {
       "includeEntryExports": true,
+      // Generated outputs whose source modules are checked separately. The sidecars
+      // are resolved relative to the installed plugin and the SDK by eval clients.
+      "ignore": [
+        "plugin/extensions/omo-onboarding-scan.js",
+        "plugin/extensions/omo-side-panel.js",
+        "plugin/runtime/agent-toolkit-sdk/sdk.js",
+      ],
       // knip's default entry patterns (an explicit "entry" replaces them), files run by path from package.json scripts or CI
       // workflows, and the test, config and helper files plugins report with exports unchecked: listing them export-checks
       // them too (script/knip-entry-exports.test.ts probes every knip entry and fails on one that is missing).
@@ -28,6 +35,7 @@
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        "scripts/qa/task-e2e.mjs",
         "scripts/qa/fused-equivalence-e2e.mjs",
         // run by path as the bunshin-ts eval SDK's live QA driver (scripts/qa/AGENTS.md)
         "scripts/qa/bunshin-ts-eval-sdk-qa.mjs",
@@ -235,7 +243,6 @@
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/task-e2e-scenarios.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/task-e2e.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/task-fallback-notification.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -499,7 +506,7 @@
       ],
       // pre-existing at origin dev 4686e425b5: executables this package runs that it does not declare
       // plutil, screencapture: macOS tools run by scripts/qa/capture-consent-probe-macos.mjs
-      "ignoreBinaries": ["icacls", "pgrep", "plutil", "screencapture", "taskkill.exe", "vmmap"],
+      "ignoreBinaries": ["atomic", "icacls", "pgrep", "pkill", "plutil", "screencapture", "taskkill.exe", "vmmap"],
       "ignoreIssues": {
         // pre-existing at origin dev 4686e425b5: imports of undeclared packages @code-yeongyu/comment-checker
         "scripts/qa/drive.mjs": ["unlisted"],
@@ -529,8 +536,8 @@
     "packages/omo-senpi/scripts/qa/resume-e2e-runtime.mjs": ["parseEvents"],
     // pre-existing at origin dev 4686e425b5: unused export(s) HOST_ROUTING_ENV_NAMES, SESSION_IDENTITY_ENV_NAMES, sandboxAgentDirEnv
     "packages/omo-senpi/scripts/qa/sandbox-child-env.mjs": ["HOST_ROUTING_ENV_NAMES", "SESSION_IDENTITY_ENV_NAMES", "sandboxAgentDirEnv"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) SHARED_SENPI_LOG, findBatchFanout, findTaskIds, findWakeNotification, findRevived, findTranscript, findInlineFinal, findCategoryListingError, jsonlSignature, jsonlSignatures and 2 more
-    "packages/omo-senpi/scripts/qa/task-e2e-analysis.mjs": ["SHARED_SENPI_LOG", "findBatchFanout", "findTaskIds", "findWakeNotification", "findRevived", "findTranscript", "findInlineFinal", "findCategoryListingError", "jsonlSignature", "jsonlSignatures", "matchesOrderedSubsequence", "MAIN_FLOW_EXPECTED_SEQUENCE"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) findTaskIds, jsonlSignature
+    "packages/omo-senpi/scripts/qa/task-e2e-analysis.mjs": ["findTaskIds", "jsonlSignature"],
     // pre-existing at origin dev 4686e425b5: unused export(s) generationHostPid, zombieChildCount
     "packages/omo-senpi/scripts/qa/task-host-e2e-daemon-state.mjs": ["generationHostPid", "zombieChildCount"],
     // pre-existing at origin dev 4686e425b5: unused export(s) STATE_DEADLINE_MS
@@ -563,8 +570,6 @@
     "packages/omo-senpi/scripts/qa/task-resume-e2e-mock-provider.ts": ["FINISHED_CHILD_TOKEN", "CANCEL_CHILD_TOKEN", "LRU_CHILD_TOKEN", "TTL_CHILD_TOKEN", "default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) FINISHED_CHILD_TOKEN, RESUME_OMO_CONFIG
     "packages/omo-senpi/scripts/qa/task-resume-e2e-scenarios.mjs": ["FINISHED_CHILD_TOKEN", "RESUME_OMO_CONFIG"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) runTaskResumeScenarios
-    "packages/omo-senpi/scripts/qa/task-resume-e2e.mjs": ["runTaskResumeScenarios"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CREDENTIAL_FILES, digestCredentialFiles, childSessionJsonlExists, analyzeRpcRouting, analyzeSpawn, eventsMentionSteerAck, statusSnapshots, recordRpcChildPids
     "packages/omo-senpi/scripts/qa/task-rpc-e2e-helpers.mjs": ["CREDENTIAL_FILES", "digestCredentialFiles", "childSessionJsonlExists", "analyzeRpcRouting", "analyzeSpawn", "eventsMentionSteerAck", "statusSnapshots", "recordRpcChildPids"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runOne

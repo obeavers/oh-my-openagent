@@ -122,6 +122,7 @@ export const MessageSchema = z.object({
 })
 
 export const TaskSchema = z.object({
+  intent_id: z.string().optional(),
   version: z.literal(1),
   id: z.string(),
   subject: z.string(),
@@ -168,6 +169,7 @@ const RuntimeStateMemberSchema = z
     status: z.enum(["pending", "running", "idle", "errored", "completed", "shutdown_approved"]),
     color: z.string().optional(),
     worktreePath: z.string().optional(),
+    intent_id: z.string().optional(),
     atomic_workspace: AtomicWorkspaceDescriptorSchema.optional(),
     lastInjectedTurnMarker: z.string().optional(),
     pendingInjectedMessageIds: z.array(z.string()).default([]),
@@ -206,6 +208,8 @@ const RuntimeStateTmuxLayoutSchema = z
   .strict()
 
 export const RuntimeStateSchema = z.object({
+  atomic_run_view: z.string().optional(),
+  intent_id: z.string().optional(),
   version: z.literal(1),
   teamRunId: z.string().uuid(),
   teamName: z.string(),

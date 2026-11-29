@@ -84,12 +84,17 @@ describe("goal store", () => {
     expect(readGoal(ref)).toBeNull()
   })
 
-  test("goal file survives a round trip", () => {
-    const ref = createRef()
-    const goal = createGoal(ref, "Round trip")
+  test.each([undefined, "deliverable"])(
+    "#given intent %s #when a goal file is read #then its assignment survives",
+    (intentId) => {
+      const ref = createRef()
+      const goal = createGoal(ref, "Round trip", intentId)
 
-    const reRead = readGoal(ref)
+      const reRead = readGoal(ref)
 
-    expect(reRead).toEqual(goal)
-  })
+      expect(reRead?.intent_id).toBe(intentId)
+      expect(Object.hasOwn(reRead ?? {}, "intent_id")).toBe(intentId !== undefined)
+      expect(reRead).toEqual(goal)
+    },
+  )
 })

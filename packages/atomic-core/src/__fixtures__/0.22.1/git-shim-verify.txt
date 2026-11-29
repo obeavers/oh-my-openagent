@@ -1,0 +1,12 @@
+✓ layer operations: repository and working-copy operation heads are complete
+✓ layer durable: working copy desired state ZTXZRHJXJ2ANWXVMX2CL36SKEPJFOLP7532X2ZXIEQGWZ6PO7XQQ matches view 'main' head
+✓ layer manifest: manifest root projects to Git HEAD tree 903b23e2136aaa23eae048b857c01323e3a08311
+✓ layer index: Git stage-0 index tree matches the manifest projection
+✓ layer worktree: physical worktree matches under the conversion policy
+✓ layer snapshot: no pending snapshot or remainder
+✓ layer census/changes: 2 recorded change(s) all load
+✓ layer census/bindings: 0 stored binding(s) verify
+✓ layer census/working-copies: 1 working-copy record(s) consistent
+✓ layer census/wip: no WIP recovery refs
+✓ layer census/refs: mapped ref tip agrees with 'refs/heads/main'
+✓ Git HEAD matches the current Atomic view

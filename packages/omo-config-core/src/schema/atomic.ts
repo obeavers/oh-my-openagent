@@ -40,35 +40,112 @@ const OmoAtomicDisplacementShape = {
   git_master: z.boolean(),
 }
 
+/**
+ * `project_only` keeps personal cross-repo memory (soul, people, agreements, preferences) in
+ * memory-core and routes only repository knowledge through the Atomic vault; `all` displaces
+ * every legacy memory surface while Atomic is active.
+ */
+const AtomicMemoryScopeSchema = z.enum(["project_only", "all"])
+
+const OmoAtomicEnrichShape = {
+  /** Run `atomic query enrich --change <HASH>` for changes OMO itself recorded (default: false). */
+  enabled: z.boolean(),
+  /** Quiet period after a recorded stop before one enrich call covers the burst, in milliseconds (default: 5000). */
+  debounce_ms: z.number().int().min(100).max(60_000),
+}
+
+const OmoAtomicEnrichLayerSchema = z.object(OmoAtomicEnrichShape).partial().strict()
+const OmoAtomicEnrichSchema = z
+  .object({
+    enabled: OmoAtomicEnrichShape.enabled.default(false),
+    debounce_ms: OmoAtomicEnrichShape.debounce_ms.default(5000),
+  })
+  .strict()
+
 const OmoAtomicIsolationShape = {
   enabled: z.boolean(),
   teams: z.boolean(),
   tasks: z.boolean(),
+  subagents: z.boolean(),
+  sandbox_root: z
+    .string()
+    .min(1)
+    .refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
+      message: "sandbox_root must be an absolute directory path",
+    }),
   timeout_ms: z.number().int().min(1000).max(600_000),
   lease_seconds: z.number().int().min(60).max(86_400),
   promotion: z.enum(["manual", "on_success"]),
 }
 
-const OmoAtomicIsolationLayerSchema = z.strictObject(OmoAtomicIsolationShape).partial()
+export const OmoAtomicBrokerTransportSchema = z.enum(["cli", "reactor", "napi"])
+
+const OmoAtomicBrokerShape = {
+  /** How the broker reaches Atomic: `cli` spawns the executable, `reactor` routes it through the Atomic service, `napi` loads libatomic in process. A choice that cannot be verified falls back to `cli` (default: "cli"). */
+  transport: OmoAtomicBrokerTransportSchema,
+}
+
+const OmoAtomicBrokerLayerSchema = z.strictObject(OmoAtomicBrokerShape).partial()
+const OmoAtomicBrokerSchema = z.strictObject({ transport: OmoAtomicBrokerShape.transport.default("cli") })
+
+const OmoAtomicRemoteIsolationShape = {
+  enabled: z.boolean(),
+  ttl_seconds: z.number().int().min(1).max(31_536_000),
+  capabilities: z.array(z.string().min(1)),
+}
+const OmoAtomicOciIsolationShape = {
+  enabled: z.boolean(),
+  out_dir: z
+    .string()
+    .min(1)
+    .refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
+      message: "out_dir must be an absolute path",
+    }),
+}
+const OmoAtomicRemoteIsolationSchema = z.strictObject({
+  enabled: OmoAtomicRemoteIsolationShape.enabled.default(false),
+  ttl_seconds: OmoAtomicRemoteIsolationShape.ttl_seconds.default(7200),
+  capabilities: OmoAtomicRemoteIsolationShape.capabilities.default([]),
+})
+const OmoAtomicOciIsolationSchema = z.strictObject({
+  enabled: OmoAtomicOciIsolationShape.enabled.default(false),
+  out_dir: OmoAtomicOciIsolationShape.out_dir.optional(),
+})
+
+const OmoAtomicIsolationLayerSchema = z
+  .strictObject({
+    ...OmoAtomicIsolationShape,
+    remote: z.strictObject(OmoAtomicRemoteIsolationShape).partial(),
+    oci: z.strictObject(OmoAtomicOciIsolationShape).partial(),
+  })
+  .partial()
+const OmoAtomicGitBridgeLayerSchema = z.strictObject({ enabled: z.boolean().optional() })
+const OmoAtomicGitBridgeSchema = z.strictObject({ enabled: z.boolean().default(false) }).prefault({})
 const OmoAtomicIsolationSchema = z.strictObject({
   enabled: OmoAtomicIsolationShape.enabled.default(true),
   teams: OmoAtomicIsolationShape.teams.default(true),
   tasks: OmoAtomicIsolationShape.tasks.default(true),
+  subagents: OmoAtomicIsolationShape.subagents.default(true),
+  sandbox_root: OmoAtomicIsolationShape.sandbox_root.optional(),
   timeout_ms: OmoAtomicIsolationShape.timeout_ms.default(120_000),
   lease_seconds: OmoAtomicIsolationShape.lease_seconds.default(86_400),
   promotion: OmoAtomicIsolationShape.promotion.default("manual"),
+  remote: OmoAtomicRemoteIsolationSchema.default(() => OmoAtomicRemoteIsolationSchema.parse({})),
+  oci: OmoAtomicOciIsolationSchema.default(() => OmoAtomicOciIsolationSchema.parse({})),
 })
 
 const OmoAtomicDisplacementLayerSchema = z.object(OmoAtomicDisplacementShape).partial().strict()
-const OmoAtomicDisplacementSchema = z.object({
-  memory_recall: OmoAtomicDisplacementShape.memory_recall.default(true),
-  memory_tool: OmoAtomicDisplacementShape.memory_tool.default(true),
-  git_master: OmoAtomicDisplacementShape.git_master.default(false),
-}).strict()
+const OmoAtomicDisplacementSchema = z
+  .object({
+    memory_recall: OmoAtomicDisplacementShape.memory_recall.default(true),
+    memory_tool: OmoAtomicDisplacementShape.memory_tool.default(true),
+    git_master: OmoAtomicDisplacementShape.git_master.default(false),
+  })
+  .strict()
 
-export const OmoAtomicContextSettingsLayerSchema = z.object(OmoAtomicContextShape).partial().strict()
+const OmoAtomicContextSettingsLayerSchema = z.object(OmoAtomicContextShape).partial().strict()
 
-export const OmoAtomicContextSettingsSchema = z
+const OmoAtomicContextSettingsSchema = z
   .object({
     enabled: OmoAtomicContextShape.enabled.default(true),
     limit: OmoAtomicContextShape.limit.default(5),
@@ -78,9 +155,9 @@ export const OmoAtomicContextSettingsSchema = z
   })
   .strict()
 
-export const OmoAtomicRecordingSettingsLayerSchema = z.object(OmoAtomicRecordingShape).partial().strict()
+const OmoAtomicRecordingSettingsLayerSchema = z.object(OmoAtomicRecordingShape).partial().strict()
 
-export const OmoAtomicRecordingSettingsSchema = z
+const OmoAtomicRecordingSettingsSchema = z
   .object({
     enabled: OmoAtomicRecordingShape.enabled.default(true),
     owner: OmoAtomicRecordingShape.owner.default("auto"),
@@ -96,9 +173,17 @@ export const OmoAtomicSettingsLayerSchema = z
     /** Absolute path of the `atomic` executable; unset resolves `atomic` on PATH. Only the user config may set it. */
     binary_path: AtomicBinaryPathSchema,
     context: OmoAtomicContextSettingsLayerSchema,
+    why_timeout_ms: z.number().int().min(1).max(1500),
     recording: OmoAtomicRecordingSettingsLayerSchema,
     isolation: OmoAtomicIsolationLayerSchema,
+    git_bridge: OmoAtomicGitBridgeLayerSchema,
     displacement: OmoAtomicDisplacementLayerSchema,
+    /** Broker settings. Only the user config may set them. */
+    broker: OmoAtomicBrokerLayerSchema,
+    /** Scope of legacy memory displaced by Atomic. Only the user config may set it. */
+    memory_scope: AtomicMemoryScopeSchema,
+    /** Incremental knowledge-graph enrichment of OMO-recorded changes. Only the user config may set it. */
+    enrich: OmoAtomicEnrichLayerSchema,
   })
   .partial()
   .strict()
@@ -108,12 +193,19 @@ export const OmoAtomicSettingsSchema = z
     enabled: z.boolean().default(false),
     binary_path: AtomicBinaryPathSchema.optional(),
     context: OmoAtomicContextSettingsSchema.default(() => OmoAtomicContextSettingsSchema.parse({})),
+    why_timeout_ms: z.number().int().min(1).max(1500).default(1500),
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
     isolation: OmoAtomicIsolationSchema.default(() => OmoAtomicIsolationSchema.parse({})),
+    git_bridge: OmoAtomicGitBridgeSchema,
     displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({})),
+    broker: OmoAtomicBrokerSchema.default(() => OmoAtomicBrokerSchema.parse({})),
+    memory_scope: AtomicMemoryScopeSchema.default("project_only"),
+    enrich: OmoAtomicEnrichSchema.default(() => OmoAtomicEnrichSchema.parse({})),
   })
   .strict()
 
+export type OmoAtomicBrokerTransport = z.infer<typeof OmoAtomicBrokerTransportSchema>
+export type OmoAtomicMemoryScope = z.infer<typeof AtomicMemoryScopeSchema>
 export type OmoAtomicContextSettings = z.infer<typeof OmoAtomicContextSettingsSchema>
 export type OmoAtomicRecordingSettings = z.infer<typeof OmoAtomicRecordingSettingsSchema>
 export type OmoAtomicSettings = z.infer<typeof OmoAtomicSettingsSchema>

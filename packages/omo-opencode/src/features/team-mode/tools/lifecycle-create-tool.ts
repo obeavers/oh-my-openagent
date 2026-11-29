@@ -134,6 +134,13 @@ export function createTeamCreateTool(
       const spec = args.teamName
         ? await deps.loadTeamSpec(args.teamName, config, projectRoot, { callerTeamLead })
         : parseInlineTeamSpec(args.inline_spec, { callerTeamLead, defaultCategoryName })
+      if (atomic && leadSessionId !== runtimeContext.sessionID && spec.members.some((member) => member.worktreePath)) {
+        throw new AtomicError("ownership_mismatch", {
+          operation: "team create",
+          message: "Cannot settle another session as the Atomic parent.",
+          sideEffectsPossible: false,
+        })
+      }
       const participantRuntime = await findParticipantRuntime(leadSessionId, config, deps)
       if (
         participantRuntime &&
@@ -142,38 +149,43 @@ export function createTeamCreateTool(
         throw new Error(`team_create denied: session is already a participant of team ${participantRuntime.teamRunId}`)
       }
       const notices: Array<{ readonly code: string; readonly message: string }> = []
-      const outcome = await deps.createTeamRun(
-        spec,
-        leadSessionId,
-        {
-          client,
-          manager: bgMgr,
-          directory: projectRoot,
-          userCategories: executorConfig?.userCategories,
-          sisyphusJuniorModel: executorConfig?.sisyphusJuniorModel,
-          agentOverrides: executorConfig?.agentOverrides,
-          claudeCodeAgentsEnabled: executorConfig?.claudeCodeAgentsEnabled,
-        },
-        config,
-        bgMgr,
-        tmuxMgr,
-        {
-          callerAgentTypeId: callerTeamLead.agentTypeId,
-          parentMessageID: runtimeContext.messageID,
-          ...(atomic ? { atomic, workspaceFallback: (notice) => notices.push(notice) } : {}),
-        },
-      ).then(
-        (runtimeState) => ({ kind: "created" as const, runtimeState }),
-        (error: unknown) => {
-          if (error instanceof AtomicError) {
-            return { kind: "refused" as const, error: { code: error.code, message: error.message } }
-          }
-          if (error instanceof TeamRunCreateError && error.cleanupReport.retainedWorkspaces) {
-            return { kind: "refused" as const, error: { message: error.message, ...error.cleanupReport } }
-          }
-          throw error
-        },
-      )
+      const outcome = await deps
+        .createTeamRun(
+          spec,
+          leadSessionId,
+          {
+            client,
+            manager: bgMgr,
+            directory: projectRoot,
+            userCategories: executorConfig?.userCategories,
+            sisyphusJuniorModel: executorConfig?.sisyphusJuniorModel,
+            agentOverrides: executorConfig?.agentOverrides,
+            claudeCodeAgentsEnabled: executorConfig?.claudeCodeAgentsEnabled,
+          },
+          config,
+          bgMgr,
+          tmuxMgr,
+          {
+            ...(executorConfig?.kickoffIntent && leadSessionId === runtimeContext.sessionID
+              ? { kickoffIntent: executorConfig.kickoffIntent }
+              : {}),
+            callerAgentTypeId: callerTeamLead.agentTypeId,
+            parentMessageID: runtimeContext.messageID,
+            ...(atomic ? { atomic, workspaceFallback: (notice) => notices.push(notice) } : {}),
+          },
+        )
+        .then(
+          (runtimeState) => ({ kind: "created" as const, runtimeState }),
+          (error: unknown) => {
+            if (error instanceof AtomicError) {
+              return { kind: "refused" as const, error: { code: error.code, message: error.message } }
+            }
+            if (error instanceof TeamRunCreateError && error.cleanupReport.retainedWorkspaces) {
+              return { kind: "refused" as const, error: { message: error.message, ...error.cleanupReport } }
+            }
+            throw error
+          },
+        )
       if (outcome.kind === "refused") return JSON.stringify({ error: outcome.error })
       return JSON.stringify({
         teamRunId: outcome.runtimeState.teamRunId,

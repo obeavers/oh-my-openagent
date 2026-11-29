@@ -175,10 +175,15 @@ export async function executeSyncContinuation(
     }
     setSessionTools(continuationID, tools)
 
+    const child = executorCtx.manager?.atomicTaskAdmission
+      ? await client.session.get({ path: { id: continuationID } })
+      : undefined
+    if (child && !child.data?.directory) throw new Error("Cannot verify the continuation checkout.")
     await promptWithModelSuggestionRetry(
       client,
       {
         path: { id: continuationID },
+        ...(child?.data?.directory && { query: { directory: child.data.directory } }),
         body: {
           ...(resumeAgent !== undefined ? { agent: resumeAgent } : {}),
           ...(resumeModel !== undefined ? { model: resumeModel } : {}),

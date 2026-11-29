@@ -10,6 +10,7 @@ import { createToolGuardHooks } from "./create-tool-guard-hooks"
 import { createTransformHooks } from "./create-transform-hooks"
 
 export function createCoreHooks(args: {
+  kickoffIntent?: (id: string, title: string) => Promise<string | undefined>
   ctx: PluginContext
   pluginConfig: OhMyOpenCodeConfig
   modelCacheState: ModelCacheState
@@ -31,6 +32,7 @@ export function createCoreHooks(args: {
   } = args
 
   const session = createSessionHooks({
+    ...(args.kickoffIntent ? { kickoffIntent: args.kickoffIntent } : {}),
     ctx,
     pluginConfig,
     modelCacheState,

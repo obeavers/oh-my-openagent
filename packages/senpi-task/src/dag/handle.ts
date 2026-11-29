@@ -248,6 +248,8 @@ function readCancelReason(store: DagFileStore, runId: DagRunId): string {
 function projectSnapshot(record: DagRunRecordV1): DagRunSnapshot {
   return {
     ...(record.pause === undefined ? {} : { pause: record.pause }),
+    ...(record.atomic_run_view ? { atomic_run_view: record.atomic_run_view } : {}),
+    ...(record.atomic_promotion ? { atomic_promotion: record.atomic_promotion } : {}),
     schemaVersion: 1,
     runId: record.runId,
     runKey: record.runKey,

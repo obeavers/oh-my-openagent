@@ -1,4 +1,5 @@
 import type { CreatedHooks } from "../create-hooks"
+import { atomicCompletionOverrideCommand } from "@oh-my-opencode/atomic-core"
 import { parseGoalCommand } from "../hooks/goal/command-arguments"
 import { log } from "../shared/logger"
 import { stopContinuation } from "./stop-continuation"
@@ -47,10 +48,18 @@ export function createCommandExecuteBeforeHandler(args: {
   hooks: CreatedHooks
   mcpManager?: SkillMcpManager
   notify?: (message: string) => void
+  atomicOverride?: (sessionId: string, args: string) => Promise<string>
+  /** Present only while Atomic is active; runs the guarded undo and returns its JSON result. */
+  rewind?: (sessionID: string) => Promise<string>
 }): (input: CommandExecuteBeforeInput, output: CommandExecuteBeforeOutput) => Promise<void> {
   const { directory, hooks } = args
 
   return async (input, output): Promise<void> => {
+    if (args.atomicOverride && input.command.toLowerCase() === atomicCompletionOverrideCommand) {
+      const message = await args.atomicOverride(input.sessionID, input.arguments)
+      output.parts.push({ type: "text", text: message, synthetic: true })
+      return
+    }
     if (input.command.toLowerCase() === "omo-mcp-env-grant") {
       const [id, ...names] = input.arguments.trim().split(/\s+/)
       if (!id || !args.mcpManager) throw new Error("Usage: /omo-mcp-env-grant <id> [NAME...]")
@@ -63,6 +72,11 @@ export function createCommandExecuteBeforeHandler(args: {
 
     const normalizedCommand = input.command.toLowerCase()
     const sessionID = input.sessionID
+    if (normalizedCommand === "rewind" && sessionID && args.rewind) {
+      const result = await args.rewind(sessionID)
+      output.parts.push({ type: "text", text: `<atomic-rewind>\n${result}\n</atomic-rewind>`, synthetic: true })
+      return
+    }
     if (normalizedCommand === "stop-continuation" && sessionID) {
       stopContinuation({ directory, hooks, sessionID })
     }

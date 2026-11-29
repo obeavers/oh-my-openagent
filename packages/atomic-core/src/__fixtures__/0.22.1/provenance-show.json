@@ -1,0 +1,35 @@
+{
+  "@context": "https://atomic.dev/ns/ctx.jsonld",
+  "@graph": [
+    {
+      "@id": "urn:atomic:activity:g10hook1#IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA",
+      "@type": "prov:Activity",
+      "actedOnBehalfOf": "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA",
+      "associatedWith": "urn:atomic:agent:pi",
+      "generated": [
+        "urn:atomic:change:IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA"
+      ]
+    },
+    {
+      "@id": "urn:atomic:agent:pi",
+      "@type": "prov:SoftwareAgent",
+      "actedOnBehalfOf": "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA",
+      "label": "Pi",
+      "vendor": "openai"
+    },
+    {
+      "@id": "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA",
+      "@type": "prov:Person"
+    }
+  ],
+  "@id": "urn:atomic:provgraph:IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA",
+  "attributedTo": "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA",
+  "contentHash": "blake3:1a94cf44663f876f54a7cd60236518ba5e2fa55013f3dab2a57c147e063266f8",
+  "proof": {
+    "@type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z3sL8EtXweg9mneDcgr4wE1sk2TyL23xvdHxQjtdb6Mfv8BCUFWsmJnLSxHAACnrKzuGmy5WgSwzVzbx5YWGiQT5s",
+    "verificationMethod": "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA#key-1"
+  }
+}

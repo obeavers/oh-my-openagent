@@ -48,31 +48,37 @@ export async function adoptWorkspace(
     : item
   // A child must still be proven dead when the host is the caller.
   const probe: OwnerProbe = {
-    pidAlive: (pid, identity) => pid === process.pid &&
-      (marked.owner.child?.kind !== "process" || marked.owner.child.pid !== pid)
-      ? "dead"
-      : ownerProbe.pidAlive(pid, identity),
+    pidAlive: (pid, identity) =>
+      pid === process.pid && (marked.owner.child?.kind !== "process" || marked.owner.child.pid !== pid)
+        ? "dead"
+        : ownerProbe.pidAlive(pid, identity),
     ...(ownerProbe.hostSessionAlive === undefined ? {} : { hostSessionAlive: ownerProbe.hostSessionAlive }),
   }
-  if (await workspaceOwner(marked, probe) !== "dead") {
+  if ((await workspaceOwner(marked, probe)) !== "dead") {
     throw mismatch("The previous owner or child is live, foreign, or not verifiably dead.")
   }
   if (!resumablePhases.has(item.phase)) return { kind: "settle_only", descriptor: item }
   await context.admitWriter()
   await verifiedSandbox(client, item)
   const cwd = sandboxCwd(item.sandbox_dir, item.relative_cwd)
-  if (!await directory(cwd)) throw mismatch("The saved workspace cwd is absent.")
+  if (!(await directory(cwd))) throw mismatch("The saved workspace cwd is absent.")
   const owner = { host: request.owner.host }
   const operationId = randomUUID()
   const stage = join(item.base_dir, `.adopt-${operationId}`)
   const nextHash = await stageMarker({ ...item, owner }, stage)
-  const prepared = await store.save({
-    ...marked,
-    operation_id: operationId,
-    pending_adoption: {
-      host_pid: owner.host.pid, marker_hash: nextHash, session_id: request.sessionId, executor: request.executor,
+  const prepared = await store.save(
+    {
+      ...marked,
+      operation_id: operationId,
+      pending_adoption: {
+        host_pid: owner.host.pid,
+        marker_hash: nextHash,
+        session_id: request.sessionId,
+        executor: request.executor,
+      },
     },
-  }, { kind: "adopting", previous_owner: marked.owner })
+    { kind: "adopting", previous_owner: marked.owner },
+  )
   await rename(join(stage, OWNER_FILE), join(item.base_dir, OWNER_FILE))
   await using markerDirectory = await open(item.base_dir, "r")
   await markerDirectory.sync()
@@ -80,13 +86,26 @@ export async function adoptWorkspace(
 
   const { pending_adoption: _pending, ...rest } = prepared
   const next = {
-    ...rest, owner, owner_marker_hash: nextHash, session_id: request.sessionId, executor: request.executor,
-    phase: "running", lifecycle_ended: false, lifecycle_run_id: undefined,
+    ...rest,
+    owner,
+    owner_marker_hash: nextHash,
+    session_id: request.sessionId,
+    executor: request.executor,
+    phase: "running",
+    lifecycle_ended: false,
+    lifecycle_run_id: undefined,
+    lifecycle_receipt: undefined,
+    stopped_source: undefined,
   } as const
   const run = await adoptLifecycle(client, item, next, interrupted)
-  const descriptor = await store.save({ ...next, lifecycle_run_id: run.id }, {
-    kind: "adopted", previous_owner: marked.owner, lifecycle: run.kind,
-  })
+  const descriptor = await store.save(
+    { ...next, lifecycle_run_id: run.id },
+    {
+      kind: "adopted",
+      previous_owner: marked.owner,
+      lifecycle: run.kind,
+    },
+  )
   return { kind: "resumed", descriptor, cwd }
 }
 
@@ -96,30 +115,45 @@ async function stageMarker(item: AtomicWorkspaceDescriptor, stage: string): Prom
 }
 
 async function adoptLifecycle(
-  client: AtomicClient, previous: AtomicWorkspaceDescriptor, next: AtomicWorkspaceDescriptor, interrupted: boolean,
+  client: AtomicClient,
+  previous: AtomicWorkspaceDescriptor,
+  next: AtomicWorkspaceDescriptor,
+  interrupted: boolean,
 ) {
   const cwd = previous.repository_root
   const commands = client[workspaceCommands]
   // An interrupted begin may have created a replacement without durably returning its id.
   const status = await client.lifecycleStatus({ cwd })
-  const binding = interrupted && [...status.lifecycles, ...status.stale_lifecycles].map(
-    (run) => LifecycleRunSchema.parse(run),
-  ).some(
-    (run) => run.run_id !== previous.lifecycle_run_id && lifecycleMatches(run, next),
-  ) ? next : previous
+  const binding =
+    interrupted &&
+    [...status.lifecycles, ...status.stale_lifecycles]
+      .map((run) => LifecycleRunSchema.parse(run))
+      .some((run) => run.run_id !== previous.lifecycle_run_id && lifecycleMatches(run, next))
+      ? next
+      : previous
   const run = await workspaceLifecycle(client, binding)
-  if (run !== undefined && lifecycleMatches(run, next) && status.lifecycles.some((active) => active.run_id === run.run_id)) {
+  if (
+    run !== undefined &&
+    lifecycleMatches(run, next) &&
+    status.lifecycles.some((active) => active.run_id === run.run_id)
+  ) {
     const renewed = await commands.lifecycleRenew({ cwd, run: run.run_id, ttlSeconds: next.lease_seconds })
     if (renewed.run_id !== run.run_id || !lifecycleMatches(renewed, next)) throw mismatch("Invalid renewal receipt.")
     return { id: renewed.run_id, kind: "renewed" } as const
   }
   if (run !== undefined) {
     const ended = await commands.lifecycleEnd({ cwd, run: run.run_id })
-    if (ended.run_id !== run.run_id || !lifecycleMatches(ended, binding)) throw mismatch("Invalid lifecycle end receipt.")
+    if (ended.lifecycle.run_id !== run.run_id || !lifecycleMatches(ended.lifecycle, binding))
+      throw mismatch("Invalid lifecycle end receipt.")
   }
   const created = await commands.lifecycleBegin({
-    cwd, view: next.view, workdir: next.sandbox_dir, session: next.session_id,
-    executor: next.executor, workItem: next.work_item, ttlSeconds: next.lease_seconds,
+    cwd,
+    view: next.view,
+    workdir: next.sandbox_dir,
+    session: next.session_id,
+    executor: next.executor,
+    workItem: next.work_item,
+    ttlSeconds: next.lease_seconds,
   })
   if (!lifecycleMatches(created, next)) throw mismatch("Invalid replacement lifecycle receipt.")
   return { id: created.run_id, kind: "began" } as const

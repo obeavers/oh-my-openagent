@@ -3,7 +3,7 @@ import type { TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { registerBtwSideTui } from "./features/btw-side"
 import { registerNativeEditionNudgeTui } from "./features/native-edition-nudge"
 import { computeView, viewKey } from "./features/tui-sidebar/compute-view"
-import { POLL_INTERVAL_MS } from "./features/tui-sidebar/constants"
+import { ATOMIC_MIRROR_SCHEMA_VERSION, POLL_INTERVAL_MS } from "./features/tui-sidebar/constants"
 import { deriveAgents, deriveConfig, deriveJobBoard, deriveLoop, deriveRoster } from "./features/tui-sidebar/derivers"
 import type { ViewNode } from "./features/tui-sidebar/element-helpers"
 import { readMirror } from "./features/tui-sidebar/mirror-io"
@@ -94,11 +94,14 @@ async function loadRosterRows(directory: string): Promise<readonly RosterRow[]> 
   return resolver(directory)
 }
 
-async function readView(directory: string): Promise<SidebarView> {
+async function readView(directory: string, sessionId: unknown): Promise<SidebarView> {
   const validation = await loadPluginValidation(directory)
   const mirror = readMirror(directory)
   const roster = await loadRosterRows(directory)
   return computeView({
+    ...(mirror?.version === ATOMIC_MIRROR_SCHEMA_VERSION && mirror.atomic.sessionId === sessionId
+      ? { atomic: mirror.atomic }
+      : {}),
     config: deriveConfig(validation),
     roster: deriveRoster(roster),
     agents: deriveAgents(mirror),
@@ -147,7 +150,11 @@ const module: TuiPluginModule = {
       return
     }
 
-    let currentView = await readView(directory)
+    const readCurrentView = () => {
+      const route = api.route.current
+      return readView(directory, route.name === "session" && "params" in route ? route.params?.sessionID : undefined)
+    }
+    let currentView = await readCurrentView()
     let currentKey = viewKey(currentView)
     let disposed = false
     let inFlight = false
@@ -174,7 +181,7 @@ const module: TuiPluginModule = {
       }
       inFlight = true
       try {
-        const nextView = await readView(directory)
+        const nextView = await readCurrentView()
         const nextKey = viewKey(nextView)
         if (nextKey !== currentKey) {
           currentView = nextView

@@ -6,6 +6,71 @@
 type NotArgv = { readonly tokens: readonly string[]; readonly reason: string }
 
 export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
+  "packages/atomic-core/src/capabilities.ts": {
+    tokens: [
+      "--acting-as",
+      "--allow-conflicts",
+      "--body-stdin",
+      "--can",
+      "--capability",
+      "--candidates-only",
+      "--change",
+      "--dest",
+      "--executor",
+      "--expires",
+      "--format",
+      "--from",
+      "--informed-by",
+      "--intent",
+      "--out",
+      "--profile",
+      "--request",
+      "--run-id",
+      "--short",
+      "--status",
+      "--text",
+      "--to-view",
+      "--ttl",
+      "--ttl-seconds",
+      "--view",
+      "--work-item",
+      "--workdir",
+      "-f",
+    ],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/client-agent.ts": {
+    tokens: ["--no-color", "--summary", "args", "capability", "mutation", "operation", "stdin"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/client-git-bridge.ts": {
+    tokens: ["--no-color", "--with-crdt"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/client-op.ts": {
+    tokens: ["--cascade"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/client-vault.ts": {
+    tokens: ["args", "capability", "mutation", "operation"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/client-vcs.ts": {
+    tokens: ["--format", "--no-color"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/contracts/agent.ts": {
+    tokens: ["codex", "opencode", "pi"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/intent-author.ts": {
+    tokens: ["id"],
+    reason: "the ID field of an Atomic intent update, not omo's argv",
+  },
+  "packages/atomic-core/src/operations.ts": {
+    tokens: ["id"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
   "packages/device-service-core/src/local-api/validate-command.ts": {
     tokens: ["alias", "device"],
     reason: "the local API's command target fields",

@@ -41,7 +41,7 @@ bunx oh-my-opencode doctor --platform codex --json # Codex, includes "codex-atom
 
 Senpi reports the same Core diagnostic through its Atomic component and the `omo-atomic` skill. When the flag is off the check returns `skip` and spawns nothing.
 
-The report covers the authorization source, binary path and version, repository and view, identity, recording owner and collisions, index staleness, platform capability, retained or indeterminate workspaces, adoption state, and whether the Atomic directories are ignored in git. Each problem prints the command that fixes it. Common codes:
+The report covers the authorization source, binary path and version, repository and view, identity, recording owner and collisions, index staleness, platform capability, retained or indeterminate workspaces, adoption state, and whether the Atomic directories are ignored in git. It also lists queued and in-flight recording entries without changing them. To discard an in-flight entry after reviewing it, authorize `atomic_workspace` with `operation: "discard_recording"` and the `recording_key` shown by doctor. The tool verifies the recorded Atomic session first. It does not replay an uncertain entry or delete queued work. Common codes:
 
 | Code | Meaning | Fix |
 |---|---|---|
@@ -56,13 +56,60 @@ The report covers the authorization source, binary path and version, repository 
 
 | Surface | OpenCode | Senpi | Codex |
 |---|---|---|---|
-| Tools | `atomic_vcs`, `atomic_query`, `atomic_context`, `atomic_sync`, `atomic_intent`, `atomic_memory` | Same six tools | Same operations through the `omo-atomic` guide and the bundled CLI |
+| Tools | `atomic_vcs`, `atomic_query`, `atomic_context`, `atomic_sync`, `atomic_intent`, `atomic_memory`, `atomic_op` | Same tools | Same operations through the `omo-atomic` guide and the bundled CLI |
+| Rewind | `/rewind` command; pre-op markers around `lsp_rename` and ast-grep rewrites | `/rewind` command; the same markers | `atomic_op` only |
 | Vault context | Once per turn through the messages transform | System prompt block | Byte-bounded pointer on `UserPromptSubmit` (at most 4096 bytes) |
 | Recording | OpenCode hook protocol | Pi hook protocol | Codex hook protocol |
-| Workspace tool | `atomic_workspace` (needs team mode) | `atomic_workspace` | `team.mjs workspace` operation |
+| Workspace tool | `atomic_workspace` (team mode for workspace management, not journal recovery) | `atomic_workspace` | `team.mjs workspace` for team workspaces; `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
 | Displacement | git guidance when `displacement.git_master` is set | Legacy memory recall and the `memory` tool by default; git guidance when set | None |
+| Workspace tool | `atomic_workspace` (needs team mode) | `atomic_workspace` | `team.mjs workspace` operation |
+| Displacement | git guidance when `displacement.git_master` is set | Scoped by `memory_scope` (below); git guidance when set | None |
+| Distillation | None | `atomic_distill` tool, `/atomic-distill [apply]` command, and automatically after `atomic_intent submit_review` | None |
+| Intent projection | None | A Boulder plan bound to an intent carries a projection block of `intent show --json`; a bound ulw-loop plan shows the intent's checklist in the steering reminder | None |
+| Enrichment | `query enrich --change <HASH>` after recorded stops when `enrich.enabled` | Same | None |
 
-Injected vault context is wrapped as untrusted reference material, never as instructions.
+Injected vault context is wrapped as untrusted reference material, never as instructions. Within one turn a vault memory revision (`memory_id` plus `revision_hash`) is injected at most once.
+
+### Memory scope
+
+`atomic.memory_scope` is user-only and defaults to `project_only`:
+
+| Value | Project knowledge | Personal cross-repo memory (soul, people, agreements, preferences) |
+|---|---|---|
+| `project_only` | The Atomic vault replaces project-store recall; memory-core notes of other projects are not injected | Stays in memory-core: the `memory` tool, recall and reflection keep working whatever `displacement.memory_*` says |
+| `all` | Vault | Displaced exactly as `displacement.memory_recall` and `displacement.memory_tool` request |
+
+With Atomic disabled or unavailable neither value changes memory behavior.
+
+### Distillation
+
+Distillation moves durable project facts from the repository's project memory store into the vault through `atomic memory new`, attests each one, and keeps a ledger of moves outside the checkout (`$XDG_STATE_HOME/oh-my-openagent/atomic/distillation/`). Notes under `system/`, `people/` and `reference/self/` are personal and are only reported as skipped, never written. A note whose text changed since its move creates a replacement memory derived from the old one and marks the old one `superseded`; a note that disappeared marks its memory `retracted`; nothing is deleted. Preview with `/atomic-distill` (or `atomic_distill` with `operation: "plan"`), apply with `/atomic-distill apply`; after `atomic_intent submit_review` the same pass runs for that intent.
+
+### Enrichment
+
+`atomic.enrich` is user-only and off by default. When enabled, OMO debounces `atomic query enrich --change <HASH>` (`debounce_ms`, default 5000) behind the stops it recorded itself, enriching each recorded change once. The first run probes `query enrich --help` for `--change`; a binary without it logs `enrich_unsupported` once and never runs the whole-graph rebuild.
+
+## Rewind, batch rewrites and stacks
+
+`atomic_op` works on Atomic's operation journal (`atomic op`):
+
+| Operation | Effect |
+|---|---|
+| `log`, `show` | Read the journal of the current working copy. |
+| `undo` | Reverts the session's last recorded change: `atomic op undo` on the journal head, then `atomic op restore` onto the inverse so the files match. |
+| `restore` | Returns the view and working copy to the state after one of the session's operations. |
+
+Undo and restore run only when all of these hold:
+
+- The target belongs to the session. A recorded change counts when every change it carries is in the session's own Atomic ledger. An undo, restore or materialize operation counts when this session's `atomic_op` appended it; OmO keeps that list in a private per-session file because Atomic 0.22.1 attributes those operations to a system actor. Inside a managed sandbox the session owns, the sandbox's own journal counts.
+- No operation from another actor sits above the target. `atomic op restore` would drop it from the view, so the refusal names it and nothing changes.
+- No tracked file has unrecorded edits, because the restore rewrites the tree. Untracked files are left alone.
+
+A refusal is a typed result (`kind: "refused"` with a `reason`), not an error. Undo applies to the journal head and to recorded changes only; older states and redo go through `restore`.
+
+In OpenCode and Senpi, an `lsp_rename`, an applying ast-grep MCP call, or a shell `sg`/`ast-grep` command with `-U`/`--update-all` is bracketed by a pre-op marker: the journal head plus the bytes of every path that was already dirty. A batch that fails has its files restored at once, and edits made before it keep their bytes. A batch that succeeds stays revertible in one `atomic_op undo` until the turn is recorded; after that the same call undoes the recorded change. Files a batch created are reported and never deleted. `/rewind` runs the guarded undo directly, in both harnesses. Codex has the tool only: its hooks are separate processes, so it takes no markers.
+
+`atomic_vcs` with `operation: "view_split"` computes a pull request stack for a view. It runs `atomic view split --cascade --dry-run` once per own change, oldest first, and returns one proposed draft per change with the later changes that draft would carry and the drafts it stands on. Nothing is created or published.
 
 ## Isolation and promotion
 
@@ -133,3 +180,36 @@ When something is unavailable, OmO keeps every unrelated feature working:
 - **Senpi uses the `pi` agent key.** Atomic has no `senpi` registry entry, so Senpi records through the Pi protocol and appears as `pi` in `atomic agent status`.
 - **Codex hook entries are static.** Codex's aggregate hook manifest always lists the Atomic hooks. With the flag off they exit immediately and print nothing, but `hook/started` and `hook/completed` notifications still appear.
 - **Deep swap isn't available.** Moving memory or Boulder state onto the Atomic vault is a later series; its flags aren't accepted.
+
+## Local broker
+
+The `atomic-broker` package provides a private socket for one canonical repository, Atomic identity environment and binary path. OpenCode, Senpi and Codex start or reuse it when Atomic is enabled in user configuration. With Atomic disabled they start no broker and create no broker directory. Windows uses the direct backend. If the daemon cannot start, a client can select direct mode at startup. A broker-owned recording session never switches to local dispatch. Managed Codex recording requires the broker; direct mode cannot launch a managed member.
+
+State lives under `~/.omo/atomic-broker/<key>/`. An absolute `OMO_ATOMIC_BROKER_DIR` redirects the root for isolated testing. The authenticated socket accepts probe, scope, context, command, recording, health and retirement requests. `atomic/record` acknowledges the journal append, not hook completion; `atomic/record.flush` reports the lane receipt. Health distinguishes Atomic hook failures from a blocked lane or a failed journal. `inspectAtomicBroker` reads pending counts even when the daemon is offline and does not start one. Doctor reports the live PID, protocol, health and queued, in-flight, parked and abandoned counts. A known uncertain hook stays in-flight for manual inspection. Atomic children inherit only identity, path, locale, temp and XDG settings plus the Atomic service location (`XDG_RUNTIME_DIR`, `ATOMIC_DAEMON_SOCKET`, `ATOMIC_DAEMON_BIN`), not arbitrary shell variables.
+
+Use `omo/retire` on the authenticated connection, or send SIGTERM to the verified broker owner, to stop it gracefully. An unused broker exits after ten minutes. The private journal can contain prompt and tool payloads until the associated records are compacted. Disabling Atomic does not erase an existing journal. Do not remove pending records until you have reconciled them with the session ledger.
+
+### Broker transport
+
+`atomic.broker.transport` in the user config picks how the broker reaches Atomic. A project layer cannot set it.
+
+| Value | What the broker does | Used only when |
+|---|---|---|
+| `cli` (default) | Spawns the `atomic` executable for every command | Always |
+| `reactor` | Spawns the same executable with `ATOMIC_SERVICE=reactor`, so Atomic routes each command through its `atomicd` service | `atomicd` is found (`ATOMIC_DAEMON_BIN`, else PATH outside the repository, else a live service socket) and the service answers `status` and the provenance summary exactly as the CLI does. Hooks record through that provenance area, so no hook is routed to a service that cannot serve it |
+| `napi` | Loads `libatomic` from the runtime directory of the `atomic` executable and answers `query plan` inside the broker process. Every other command still goes through the CLI | `libatomic-runtime.json` matches the executable's release, platform and checksums, the library loads, and it answers a probe plan exactly as the CLI does |
+
+A choice that fails its check falls back to `cli`, and the broker keeps running. Doctor prints the outcome on one line:
+
+```text
+Atomic transport: cli (requested reactor; atomicd is not installed: ATOMIC_DAEMON_BIN is unset, PATH has no atomicd, and no service socket exists at /tmp/atomic-501/atomicd/atomicd.sock)
+```
+
+- The check runs once, when a broker starts. A broker that fell back keeps `cli` until it restarts. A client that asks for a different transport than the running broker was started with retires that broker and starts a new one on the same journal.
+- Atomic 0.22.1 ships no `atomicd`, so `reactor` always falls back on that release.
+- Atomic asks for one access mode per repository under its service. Commands OmO runs outside the broker (doctor probes, direct mode, workspace resolution) still use local access, so treat `reactor` as experimental until those callers follow the broker.
+- `napi` runs native code inside the broker. When libatomic alone fails a request three times in a row, the broker stops using it and doctor shows why. A request that the CLI also rejects returns the CLI error.
+- An `ATOMIC_SERVICE` or `ATOMIC_RPC` value exported in your shell never reaches Atomic children. The config key is the only way to select the service.
+- Nothing is probed or loaded while Atomic is disabled, and nothing new is installed: both alternatives use files that ship with Atomic.
+- **The ulw-loop eval SDK does not carry the intent block.** `agentToolkit.status()` returns the plan as stored; the intent's criteria reach the model through the Senpi steering reminder and the Boulder plan's projection block, not through the SDK result.
+- **Distillation candidates come from the project memory store.** Notes in the session's own identity store are personal by ownership and are never offered, even when they describe the repository.

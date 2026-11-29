@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { existsSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
@@ -163,17 +163,19 @@ test("assembled comment hook still resolves its CLI and optional native checker 
     existsSync,
     importMetaUrl: pathToFileURL(cli).href,
   })
-  expect(binary).toBe(
-    join(
-      plugin,
-      "node_modules",
-      "@code-yeongyu",
-      `comment-checker-${process.platform}-${process.arch}`,
-      "bin",
-      binaryName,
+  if (binary === null) throw new Error("native checker was not resolved")
+  expect(realpathSync(binary)).toBe(
+    realpathSync(
+      join(
+        plugin,
+        "node_modules",
+        "@code-yeongyu",
+        `comment-checker-${process.platform}-${process.arch}`,
+        "bin",
+        binaryName,
+      ),
     ),
   )
-  if (binary === null) throw new Error("native checker was not resolved")
   expect(await readFile(binary, "utf8")).toBe("native checker fixture")
   expect((await lstat(join(plugin, "node_modules", "@code-yeongyu", "codex-comment-checker"))).isDirectory()).toBe(true)
   expect(await specialEntries(plugin)).toEqual([])

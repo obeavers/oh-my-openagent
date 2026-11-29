@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto"
 import { lstat, mkdir, realpath } from "node:fs/promises"
-import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { AtomicError, type AtomicErrorCode } from "./errors"
+import { workspaceId } from "./workspace-descriptor"
 
 export function workspaceError(code: AtomicErrorCode, operation: string, message: string, sideEffectsPossible = false) {
   return new AtomicError(code, { operation, message, sideEffectsPossible })
@@ -20,6 +21,14 @@ export function contains(root: string, path: string): boolean {
   return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`)
 }
 
+export function matchesSandboxLayout(path: string) {
+  return (
+    basename(path) === "tree" &&
+    workspaceId.safeParse(basename(dirname(path))).success &&
+    /^[0-9a-f]{64}$/.test(basename(dirname(dirname(path))))
+  )
+}
+
 export async function directory(path: string, create = false): Promise<boolean> {
   if (create) {
     try {
@@ -29,7 +38,7 @@ export async function directory(path: string, create = false): Promise<boolean> 
     }
   }
   try {
-    if ((await lstat(path)).isDirectory() && await realpath(path) === path) return true
+    if ((await lstat(path)).isDirectory() && (await realpath(path)) === path) return true
     throw workspaceError("unsafe_path", "workspace path", "Workspace directory is not a canonical directory.")
   } catch (error) {
     if (absent(error)) return false
@@ -37,20 +46,68 @@ export async function directory(path: string, create = false): Promise<boolean> 
   }
 }
 
-export async function workspaceRoots(input: { readonly home: string; readonly repository: string }) {
+export async function sandboxParent(home: string, repository: string, configured?: string) {
+  const standard = join(home, ".omo", "atomic", "wt")
+  if (configured !== undefined) {
+    if (
+      !isAbsolute(configured) ||
+      resolve(configured) !== configured ||
+      contains(repository, configured) ||
+      contains(configured, repository) ||
+      contains(configured, home) ||
+      (contains(join(home, ".omo"), configured) && configured !== standard)
+    ) {
+      throw workspaceError(
+        "unsafe_path",
+        "sandbox_root",
+        "Choose a private sandbox root outside the repository and OmO state.",
+      )
+    }
+    if (!(await directory(configured)) && !(await directory(dirname(configured))))
+      throw workspaceError(
+        "unsafe_path",
+        "sandbox_root",
+        "The sandbox root needs an existing canonical parent directory.",
+      )
+    return configured
+  }
+  let ancestor = standard
+  while (!(await directory(ancestor))) ancestor = dirname(ancestor)
+  const device = (await lstat(repository)).dev
+  if (device === (await lstat(ancestor)).dev) return standard
+  const sibling = join(dirname(repository), ".atomic-sandboxes")
+  if ((await lstat(dirname(repository))).dev !== device || sibling === repository)
+    throw workspaceError(
+      "unsafe_path",
+      "sandbox_root",
+      "Configure a private sandbox_root on the repository filesystem.",
+    )
+  return sibling
+}
+
+export async function workspaceRoots(input: {
+  readonly home: string
+  readonly repository: string
+  readonly sandboxRoot?: string
+}) {
   const home = await realpath(input.home)
   const repository = await realpath(input.repository)
   const omo = join(home, ".omo")
   const atomic = join(omo, "atomic")
   if (repository === home || contains(repository, atomic) || contains(atomic, repository)) {
-    throw workspaceError("unsafe_path", "workspace roots", "Use a repository distinct from HOME and outside the Atomic state root.")
+    throw workspaceError(
+      "unsafe_path",
+      "workspace roots",
+      "Use a repository distinct from HOME and outside the Atomic state root.",
+    )
   }
   const repoKey = digest(repository)
   const state = join(atomic, "state")
   const locks = join(atomic, "locks")
-  const worktrees = join(atomic, "wt")
+  const worktrees = await sandboxParent(home, repository, input.sandboxRoot)
   const roots = {
-    home, repository,
+    home,
+    repository,
     state: join(state, repoKey),
     lock: join(locks, repoKey),
     sandboxes: join(worktrees, repoKey),

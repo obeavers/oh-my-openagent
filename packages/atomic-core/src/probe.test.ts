@@ -7,6 +7,7 @@ import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
 import { type AtomicProbe, type AtomicProbeOptions, type AtomicSpawnOutcome, probeAtomic } from "./index"
+import { createCliTransport, probeAtomicTransport, readyProbeFromSnapshot, locateAtomicRepository } from "./index"
 import type { AtomicSpawnRequest } from "./process"
 
 const tempDirs: string[] = []
@@ -87,7 +88,11 @@ describe("probeAtomic", () => {
     expect(probe.executable).toBe(dirs.trusted)
     expect(new Set(cli.requests.map((request) => request.executable))).toEqual(new Set([dirs.trusted]))
     expect(probe.version.text).toBe("0.22.1")
-    expect([probe.compatibility, probe.identity, probe.capabilities]).toEqual(["supported", "present", { mutations: true, recording: true }])
+    expect([probe.compatibility, probe.identity, probe.capabilities]).toEqual([
+      "supported",
+      "present",
+      { mutations: true, recording: true },
+    ])
     expect(probe.currentView).toBe(JSON.parse(readFixture("status-json.txt")).view)
   })
 
@@ -96,10 +101,15 @@ describe("probeAtomic", () => {
     const dirs = layout()
     const configured = makeExecutable(join(dirs.trustedBin, "..", "configured"))
     const cli = cliOutput()
-    const policy = { settings: OmoAtomicSettingsSchema.parse({ enabled: true, binary_path: configured }), authorized: true }
+    const policy = {
+      settings: OmoAtomicSettingsSchema.parse({ enabled: true, binary_path: configured }),
+      authorized: true,
+    }
 
     // when
-    const probe = await probeAtomic(options(cli.spawn, { cwd: dirs.repository, policy, environment: { PATH: dirs.trustedBin } }))
+    const probe = await probeAtomic(
+      options(cli.spawn, { cwd: dirs.repository, policy, environment: { PATH: dirs.trustedBin } }),
+    )
 
     // then
     expect(probe.kind === "ready" ? probe.executable : probe.kind).toBe(configured)
@@ -111,14 +121,16 @@ describe("probeAtomic", () => {
     const cli = cliOutput()
 
     // when
-    const probe = await probeAtomic(options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.repositoryBin } }))
+    const probe = await probeAtomic(
+      options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.repositoryBin } }),
+    )
 
     // then
     expect(unavailableCode(probe)).toBe("binary_missing")
     expect(cli.requests).toEqual([])
   })
 
-  test("#given version output #when probed #then old releases are unavailable and newer families degrade", async () => {
+  test("#given version output #when probed #then old releases are unavailable and newer writes reach the capability gate", async () => {
     // given
     const dirs = layout()
     const environment = { PATH: dirs.trustedBin }
@@ -135,10 +147,9 @@ describe("probeAtomic", () => {
 
     // then
     expect(unavailableCode(oldProbe)).toBe("version_unsupported")
-    expect(newerProbe.kind === "ready" ? [newerProbe.compatibility, newerProbe.capabilities] : newerProbe.kind).toEqual([
-      "degraded",
-      { mutations: false, recording: false },
-    ])
+    expect(newerProbe.kind === "ready" ? [newerProbe.compatibility, newerProbe.capabilities] : newerProbe.kind).toEqual(
+      ["degraded", { mutations: true, recording: true }],
+    )
     expect(unavailableCode(garbledProbe)).toBe("invalid_response")
   })
 
@@ -148,7 +159,9 @@ describe("probeAtomic", () => {
     const cli = cliOutput({ status: exited("", 3, readFixture("not-repository.stderr.txt")) })
 
     // when
-    const probe = await probeAtomic(options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.trustedBin } }))
+    const probe = await probeAtomic(
+      options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.trustedBin } }),
+    )
 
     // then
     expect(unavailableCode(probe)).toBe("not_repository")
@@ -158,11 +171,17 @@ describe("probeAtomic", () => {
     // given
     const dirs = layout()
     const cli = cliOutput({
-      identity: exited(readFixture("identity-whoami-missing.txt"), 0, readFixture("identity-whoami-missing.stderr.txt")),
+      identity: exited(
+        readFixture("identity-whoami-missing.txt"),
+        0,
+        readFixture("identity-whoami-missing.stderr.txt"),
+      ),
     })
 
     // when
-    const probe = await probeAtomic(options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.trustedBin } }))
+    const probe = await probeAtomic(
+      options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.trustedBin } }),
+    )
 
     // then
     expect(probe.kind === "ready" ? probe.identity : probe.kind).toBe("missing")
@@ -176,7 +195,11 @@ describe("probeAtomic", () => {
 
     // when
     const probe = await probeAtomic(
-      options(cli.spawn, { cwd: dirs.repository, platform: "win32", environment: { Path: `relative;${dirs.trustedBin}` } }),
+      options(cli.spawn, {
+        cwd: dirs.repository,
+        platform: "win32",
+        environment: { Path: `relative;${dirs.trustedBin}` },
+      }),
     )
 
     // then
@@ -185,4 +208,42 @@ describe("probeAtomic", () => {
       { mutations: false, recording: false },
     ])
   })
+})
+
+test("given a wire snapshot when rebound then commands use the receiving transport and the fresh view", async () => {
+  const fixture = cliOutput()
+  const transport = createCliTransport({ executable: "atomic", spawn: fixture.spawn, environment: {} })
+  const {
+    client: _client,
+    currentView: _view,
+    kind: _kind,
+    ...snapshot
+  } = await probeAtomicTransport({
+    transport,
+    spawn: fixture.spawn,
+    environment: {},
+    executable: "atomic",
+    cwd: "/",
+    platform: "darwin",
+  })
+  expect(fixture.requests.map((r) => r.args[0])).toEqual(["--version", "status", "identity", "agent"])
+  const second = cliOutput()
+  const ready = readyProbeFromSnapshot(snapshot, "next", {
+    transport: createCliTransport({ executable: "atomic", spawn: second.spawn, environment: {} }),
+    spawn: second.spawn,
+    environment: {},
+  })
+  await ready.client.status({ cwd: "/" })
+  expect(ready.currentView).toBe("next")
+  expect(second.requests.map((r) => r.args[0])).toEqual(["status"])
+})
+test("given nested checkouts when locating then markers distinguish canonical and sandbox roots from Git", async () => {
+  const { repository } = layout()
+  const nested = join(repository, "nested")
+  mkdirSync(nested)
+  expect(await locateAtomicRepository(nested)).toBeUndefined()
+  mkdirSync(join(repository, ".atomic"))
+  expect(await locateAtomicRepository(nested)).toEqual({ checkout: repository, repository })
+  writeFileSync(join(nested, ".atomic-sandbox"), JSON.stringify({ canonical: repository, view: "topic" }))
+  expect(await locateAtomicRepository(nested)).toEqual({ checkout: nested, repository })
 })

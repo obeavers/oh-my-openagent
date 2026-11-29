@@ -8,8 +8,14 @@ import type { MonitorManager } from "./features/monitor"
 import { createMonitorManager } from "./features/monitor"
 import { SkillMcpManager } from "./features/skill-mcp-manager"
 import { cleanupSessionTeamRuns } from "./features/team-mode/team-runtime/session-cleanup"
-import { createTeamAtomicWorkspaces, type TeamAtomicWorkspaces } from "./features/team-mode/team-runtime/atomic-member-workspace"
+import {
+  createTeamAtomicWorkspaces,
+  type TeamAtomicWorkspaces,
+} from "./features/team-mode/team-runtime/atomic-member-workspace"
 import type { ActiveAtomicRuntime } from "./features/atomic/runtime"
+import { readOpenCodeCompletion } from "./features/atomic/completion"
+import { getMainSessionID } from "./features/claude-code-session-state"
+import { createAtomicTaskAdmission } from "./features/atomic/task-workspace"
 import { lookupTeamSession } from "./features/team-mode/team-session-registry"
 import { TuiStateMirror } from "./features/tui-sidebar/mirror-manager"
 import { createModelFallbackControllerAccessor } from "./hooks/model-fallback"
@@ -74,9 +80,10 @@ export function createManagers(args: {
   const { ctx, pluginConfig, tmuxConfig, modelCacheState, backgroundNotificationHookEnabled, runtimeSkillSourceUrl } =
     args
   const deps = { ...defaultCreateManagersDeps, ...args.deps }
-  const atomicTeamWorkspaces = args.atomicRuntime && pluginConfig.team_mode?.enabled
-    ? createTeamAtomicWorkspaces(args.atomicRuntime, ctx)
-    : undefined
+  const atomicTeamWorkspaces =
+    args.atomicRuntime && pluginConfig.team_mode?.enabled
+      ? createTeamAtomicWorkspaces(args.atomicRuntime, ctx)
+      : undefined
   const unsubscribeSkillDiagnostics = subscribeSkillDiagnostics((diagnostic) =>
     showSkillSecurityNotice(ctx, diagnostic.message, diagnostic.category),
   )
@@ -149,6 +156,9 @@ export function createManagers(args: {
 
   backgroundManager = new deps.BackgroundManagerClass({
     pluginContext: ctx,
+    ...(args.atomicRuntime?.settings.isolation.enabled && args.atomicRuntime.settings.isolation.tasks
+      ? { atomicTaskAdmission: createAtomicTaskAdmission(args.atomicRuntime, ctx, pluginConfig.team_mode) }
+      : {}),
     config: pluginConfig.background_task,
     tmuxConfig,
     onSubagentSessionCreated: async (event: SubagentSessionCreatedEvent) => {
@@ -214,10 +224,26 @@ export function createManagers(args: {
   })
 
   if (pluginConfig.tui?.sidebar?.enabled !== false) {
+    const atomic = args.atomicRuntime
     tuiStateMirror = new deps.TuiStateMirrorClass({
       client: ctx.client,
       projectDir: ctx.directory,
       backgroundManager,
+      ...(atomic
+        ? {
+            getAtomicStatus: async () => {
+              const sessionId = getMainSessionID()
+              if (sessionId === undefined) return undefined
+              try {
+                return await readOpenCodeCompletion(atomic, { directory: ctx.directory, sessionId })
+              } catch (error) {
+                if (!(error instanceof Error)) throw error
+                log("[atomic] sidebar status unavailable", { sessionId, name: error.name })
+                return undefined
+              }
+            },
+          }
+        : {}),
     })
     tuiStateMirror.start()
   }
@@ -233,6 +259,7 @@ export function createManagers(args: {
     pluginConfig,
     modelCacheState,
     runtimeSkillSourceUrl,
+    atomicEnabled: args.atomicRuntime !== undefined,
   })
   return {
     tmuxSessionManager,

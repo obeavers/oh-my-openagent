@@ -59,6 +59,7 @@ export interface OmoAgentClient {
 export type OpencodeClient = OmoAgentClient
 
 export interface DelegateTaskArgs {
+  isolated?: boolean
   description: string
   descriptionSource?: "explicit" | "generated"
   prompt: string

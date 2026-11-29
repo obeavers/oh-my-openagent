@@ -118,6 +118,7 @@ function settleIsolationFor(ports: OutcomeTrackerPorts, owned: TaskRecord, merge
   const settle = ports.settleIsolation
   if (settle === undefined || (owned.isolation === undefined && owned.workspace === undefined)) return undefined
   return settle(owned.task_id, merge).catch((error: unknown) => {
+    if (merge && owned.workspace) throw error
     log("senpi-task isolation settle failed", { taskId: owned.task_id, error: String(error) })
   })
 }
@@ -382,12 +383,51 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
         }
 
         ports.releaseSlot(taskId, model, epoch)
+        if (
+          owned.owner?.kind === "dag" &&
+          owned.workspace?.descriptor.run_id &&
+          outcome.status === "completed" &&
+          outcome.finalResponse.length > 0
+        ) {
+          try {
+            const staged = ports.store.mutate(taskId, (record) =>
+              record.workspace && record.notification.run_epoch === epoch
+                ? {
+                    ...record,
+                    workspace: { ...record.workspace, settling_epoch: epoch },
+                    final_response: outcome.finalResponse,
+                    ...(runStats ? { run_stats: runStats } : {}),
+                  }
+                : record,
+            )
+            if (staged?.workspace?.settling_epoch !== epoch) return
+          } catch (error) {
+            await settleIsolationFor(ports, owned, false)
+            persistTerminal(taskId, owned, timestamp, {
+              type: "fail",
+              timestamp,
+              error_message: "Could not persist the Atomic runner result: " + String(error),
+            })
+            return
+          }
+        }
         const settling = settleIsolationFor(
           ports,
           owned,
           outcome.status === "completed" && outcome.finalResponse.length > 0,
         )
-        if (settling !== undefined) await settling
+        if (settling !== undefined) {
+          try {
+            await settling
+          } catch (error) {
+            persistTerminal(taskId, owned, timestamp, {
+              type: "fail",
+              timestamp,
+              error_message: `${owned.workspace?.descriptor.run_id ? "Atomic run integration" : "Atomic workspace settlement"} failed: ${String(error)}`,
+            })
+            return
+          }
+        }
         const runStatsField = runStats === undefined ? {} : { run_stats: runStats }
         if (outcome.status === "completed" && outcome.finalResponse.length > 0) {
           persistTerminal(taskId, owned, timestamp, {

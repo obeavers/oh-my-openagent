@@ -14,7 +14,7 @@ export async function readWorkspaceFile(path: string): Promise<string> {
   return file.readFile("utf8")
 }
 
-async function writeDurable(path: string, data: unknown) {
+export async function writeDurable(path: string, data: unknown) {
   const temporary = `${path}.${randomUUID()}.tmp`
   const dir = join(path, "..")
   try {
@@ -48,11 +48,21 @@ export async function openWorkspaceStore(roots: Awaited<ReturnType<typeof worksp
   function validate(id: string, value: unknown): AtomicWorkspaceDescriptor {
     const parsed = AtomicWorkspaceDescriptorSchema.safeParse(value)
     const expected = paths(id)
-    if (!parsed.success || parsed.data.workspace_id !== id || parsed.data.view !== id ||
-        parsed.data.target_view === id || parsed.data.source_view === id ||
-        parsed.data.repository_root !== roots.repository || parsed.data.base_dir !== expected.base_dir ||
-        parsed.data.sandbox_dir !== expected.sandbox_dir) {
-      throw workspaceError("ownership_mismatch", "descriptor", "Descriptor does not identify this registered workspace.")
+    if (
+      !parsed.success ||
+      parsed.data.workspace_id !== id ||
+      parsed.data.view !== id ||
+      parsed.data.target_view === id ||
+      parsed.data.source_view === id ||
+      parsed.data.repository_root !== roots.repository ||
+      parsed.data.base_dir !== expected.base_dir ||
+      parsed.data.sandbox_dir !== expected.sandbox_dir
+    ) {
+      throw workspaceError(
+        "ownership_mismatch",
+        "descriptor",
+        "Descriptor does not identify this registered workspace.",
+      )
     }
     sandboxCwd(expected.sandbox_dir, parsed.data.relative_cwd)
     return parsed.data
@@ -67,16 +77,24 @@ export async function openWorkspaceStore(roots: Awaited<ReturnType<typeof worksp
   async function event(descriptor: AtomicWorkspaceDescriptor, detail: unknown = null) {
     await directory(journal)
     await writeDurable(join(journal, `${descriptor.operation_id}.${randomUUID()}.json`), {
-      at: new Date().toISOString(), descriptor, detail,
+      at: new Date().toISOString(),
+      descriptor,
+      detail,
     })
   }
 
   return {
-    roots, paths, load, event,
+    roots,
+    paths,
+    load,
+    event,
     async ids() {
       await directory(roots.state)
-      return (await readdir(roots.state)).filter((entry) => entry.endsWith(".json"))
-        .map((entry) => entry.slice(0, -5)).filter((id) => workspaceId.safeParse(id).success).sort()
+      return (await readdir(roots.state))
+        .filter((entry) => entry.endsWith(".json"))
+        .map((entry) => entry.slice(0, -5))
+        .filter((id) => workspaceId.safeParse(id).success)
+        .sort()
     },
     async save(descriptor: AtomicWorkspaceDescriptor, detail?: unknown) {
       const valid = validate(descriptor.workspace_id, descriptor)

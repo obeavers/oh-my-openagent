@@ -1,0 +1,1 @@
+✓ Published draft view 'omo-run-bridge-fixture' on branch 'bridge/fixture' at 9aa8b1dbe2ae01f94f5451d15d6cb8136b7d417a; the view remains a Draft in Atomic

@@ -15,6 +15,8 @@ export function workspaceOwnerSession(owner: TeamMember, nonce: string) {
 export function ownsWorkspaceSession(owner: TeamMember, session: string) {
   const prefix = ownerPrefix(owner)
   // The previous team/member ID format is readable for recovery only.
-  return session === `${owner.team}:${owner.member}` ||
+  return (
+    session === `${owner.team}:${owner.member}` ||
     (session.startsWith(prefix) && allocation.safeParse(session.slice(prefix.length)).success)
+  )
 }

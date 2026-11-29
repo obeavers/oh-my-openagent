@@ -35,6 +35,7 @@ export interface ConfigHandlerDeps {
   pluginConfig: OhMyOpenCodeConfig
   modelCacheState: ModelCacheState
   runtimeSkillSourceUrl?: string
+  atomicEnabled?: boolean
 }
 
 type AgentConfigSnapshot = {
@@ -168,7 +169,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     applyToolConfig({ config, pluginConfig, agentResult })
     attachHiddenConfigKeyAliases(config, pluginConfig)
     await applyMcpConfig({ config, pluginConfig, ctx, pluginComponents })
-    await applyCommandConfig({ config, pluginConfig, ctx, pluginComponents })
+    await applyCommandConfig({ config, pluginConfig, ctx, pluginComponents, atomicEnabled: deps.atomicEnabled })
     if (runtimeSkillSourceUrl) {
       applyRuntimeSkillSourceConfig({
         config,

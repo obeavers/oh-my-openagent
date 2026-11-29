@@ -21,6 +21,7 @@ export type AtomicRecordingEvent = {
   readonly turnId?: string
   readonly toolCallId?: string
   readonly synthetic?: boolean
+  readonly settleUntracked?: readonly string[]
   readonly internal?: boolean
 }
 
@@ -32,6 +33,7 @@ export type AtomicRecordingSession = {
   /** Canonical working copy, not an unverified session cwd or a view name. */
   readonly checkout: string
   readonly repository: string
+  readonly lifecycleRunId?: string
   readonly owner: AtomicRecordingOwner
   readonly timeoutMs: number
 }
@@ -48,8 +50,17 @@ export type RecordingSessionState = {
   turnId?: string
 }
 
-export function admitRecordingEvent(state: RecordingSessionState, event: AtomicRecordingEvent): AtomicRecordingAdmission {
-  if (state.retired || state.session.owner !== "omo" || state.session.agent !== event.agent || event.synthetic || event.internal) {
+export function admitRecordingEvent(
+  state: RecordingSessionState,
+  event: AtomicRecordingEvent,
+): AtomicRecordingAdmission {
+  if (
+    state.retired ||
+    state.session.owner !== "omo" ||
+    state.session.agent !== event.agent ||
+    event.synthetic ||
+    event.internal
+  ) {
     return "ignored"
   }
   const { verb } = event
@@ -72,6 +83,7 @@ export function admitRecordingEvent(state: RecordingSessionState, event: AtomicR
     }
     case "stop":
       if (!event.turnId || event.turnId !== state.turnId) return "ignored"
+      if (event.settleUntracked) state.seen.delete(JSON.stringify(["user-prompt", event.turnId]))
       state.turnId = undefined
       return "queued"
     case "before-tool":

@@ -1,0 +1,1 @@
+✗ Operation GQBZ5WQUDL3ACV3V7PHBXRTEGV47JW2BOUMWHVHOYD4AKTOHML5A (historical) is not reversible: undo requires the sole current head V5ARFDV3K3KDCEXH6JKAVN4JUM3TGEZ3L5DDYM3XGWC3LWH7Z3MQ; use restore for an earlier state

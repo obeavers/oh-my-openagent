@@ -117,6 +117,7 @@ export async function executeBackgroundTask(
     const effectivePrompt = buildTaskPrompt(args.prompt, normalizedAgent, tddEnabled)
     const persistedDescription = getPersistedBackgroundTaskDescription(args, normalizedAgent)
     const task = await manager.launch({
+      ...(args.isolated === undefined ? {} : { isolated: args.isolated }),
       description: persistedDescription,
       prompt: effectivePrompt,
       agent: normalizedAgent,

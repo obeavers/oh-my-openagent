@@ -28,13 +28,15 @@ export const AtomicLogSchema = z.array(
 export const AtomicChangeSchema = z.object({
   hash: z.string(),
   message: z.string(),
-  authors: z.array(AuthorSchema).optional(),
+  authors: z.array(AuthorSchema.partial({ email: true })).optional(),
   timestamp: z.string(),
   dependencies: z.array(z.string()),
   hunks: z.array(z.object({ hunk_type: z.string(), path: z.string() })),
   has_provenance: z.boolean(),
   provenance: z.looseObject({ session_id: z.string().nullable().optional() }).optional(),
-  ledger: z.array(z.looseObject({ session_id: z.string(), agent_name: z.string(), changes_explained: z.array(z.string()) })).optional(),
+  ledger: z
+    .array(z.looseObject({ session_id: z.string(), agent_name: z.string(), changes_explained: z.array(z.string()) }))
+    .optional(),
 })
 
 const DiffLineSchema = z.object({

@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { readFile, readdir, stat, writeFile } from "node:fs/promises"
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { readFixture } from "./__fixtures__/replay-spawn"
+import { promoteWorkspace } from "./promotion"
+import { workspaceRoots } from "./workspace-paths"
+import { openWorkspaceStore } from "./workspace-store"
 import { workspaceFixture } from "./workspace-test-fixture"
 
 let fixture: Awaited<ReturnType<typeof workspaceFixture>>
-beforeEach(async () => { fixture = await workspaceFixture() })
-afterEach(async () => { await fixture.dispose() })
+beforeEach(async () => {
+  fixture = await workspaceFixture()
+})
+afterEach(async () => {
+  await fixture.dispose()
+})
 
 async function settledMember() {
   const { descriptor } = await fixture.prepare()
@@ -13,6 +21,66 @@ async function settledMember() {
   await fixture.writeChange(id)
   return fixture.service.stop(id, async () => undefined)
 }
+
+async function disjointMembers() {
+  await writeFile(join(fixture.repository, "turn.txt"), "first\nmiddle\nlast\n")
+  const { descriptor: first } = await fixture.prepare("first")
+  const { descriptor: last } = await fixture.prepare("last")
+  await fixture.recordLine(first.workspace_id, 0, "first edit")
+  await fixture.recordLine(last.workspace_id, 2, "last edit")
+  await fixture.service.stop(first.workspace_id, async () => undefined)
+  await fixture.service.stop(last.workspace_id, async () => undefined)
+  expect((await fixture.service.promote(first.workspace_id)).kind).toBe("promoted")
+  return last
+}
+
+test.each([
+  ["absent", "promoted", 1],
+  ["conforming", "promoted", 1],
+  ["violating", "publication_blocked", 0],
+] as const)("handles %s publication policy as %s", async (policy, kind, inserted) => {
+  // given
+  const member = await settledMember()
+  if (policy !== "absent") {
+    await mkdir(join(fixture.repository, ".atomic", "shapes"), { recursive: true })
+    fixture.faults.publication = policy
+  }
+
+  // when
+  const result = await fixture.service.promote(member.workspace_id)
+
+  // then
+  expect(result.kind).toBe(kind)
+  expect(fixture.validations).toEqual(policy === "absent" ? [] : [{ cwd: member.sandbox_dir, reviews: 2 }])
+  expect(fixture.insertCount()).toBe(inserted)
+  if (policy === "violating") {
+    const report = JSON.parse(readFixture("query-validate-publication-violation-json.txt"))
+    expect(result).toMatchObject({ violations: report.results, descriptor: { phase: "stopped" } })
+    await expect(stat(join(fixture.repository, "turn.txt"))).rejects.toMatchObject({ code: "ENOENT" })
+    expect(await readFile(join(member.sandbox_dir, "turn.txt"), "utf8")).toBe("synthetic fixture\n")
+  }
+})
+
+test("promotes disjoint changes to the same file from two sandboxes", async () => {
+  // given
+  const last = await disjointMembers()
+  // when
+  const result = await fixture.service.promote(last.workspace_id)
+  // then
+  expect(result.kind).toBe("promoted")
+  expect(await readFile(join(fixture.repository, "turn.txt"), "utf8")).toBe("first edit\nmiddle\nlast edit\n")
+})
+
+test("does not mistake an unrecorded edit after stop for a projected sibling change", async () => {
+  // given
+  const last = await disjointMembers()
+  await writeFile(join(last.sandbox_dir, "turn.txt"), "first\nunrecorded\nlast edit\n")
+  // when
+  await expect(fixture.service.promote(last.workspace_id)).rejects.toMatchObject({ code: "invalid_input" })
+  // then
+  expect(fixture.insertCount()).toBe(1)
+  expect(await readFile(join(last.sandbox_dir, "turn.txt"), "utf8")).toBe("first\nunrecorded\nlast edit\n")
+})
 
 for (const fault of ["orphan", "unknown", "final-only"] as const) {
   test(`blocks ${fault} triage without mutating either workspace`, async () => {
@@ -31,7 +99,7 @@ for (const fault of ["orphan", "unknown", "final-only"] as const) {
   })
 }
 
-for (const fault of ["conflict", "timeout", "missing-hash", "wrong-file"]) {
+for (const fault of ["conflict", "conflict-output", "timeout", "missing-hash", "wrong-file"]) {
   test(`retains both views and forbids automatic retry after ${fault}`, async () => {
     // given
     const { workspace_id: id, sandbox_dir: tree } = await settledMember()
@@ -47,15 +115,32 @@ for (const fault of ["conflict", "timeout", "missing-hash", "wrong-file"]) {
   })
 }
 
-test("roster reports completed members and stops before later admissions", async () => {
+test.each([
+  ["reviewed", "promoted", 1],
+  ["unreviewed", "blocked", 0],
+] as const)("handles %s closure additions as %s", async (closure, kind, inserted) => {
+  // given
+  const member = await settledMember()
+  fixture.faults.closure = closure
+  // when
+  const result = await fixture.service.promote(member.workspace_id)
+  // then
+  expect(result.kind).toBe(kind)
+  expect(fixture.insertCount()).toBe(inserted)
+})
+
+test("rejects an unsettled workspace without affecting completed or later workspaces", async () => {
   // given
   const first = await settledMember()
   const { descriptor: running } = await fixture.prepare("next")
   const last = await settledMember()
+  const { client, home, repository } = fixture
+  const store = await openWorkspaceStore(await workspaceRoots({ home, repository }))
+  expect((await promoteWorkspace({ client, store, invalidate: () => undefined }, first)).kind).toBe("promoted")
   // when
-  const result = await fixture.service.promoteRoster([first.workspace_id, running.workspace_id, last.workspace_id])
+  await expect(fixture.service.promote(running.workspace_id)).rejects.toMatchObject({ code: "invalid_input" })
   // then
-  expect(result).toMatchObject({ promoted: [first.workspace_id], failed: { id: running.workspace_id } })
+  expect((await fixture.service.load(first.workspace_id)).phase).toBe("promoted")
   expect((await fixture.service.load(last.workspace_id)).phase).toBe("stopped")
   expect(await readFile(join(fixture.repository, "turn.txt"), "utf8")).toBe("synthetic fixture\n")
 })

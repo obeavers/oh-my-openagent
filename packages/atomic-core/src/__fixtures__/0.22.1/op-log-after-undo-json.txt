@@ -1,0 +1,102 @@
+{
+  "scope": {
+    "kind": "working_copy",
+    "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+  },
+  "head_state": {
+    "state": "single",
+    "head": "X3O3O2KE4GQQMJDME6OXGJS7YDGY7TCM4NR6ZYNO42MY5CR3R3FQ"
+  },
+  "entries": [
+    {
+      "id": "X3O3O2KE4GQQMJDME6OXGJS7YDGY7TCM4NR6ZYNO42MY5CR3R3FQ",
+      "encoding_version": 1,
+      "parents": [
+        "YMALSM7UWBYOGCWPRDFCBRK2BTPVAH6HQG6XXVPYFISQI6YYZRHQ"
+      ],
+      "kind": "materialize",
+      "relation": null,
+      "scope": {
+        "kind": "working_copy",
+        "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+      },
+      "actor": {
+        "kind": "system",
+        "name": "repository-materialize"
+      },
+      "timestamp_ms": 1795949273134,
+      "timestamp_utc": "2026-11-29T10:47:53.134Z",
+      "verification": "verified",
+      "is_head": true
+    },
+    {
+      "id": "YMALSM7UWBYOGCWPRDFCBRK2BTPVAH6HQG6XXVPYFISQI6YYZRHQ",
+      "encoding_version": 2,
+      "parents": [
+        "R6HOVDN7LZL7QMMCOE47VDEGNCNGPSPPMTRLG36HYGLIVEAVCWHA"
+      ],
+      "kind": "restore",
+      "relation": {
+        "kind": "restore",
+        "target": "R6HOVDN7LZL7QMMCOE47VDEGNCNGPSPPMTRLG36HYGLIVEAVCWHA"
+      },
+      "scope": {
+        "kind": "working_copy",
+        "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+      },
+      "actor": {
+        "kind": "system",
+        "name": "operation-restore"
+      },
+      "timestamp_ms": 1795949273008,
+      "timestamp_utc": "2026-11-29T10:47:53.008Z",
+      "verification": "verified",
+      "is_head": false
+    },
+    {
+      "id": "R6HOVDN7LZL7QMMCOE47VDEGNCNGPSPPMTRLG36HYGLIVEAVCWHA",
+      "encoding_version": 2,
+      "parents": [
+        "V5ARFDV3K3KDCEXH6JKAVN4JUM3TGEZ3L5DDYM3XGWC3LWH7Z3MQ"
+      ],
+      "kind": "undo",
+      "relation": {
+        "kind": "undo",
+        "target": "V5ARFDV3K3KDCEXH6JKAVN4JUM3TGEZ3L5DDYM3XGWC3LWH7Z3MQ"
+      },
+      "scope": {
+        "kind": "working_copy",
+        "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+      },
+      "actor": {
+        "kind": "system",
+        "name": "operation-undo"
+      },
+      "timestamp_ms": 1795949272841,
+      "timestamp_utc": "2026-11-29T10:47:52.841Z",
+      "verification": "verified",
+      "is_head": false
+    },
+    {
+      "id": "V5ARFDV3K3KDCEXH6JKAVN4JUM3TGEZ3L5DDYM3XGWC3LWH7Z3MQ",
+      "encoding_version": 2,
+      "parents": [
+        "GQBZ5WQUDL3ACV3V7PHBXRTEGV47JW2BOUMWHVHOYD4AKTOHML5A"
+      ],
+      "kind": "record",
+      "relation": null,
+      "scope": {
+        "kind": "working_copy",
+        "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+      },
+      "actor": {
+        "kind": "system",
+        "name": "repository-record"
+      },
+      "timestamp_ms": 1795949272078,
+      "timestamp_utc": "2026-11-29T10:47:52.078Z",
+      "verification": "verified",
+      "is_head": false
+    }
+  ]
+}

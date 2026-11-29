@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { MIRROR_SCHEMA_VERSION } from "./constants"
+import { ATOMIC_MIRROR_SCHEMA_VERSION, MIRROR_SCHEMA_VERSION } from "./constants"
 import type { AgentStatus, LoopLive } from "./state-types"
 import type { BackgroundTaskStatus } from "../background-agent/types"
 
@@ -38,7 +38,21 @@ const LoopLiveSchema = z.object({
   activeGoal: z.string().nullable(),
 }) satisfies z.ZodType<LoopLive>
 
-export const TuiRuntimeSnapshotSchema = z.object({
+const AtomicStatusSchema = z.object({
+  sessionId: z.string(),
+  intent: z.string(),
+  status: z.string(),
+  retained: z.number().int().nonnegative(),
+  indeterminate: z.number().int().nonnegative(),
+  overridden: z.boolean(),
+  blocker: z.string().optional(),
+  reviewAction: z.string().optional(),
+  overrideCommand: z.string().optional(),
+})
+
+export type TuiAtomicStatus = z.infer<typeof AtomicStatusSchema>
+
+const BaseSnapshotSchema = z.object({
   version: z.literal(MIRROR_SCHEMA_VERSION),
   projectDir: z.string(),
   updatedAt: z.number(),
@@ -46,6 +60,14 @@ export const TuiRuntimeSnapshotSchema = z.object({
   jobBoard: z.array(JobRowSchema),
   loop: LoopLiveSchema.nullable(),
 })
+
+export const TuiRuntimeSnapshotSchema = z.discriminatedUnion("version", [
+  BaseSnapshotSchema,
+  BaseSnapshotSchema.extend({
+    version: z.literal(ATOMIC_MIRROR_SCHEMA_VERSION),
+    atomic: AtomicStatusSchema,
+  }),
+])
 
 export type TuiRuntimeSnapshot = z.infer<typeof TuiRuntimeSnapshotSchema>
 

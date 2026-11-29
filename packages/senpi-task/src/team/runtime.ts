@@ -59,12 +59,31 @@ export async function createTeam(
 
   const now = deps.now ?? Date.now
   const config = toTeamCoreConfig(deps.taskSettings, teamStorageBaseDir(deps.stateDir))
-  const isolate = spec.members.some((member) => member.worktreePath !== undefined)
-    && await deps.manager.atomicTeamIsolation?.(deps.leadSessionId) === true
-  const runtimeSpec = isolate ? { ...spec, members: spec.members.map(({ worktreePath: _path, ...member }) => member) } : spec
+  const intentId = deps.kickoffIntent ? await deps.kickoffIntent(deps.leadSessionId, spec.name) : undefined
+  const isolate =
+    spec.members.some((member) => member.worktreePath !== undefined) &&
+    (await deps.manager.atomicTeamIsolation?.(deps.leadSessionId)) === true
+  const runtimeSpec = isolate
+    ? { ...spec, members: spec.members.map(({ worktreePath: _path, ...member }) => member) }
+    : spec
   if (isolate) log("Ignoring configured team worktree paths for Atomic isolation", { team: spec.name })
-  const runtimeState = await createRuntimeState(runtimeSpec, deps.leadSessionId, toTeamCoreSpecSource(source), config)
+  const runtimeState = await createRuntimeState(
+    runtimeSpec,
+    deps.leadSessionId,
+    toTeamCoreSpecSource(source),
+    config,
+    intentId,
+  )
   const teamRunId = runtimeState.teamRunId
+  if (isolate) {
+    const view = await deps.manager.startAtomicRun?.(
+      deps.leadSessionId,
+      teamRunId,
+      "teams",
+      spec.members.filter((m) => m.worktreePath !== undefined).length,
+    )
+    if (view) await transitionRuntimeState(teamRunId, (state) => ({ ...state, atomic_run_view: view }), config)
+  }
   await ensureTeamRuntimeDirs(
     deps.stateDir,
     teamRunId,
@@ -72,6 +91,7 @@ export async function createTeam(
   )
 
   const result = await spawnTeamMembers({
+    ...(intentId ? { intentId } : {}),
     spec,
     teamRunId,
     manager: deps.manager,
@@ -81,14 +101,22 @@ export async function createTeam(
     maxParallel: deps.taskSettings.team.max_parallel_members,
     deadlineAt: now() + deps.taskSettings.team.max_wall_clock_minutes * MS_PER_MINUTE,
     now,
-    ...(isolate ? {
-      async recordAtomicWorkspace(name, descriptor) {
-        await transitionRuntimeState(teamRunId, (state) => ({
-          ...state, members: state.members.map((member) => member.name === name
-            ? { ...member, atomic_workspace: descriptor } : member),
-        }), config)
-      },
-    } : {}),
+    ...(isolate
+      ? {
+          async recordAtomicWorkspace(name, descriptor) {
+            await transitionRuntimeState(
+              teamRunId,
+              (state) => ({
+                ...state,
+                members: state.members.map((member) =>
+                  member.name === name ? { ...member, atomic_workspace: descriptor } : member,
+                ),
+              }),
+              config,
+            )
+          },
+        }
+      : {}),
     ...(deps.memberExtension !== undefined
       ? {
           memberExtension: {
@@ -150,7 +178,9 @@ function toCreatedMemberInfos(
     return [
       {
         name: member.name,
-        ...(stateMember?.atomic_workspace === undefined ? {} : { workspaceId: stateMember.atomic_workspace.workspace_id }),
+        ...(stateMember?.atomic_workspace === undefined
+          ? {}
+          : { workspaceId: stateMember.atomic_workspace.workspace_id }),
         taskId: outcome.taskId,
         status: stateMember?.status ?? outcome.status,
         role:

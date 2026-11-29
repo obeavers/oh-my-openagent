@@ -295,11 +295,11 @@ export class FrontierFakeManager implements TaskManager {
 export function frontierFixture(
   input: DagDefinition,
   manager: FrontierFakeManager,
-  options: { readonly runId?: DagRunId; readonly store?: DagFileStore } = {},
+  options: { readonly runId?: DagRunId; readonly store?: DagFileStore; readonly atomic?: boolean } = {},
 ) {
   const store = options.store ?? createDagFileStore(ownedTaskState(tempProject()))
   const id = options.runId ?? runId
-  const initialRecord = recordFor(input, id)
+  const initialRecord = { ...recordFor(input, id), ...(options.atomic ? { atomic_run_view: `omo-run-${id}` } : {}) }
   store.writeCheckpoint(id, initialRecord)
   let eventTime = Date.parse("2026-08-25T00:00:02.000Z")
   const scheduler = createDagScheduler({

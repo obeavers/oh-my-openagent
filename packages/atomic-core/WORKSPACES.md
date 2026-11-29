@@ -10,7 +10,17 @@ checkout. The adapter holds any team-state lock before calling the service.
 
 The service writes schema-version-1 descriptors and a phase journal to
 `~/.omo/atomic/state/<repo-key>/`. A sandbox lives at
-`~/.omo/atomic/wt/<repo-key>/atomic-<id>/tree/` with its OmO owner marker in the parent.
+`<sandbox-root>/<repo-key>/atomic-<id>/tree/` with its OmO owner marker in the parent.
+The default root is `~/.omo/atomic/wt` when it shares the repository's filesystem.
+Otherwise OmO selects a sibling `.atomic-sandboxes` on the repository's volume. Set
+`atomic.isolation.sandbox_root` in the user config to select a private absolute path.
+At a mount boundary without a same-volume sibling, allocation refuses and asks for a root.
+
+With Atomic, task isolation and recording enabled, write-capable task children use their
+own sandbox by default. `atomic.isolation.subagents: false` in the user config disables
+that default. An explicit `isolated: false` shares the checkout and warns that attribution
+is approximate. Read-only children share the checkout and report their parent session ID
+without recording a turn. Project layers cannot set either isolation policy.
 `prepare` returns the verified execution cwd only after recording the lifecycle ID.
 Use `setChild` when the adapter has a process or host-session identity to persist. The adapter
 must prove its child has stopped and drain its recorder in the callback to `stop` or `shutdown`.

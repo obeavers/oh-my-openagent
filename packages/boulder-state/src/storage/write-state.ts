@@ -78,11 +78,13 @@ export function createBoulderState(
   sessionId: string,
   agent?: string,
   worktreePath?: string,
+  intentId?: string,
 ): BoulderState {
   const startedAt = nowIsoString()
   const normalizedSessionId = normalizeSessionId(sessionId)
   const workId = generateWorkId(getPlanName(planPath))
   const work: BoulderWorkState = {
+    ...(intentId ? { intent_id: intentId } : {}),
     work_id: workId,
     active_plan: planPath,
     plan_name: getPlanName(planPath),
@@ -138,7 +140,14 @@ export function selectActiveWork(directory: string, workId: string): BoulderStat
 
 export function addBoulderWork(
   directory: string,
-  input: { planPath: string; sessionId: string; agent?: string; worktreePath?: string; startedAt?: string },
+  input: {
+    planPath: string
+    sessionId: string
+    agent?: string
+    worktreePath?: string
+    startedAt?: string
+    intentId?: string
+  },
 ): BoulderState | null {
   const state = readBoulderState(directory)
   if (!state) {
@@ -149,6 +158,7 @@ export function addBoulderWork(
   const startedAt = input.startedAt ?? nowIsoString()
   const normalizedSessionId = normalizeSessionId(input.sessionId)
   const nextWork: BoulderWorkState = {
+    ...(input.intentId ? { intent_id: input.intentId } : {}),
     work_id: workId,
     active_plan: input.planPath,
     plan_name: getPlanName(input.planPath),

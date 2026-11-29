@@ -1,4 +1,7 @@
 /plugin/extensions/*
+!/plugin/extensions/omo-atomic-broker.js
+!/plugin/extensions/omo-atomic.js
+!/plugin/extensions/atomic/
 !/plugin/extensions/assets.generated.json
 !/plugin/extensions/dream-persona.md
 !/plugin/extensions/facts-persona.md

@@ -36,6 +36,7 @@ export const TeamCreateArgsSchema = z.preprocess(
 export type TeamCreateArgs = z.infer<typeof TeamCreateArgsSchema>
 
 export type TeamCreateExecutorConfig = {
+  kickoffIntent?: (sessionId: string, title: string, directory: string) => Promise<string | undefined>
   userCategories?: CategoriesConfig
   sisyphusJuniorModel?: string
   agentOverrides?: AgentOverrides

@@ -18,6 +18,7 @@ export type TuiStateMirrorInput = {
   readonly getStatuses?: () => Promise<SessionStatusMap>
   readonly sessionAgentResolver?: SessionAgentResolver
   readonly reportFlushError?: (error: Error) => void
+  readonly getAtomicStatus?: BuildTuiRuntimeSnapshotInput["getAtomicStatus"]
 }
 
 export class TuiStateMirror {

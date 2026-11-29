@@ -1,32 +1,52 @@
+import { connectAtomicBackend } from "@oh-my-opencode/atomic-broker"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
+import { join } from "node:path"
+import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { fileURLToPath } from "node:url"
 import {
   AtomicError,
-  createAtomicContextService,
+  atomicMutationRefusal,
+  atomicRecordingJournalPath,
+  atomicEnvironment,
+  checkAtomicRecordingHealth,
+  inspectAtomicRecordingJournal,
+  openAtomicRecordingJournal,
   createAtomicEditedFiles,
+  createAtomicEnrichScheduler,
   createAtomicOperations,
-  createAtomicWorkspaceService,
+  createGitDisplacementGate,
+  createIntentKickoff,
+  intentKickoffReceipts,
   OMO_ATOMIC_SKILL_PATH,
-  probeAtomic,
+  openAtomicOpLedger,
+  openAtomicWorkspaceCompletion,
   resolveAtomicWorkspaceCheckout,
+  locateRegisteredAtomicWorkspace,
   spawnAtomicProcess,
-  type AtomicContextReference,
+  type AtomicWorkspaceOptions,
 } from "@oh-my-opencode/atomic-core"
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
-import { composeAtomicPrompt } from "./prompt"
+import { readSessionAncestry } from "@oh-my-opencode/senpi-task"
+import { registerHostPlanCreation } from "../ulw-loop/host-create"
+import { registerSenpiBatchTransactions } from "./batch-transaction"
+import { registerHostCheckpoint } from "../ulw-loop/host-checkpoint"
+import { registerSenpiCompletion } from "./completion"
+import { registerAtomicGitBridgeTool } from "./git-bridge-tool"
+import { createAtomicDistillation, registerAtomicDistillation } from "./distill"
+import { registerIntentProjection } from "./intent-projection"
+import { createAtomicPromptHandler } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
+import { registerAtomicRewindCommand } from "./rewind-command"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
+import { registerAtomicCompaction } from "./compaction"
 import { registerAtomicTools } from "./tools"
 import { registerAtomicWorkspaces } from "./workspaces"
+import { registerSenpiWhyInjector } from "./why-injector"
 import { workspaceRecordingReceipt } from "./workspace-recording-receipt"
 
-const ENV_KEYS = [
-  "HOME", "USERPROFILE", "PATH", "Path", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP",
-  "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
-] as const
 const SKILL_NAME = "omo-atomic"
 const packagedSkill = fileURLToPath(new URL("./atomic/omo-atomic/SKILL.md", import.meta.url))
 
@@ -36,38 +56,63 @@ export async function registerAtomicRuntime(
   binding: { readonly cwd: string; readonly settings: OmoAtomicSettings },
 ): Promise<void> {
   const { cwd, settings } = binding
-  const environment: Record<string, string> = {}
-  for (const key of ENV_KEYS) {
-    const value = process.env[key]
-    if (value !== undefined) environment[key] = value
-  }
-  const ready = await probeAtomic({
-    cwd, policy: { settings, authorized: true }, environment, platform: process.platform, spawn: spawnAtomicProcess,
+  const environment = atomicEnvironment(process.env)
+  if (settings.git_bridge.enabled) registerAtomicGitBridgeTool(pi, { cwd, settings, environment })
+  const daemon = import.meta.resolve("#omo-atomic-broker")
+  const connection = await connectAtomicBackend({
+    brokerDirectory: process.env.OMO_ATOMIC_BROKER_DIR,
+    localJournal: () =>
+      openAtomicRecordingJournal(
+        atomicRecordingJournalPath("pi"),
+        join(resolveAgentHome({ env: process.env }), "atomic-recording"),
+      ),
+    daemon: { executable: process.execPath, args: [fileURLToPath(daemon), "daemon"] },
+    cwd,
+    policy: { settings, authorized: true },
+    environment,
+    platform: process.platform,
+    spawn: spawnAtomicProcess,
+  }).catch((error: unknown) => {
+    ctx.logger.warn("Atomic adapter connection unavailable", {
+      code: error instanceof AtomicError ? error.code : "broker_unavailable",
+    })
+    return undefined
   })
+  if (!connection) return
+  const backend = connection
+  const ready = backend.probe
   if (ready.kind !== "ready") {
+    await backend.close({ timeoutMs: 0 })
     if (ready.kind === "unavailable") ctx.logger.warn("Atomic adapter unavailable", { code: ready.error.code })
     return
   }
   const { client, repositoryRoot } = ready
-  const service = createAtomicContextService({
-    client, policy: settings.context, warn: ({ code }) => ctx.logger.warn("Atomic vault context unavailable", { code }),
-  })
-  const sessions = new Map<string, ReturnType<typeof createAtomicOperations>>()
-  const preview = new Map<string, { readonly expiresAt: number; readonly value: AtomicContextReference }>()
-  const context = {
-    ...service,
-    invalidate(repository: string) {
-      preview.clear()
-      service.invalidate(repository)
-    },
+  const checkoutBinding = await locateRegisteredAtomicWorkspace({ home: homedir(), cwd })
+  if (checkoutBinding.kind === "not_registered" && checkoutBinding.sandbox) {
+    await backend.close({ timeoutMs: 0 })
+    return
   }
+  const childCheckout = checkoutBinding.kind === "registered" ? checkoutBinding.descriptor.sandbox_dir : undefined
+  registerSenpiWhyInjector(pi, {
+    client,
+    cwd,
+    repository: repositoryRoot,
+    timeoutMs: settings.why_timeout_ms,
+    vaultBudget: settings.context.enabled ? Math.min(1500, settings.context.budget_chars) : 0,
+    warn: (code) => ctx.logger.warn("Atomic Why reference skipped", { code }),
+  })
+  const context = backend.context(settings.context, ({ code }) =>
+    ctx.logger.warn("Atomic vault context unavailable", { code }),
+  )
+  const sessions = new Map<string, ReturnType<typeof createAtomicOperations>>()
   const lifetime = new AbortController()
   const edited = new Map<string, ReturnType<typeof createAtomicEditedFiles>>()
   const pendingEdits = new Map<string, { readonly tool: string; readonly input: unknown }>()
 
   pi.on("tool_execution_start", (event) => {
     const { toolName, toolCallId, args } = fields(event)
-    if (typeof toolName === "string" && typeof toolCallId === "string") pendingEdits.set(toolCallId, { tool: toolName, input: args })
+    if (typeof toolName === "string" && typeof toolCallId === "string")
+      pendingEdits.set(toolCallId, { tool: toolName, input: args })
   })
   pi.on("tool_execution_end", (event, eventCtx) => {
     const { toolCallId, isError } = fields(event)
@@ -80,119 +125,313 @@ export async function registerAtomicRuntime(
     files.note({ repository: repositoryRoot, cwd, ...started })
   })
 
-  async function resolve(eventCtx: unknown, signal?: AbortSignal) {
+  const opLedgers = join(resolveAgentHome({ env: process.env }), "atomic-ops")
+  let sandboxOwned: Promise<boolean> | undefined
+  // A process child inside a managed sandbox owns that sandbox's working-copy journal.
+  const ownsSandbox = () =>
+    (sandboxOwned ??= resolveAtomicWorkspaceCheckout({ home: homedir(), client, checkout: repositoryRoot }).then(
+      (workspace) => workspace?.owner.child?.kind === "process" && workspace.owner.child.pid === process.pid,
+      () => false,
+    ))
+
+  function sessionOperations(eventCtx: unknown) {
     const surface = readAtomicSession(eventCtx)
-    if (surface === undefined || surface.cwd !== cwd) {
-      throw new AtomicError("ownership_mismatch", { operation: "session binding", sideEffectsPossible: false })
-    }
-    const status = await client.status({ cwd, signal })
-    if (status.repository_root !== repositoryRoot) {
-      throw new AtomicError("ownership_mismatch", { operation: "repository binding", sideEffectsPossible: false })
-    }
+    if (surface === undefined || surface.cwd !== cwd) return undefined
     let operations = sessions.get(surface.id)
     if (operations === undefined) {
-      const assignedIntentId = surface.assignedIntent()
-      operations = createAtomicOperations({ client, context, sessionId: surface.id, assignedIntentId })
+      operations = createAtomicOperations({
+        client,
+        context,
+        sessionId: surface.id,
+        assignedIntentId: surface.assignedIntent(),
+        opLedger: openAtomicOpLedger(opLedgers, { repository: repositoryRoot, sessionId: surface.id }),
+      })
       sessions.set(surface.id, operations)
+    }
+    return operations
+  }
+
+  async function resolve(eventCtx: unknown, signal?: AbortSignal) {
+    const operations = sessionOperations(eventCtx)
+    if (operations === undefined) {
+      throw new AtomicError("ownership_mismatch", { operation: "session binding", sideEffectsPossible: false })
+    }
+    const status = await backend.scope(cwd, signal)
+    if (status.repository !== repositoryRoot && status.repository !== childCheckout) {
+      throw new AtomicError("ownership_mismatch", { operation: "repository binding", sideEffectsPossible: false })
     }
     return {
       operations,
-      scope: { cwd, repository: repositoryRoot, view: status.view, needsReindex: status.needs_reindex },
+      ownedSandbox: await ownsSandbox(),
+      scope: {
+        cwd,
+        repository: repositoryRoot,
+        view: status.view,
+        state: status.state,
+        clean: status.clean,
+        needsReindex: status.needsReindex,
+      },
     }
   }
 
-  registerAtomicTools(pi, {
+  registerAtomicCompaction(pi, {
+    client,
+    policy: settings.context,
     resolve,
-    mutationRefusal: !ready.capabilities.mutations
-      ? process.platform === "win32" ? "unsupported_platform" : "version_unsupported"
-      : ready.identity === "missing" ? "identity_missing" : undefined,
-    saveAssignment: (intentId) => pi.appendEntry?.(atomicAssignmentEntry, intentId),
+    lifetime: lifetime.signal,
+    logger: ctx.logger,
   })
-  if (ready.capabilities.mutations && ready.identity === "present") ctx.atomicDisplacement = settings.displacement
+
+  if (ready.capabilities.mutations && ready.identity === "present") {
+    const home = homedir()
+    let completionStore: ReturnType<typeof openAtomicWorkspaceCompletion> | undefined
+    const childWorkspace = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
+    const completion = () =>
+      (completionStore ??= openAtomicWorkspaceCompletion({
+        home,
+        repository: childWorkspace?.repository_root ?? repositoryRoot,
+      }))
+    registerHostCheckpoint(pi, cwd, completion)
+    if (!childWorkspace) registerSenpiCompletion(pi, { cwd, completion, client, repository: repositoryRoot })
+    const receipts = intentKickoffReceipts("senpi", repositoryRoot)
+    const kickoff = createIntentKickoff(
+      client,
+      (sessionId, code) => ctx.logger.warn("Atomic intent kickoff skipped", { sessionId, code }),
+      receipts,
+    )
+    const hosts = new Map<string, unknown>()
+    pi.on("session_start", (_event, host) => {
+      const session = readAtomicSession(host)
+      if (session?.cwd === cwd) hosts.set(session.id, host)
+    })
+    pi.on("session_shutdown", (_event, host) => {
+      const session = readAtomicSession(host)
+      if (session) {
+        hosts.delete(session.id)
+        kickoff.forget(session.id)
+      }
+    })
+    ctx.kickoffIntent = async (id, title) => {
+      const host = hosts.get(id)
+      if (!host) return undefined
+      const ancestry = readSessionAncestry(pi)
+      if (ancestry) {
+        const assigned = readAtomicSession(host)?.assignedIntent()
+        if (assigned || !ancestry.rootSessionId) return assigned
+        try {
+          return (
+            (
+              await resolveAtomicWorkspaceCheckout({
+                home: homedir(),
+                client,
+                checkout: repositoryRoot,
+                sandboxRoot: settings.isolation.sandbox_root,
+              })
+            )?.work_item ?? (await receipts.read(ancestry.rootSessionId))
+          )
+        } catch (error) {
+          ctx.logger.warn("Atomic inherited intent unavailable", {
+            code: error instanceof AtomicError ? error.code : "unexpected_error",
+          })
+          return undefined
+        }
+      }
+      return kickoff.start(id, title, async () => ({
+        ...(await resolve(host)),
+        save: (intent) => pi.appendEntry?.(atomicAssignmentEntry, intent),
+      }))
+    }
+    registerHostPlanCreation(pi, cwd, ctx.kickoffIntent)
+  }
+  const mutationRefusal = atomicMutationRefusal(ready, process.platform)
+  const distillation =
+    mutationRefusal === undefined
+      ? createAtomicDistillation(ctx, {
+          client,
+          cwd,
+          repository: repositoryRoot,
+          env: process.env,
+          assignedIntent: (sessionId) => sessions.get(sessionId)?.assignedIntent(),
+        })
+      : undefined
+  if (distillation !== undefined) registerAtomicDistillation(pi, ctx, distillation, cwd)
+  registerIntentProjection(pi, ctx, { client, cwd })
+  if (settings.memory_scope === "project_only") {
+    ctx.atomicProjectRecall = settings.context.enabled && settings.displacement.memory_recall
+  }
+  if (mutationRefusal === undefined) {
+    const gitDisplacement = await createGitDisplacementGate(client)({
+      settings,
+      repository: repositoryRoot,
+      view: ready.currentView,
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!gitDisplacement.active && settings.displacement.git_master) {
+      ctx.logger.warn("Atomic Git displacement inactive", { reason: gitDisplacement.reason })
+    }
+    const displacement =
+      settings.memory_scope === "all"
+        ? settings.displacement
+        : { ...settings.displacement, memory_recall: false, memory_tool: false }
+    ctx.atomicDisplacement = { ...displacement, git_master: gitDisplacement.active }
+  }
+  const enrich =
+    settings.enrich.enabled && mutationRefusal === undefined
+      ? createAtomicEnrichScheduler({
+          client,
+          cwd,
+          debounceMs: settings.enrich.debounce_ms,
+          warn: (code) => ctx.logger.warn("Atomic query enrich skipped", { code }),
+        })
+      : undefined
+  if (mutationRefusal === undefined) {
+    registerSenpiBatchTransactions(pi, { cwd, logger: ctx.logger, operations: sessionOperations })
+    registerAtomicRewindCommand(pi, async (commandCtx) => {
+      const session = await resolve(commandCtx)
+      return session.operations.execute({ ...session, tool: "atomic_op", input: { operation: "undo" } })
+    })
+  }
   const path = existsSync(packagedSkill) ? packagedSkill : OMO_ATOMIC_SKILL_PATH
   pi.on("resources_discover", () => {
     const skill = resolveContributedSkill({ cwd, pi, name: SKILL_NAME, env: process.env, path: () => path })
     return skill.kind === "contributed" ? { skillPaths: [skill.path] } : undefined
   })
 
-  if (settings.recording.enabled && ready.capabilities.recording && ready.identity === "present") {
+  let workspaceOperation: Awaited<ReturnType<typeof registerAtomicWorkspaces>>["workspaceOperation"]
+  if (backend.recording && ready.identity === "present") {
     let owner: ReturnType<typeof atomicRecordingOwner> | undefined
     const resolveOwner = (surface: NonNullable<ReturnType<typeof readAtomicSession>>) => {
       owner = atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions)
       return owner
     }
     const home = homedir()
-    const childWorkspace = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
-    const canonical = childWorkspace?.repository_root
-    const serviceOptions = {
-      authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
+    const childWorkspace = await resolveAtomicWorkspaceCheckout({
       home,
-      recorderHealthy: () => owner === "omo" || owner === "external",
+      client,
+      checkout: childCheckout ?? repositoryRoot,
+      sandboxRoot: settings.isolation.sandbox_root,
+    })
+    const canonical = childWorkspace?.repository_root
+    const repository = canonical ?? repositoryRoot
+    const serviceOptions: AtomicWorkspaceOptions = {
+      integrateRunChild: backend.integrateRunChild,
+      authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
+      isolation: settings.isolation,
+      home,
+      sandboxRoot: settings.isolation.sandbox_root,
+      timeoutMs: settings.isolation.timeout_ms,
+      flushParent: async (sessionId) => recorder?.flushParent(sessionId) ?? false,
+      settleParent: async (scope) => backend.recording?.settleParent?.(scope) ?? false,
+      recorderHealthy: async ({ sessionId, cwd, workspaceId }) => {
+        if (owner !== "omo" && owner !== "external") return false
+        if (
+          owner === "external" &&
+          !(await checkAtomicRecordingHealth(client, { cwd, sessionId, agent: "pi", view: workspaceId }))
+        )
+          return false
+        return (
+          (await backend.health(workspaceId === undefined ? sessionId : undefined)).healthy &&
+          !(await inspectAtomicRecordingJournal(atomicRecordingJournalPath("pi"), repository)).some((entry) =>
+            workspaceId === undefined
+              ? entry.session.sessionId === sessionId && entry.state === "in_flight" && !entry.dispatchingHere
+              : entry.session.checkout === cwd,
+          )
+        )
+      },
       invalidateContext: context.invalidate,
       warn: (message: string) => ctx.logger.warn(message),
     }
-    const workspace = canonical === undefined ? await registerAtomicWorkspaces(pi, ctx, {
-      cwd, context, settings: settings.isolation, service: serviceOptions, timeoutMs: settings.recording.timeout_ms,
-      resolveOwner: (surface) => atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions),
-    }) : undefined
-    if (workspace !== undefined) ctx.atomicWorkspace = workspace
-    const lockService = workspace?.service ?? await createAtomicWorkspaceService(serviceOptions)
-    ctx.finishAtomicShutdown = registerPiRecording(pi, {
-      client, context, checkout: canonical ?? repositoryRoot, timeoutMs: settings.recording.timeout_ms, logger: ctx.logger,
-      resolveOwner, acquireLock: lockService.acquireRecordingLock,
+    const workspace =
+      canonical === undefined
+        ? await registerAtomicWorkspaces(pi, ctx, {
+            cwd,
+            port: backend.recording,
+            inspectRunChild: backend.inspectRunChild,
+            settings: settings.isolation,
+            service: serviceOptions,
+            timeoutMs: settings.recording.timeout_ms,
+            resolveOwner: (surface) =>
+              atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions),
+          })
+        : undefined
+    if (workspace !== undefined) {
+      ctx.atomicWorkspace = workspace
+      workspaceOperation = workspace.workspaceOperation
+    }
+    const recorder = registerPiRecording(pi, {
+      port: backend.recording,
+      close: backend.close,
+      checkout: childCheckout ?? repositoryRoot,
+      repository,
+      timeoutMs: settings.recording.timeout_ms,
+      logger: ctx.logger,
+      resolveOwner,
+      lifecycleRunId: childWorkspace?.lifecycle_run_id,
       ...(canonical === undefined ? {} : { awaitShutdown: true }),
       ...(childWorkspace === undefined ? {} : { receipt: workspaceRecordingReceipt(client, childWorkspace) }),
+      ...(enrich === undefined ? {} : { onStopRecorded: (sessionId: string) => enrich.recorded(sessionId) }),
     })
+    ctx.finishAtomicShutdown = recorder.finish
+  } else {
+    pi.on("session_shutdown", () => backend.close({ timeoutMs: 250 }))
   }
+  registerAtomicTools(pi, {
+    resolve,
+    mutationRefusal,
+    saveAssignment: (intentId) => pi.appendEntry?.(atomicAssignmentEntry, intentId),
+    workspaceOperation,
+    ...(distillation === undefined
+      ? {}
+      : {
+          onIntentSubmitted: (intentId, eventCtx) => {
+            const surface = readAtomicSession(eventCtx)
+            return surface === undefined ? undefined : distillation.onIntentSubmitted(intentId, surface.id)
+          },
+        }),
+  })
 
   const warned = new Set<string>()
-  pi.on("before_agent_start", async (event, eventCtx) => {
-    if (typeof event !== "object" || event === null || !("systemPrompt" in event) || typeof event.systemPrompt !== "string") {
-      return undefined
-    }
-    const surface = readAtomicSession(eventCtx)
-    if (surface === undefined || surface.cwd !== cwd || !settings.context.enabled) return undefined
-    const previous = event.systemPrompt
-    const render = (reference: AtomicContextReference | undefined) => {
-      const systemPrompt = composeAtomicPrompt(previous, reference)
-      return systemPrompt === previous ? undefined : { systemPrompt }
-    }
-    if ("preview" in event && event.preview === true) {
-      const cached = preview.get(surface.id)
-      return render(cached !== undefined && cached.expiresAt > Date.now() ? cached.value : undefined)
-    }
-    if (!("trigger" in event) || event.trigger !== "prompt" || !("prompt" in event) || typeof event.prompt !== "string") {
-      return render(undefined)
-    }
-    try {
-      const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(settings.context.timeout_ms)])
-      const { operations, scope } = await resolve(eventCtx, signal)
-      const reference = await context.inject({
-        scope, signal, sessionId: surface.id, query: event.prompt.slice(0, 4096), intentId: operations.assignedIntent(),
-        files: edited.get(surface.id)?.list() ?? [],
-      })
-      if (reference === undefined) {
-        preview.delete(surface.id)
-        return render(undefined)
-      }
-      preview.set(surface.id, { value: reference, expiresAt: Date.now() + settings.context.cache_ttl_ms })
-      return render(reference)
-    } catch (error) {
-      if (!(error instanceof AtomicError)) throw error
-      if (!warned.has(error.code)) {
-        warned.add(error.code)
-        ctx.logger.warn("Atomic prompt context skipped", { code: error.code })
-      }
-      return render(undefined)
-    }
-  }, { previewSafe: true, runs: "brain" })
+  pi.on(
+    "before_agent_start",
+    createAtomicPromptHandler({
+      session(eventCtx) {
+        const surface = readAtomicSession(eventCtx)
+        return surface?.cwd === cwd ? surface : undefined
+      },
+      async lookup(query, surface, eventCtx) {
+        if (!settings.context.enabled) return undefined
+        try {
+          const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(settings.context.timeout_ms)])
+          const { operations, scope } = await resolve(eventCtx, signal)
+          const { role } = fields(pi.sessionContext)
+          return await context.inject({
+            scope,
+            signal,
+            sessionId: surface.id,
+            query,
+            role: typeof role === "string" ? role : undefined,
+            intentId: operations.assignedIntent(),
+            files: edited.get(surface.id)?.list() ?? [],
+          })
+        } catch (error) {
+          if (!(error instanceof AtomicError)) throw error
+          if (!warned.has(error.code)) {
+            warned.add(error.code)
+            ctx.logger.warn("Atomic prompt context skipped", { code: error.code })
+          }
+          return undefined
+        }
+      },
+    }),
+    { previewSafe: true, runs: "brain" },
+  )
   pi.on("session_shutdown", (_event, eventCtx) => {
     lifetime.abort()
     const surface = readAtomicSession(eventCtx)
     if (surface === undefined) return
     context.forgetSession(surface.id)
     sessions.delete(surface.id)
-    preview.delete(surface.id)
     edited.delete(surface.id)
+    return enrich?.flush()
   })
 }

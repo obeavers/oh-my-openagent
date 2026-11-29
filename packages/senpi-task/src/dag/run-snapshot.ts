@@ -18,6 +18,9 @@ function withNodeActivity(nodes: readonly DagNode[], stateDir: string): readonly
 export function projectSnapshot(record: DagRunRecordV1, stateDir: string): DagRunSnapshot {
   return {
     ...(record.pause === undefined ? {} : { pause: record.pause }),
+    ...(record.intent_id ? { intent_id: record.intent_id } : {}),
+    ...(record.atomic_run_view ? { atomic_run_view: record.atomic_run_view } : {}),
+    ...(record.atomic_promotion ? { atomic_promotion: record.atomic_promotion } : {}),
     schemaVersion: 1,
     runId: record.runId,
     runKey: record.runKey,

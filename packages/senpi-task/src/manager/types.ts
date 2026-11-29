@@ -92,6 +92,9 @@ export type ManagedRunner = {
 }
 
 export type ManagerStartSpec = {
+  readonly atomicRunId?: string
+  readonly predecessorWorkspaces?: readonly string[]
+  readonly intent_id?: string
   readonly admission?: StartAdmission
   readonly resumeCredential?: ResumeCredential
   readonly isolated?: boolean
@@ -113,7 +116,9 @@ export type ManagerStartSpec = {
   readonly team_member_name?: string
   readonly team_role?: "member"
   readonly atomicTeamWorkspace?: boolean
-  readonly recordAtomicWorkspace?: (descriptor: import("@oh-my-opencode/atomic-core").AtomicWorkspaceDescriptor) => Promise<void>
+  readonly recordAtomicWorkspace?: (
+    descriptor: import("@oh-my-opencode/atomic-core").AtomicWorkspaceDescriptor,
+  ) => Promise<void>
   readonly cwd?: string
   readonly instructions?: string
   readonly allowed_subagents?: readonly string[]

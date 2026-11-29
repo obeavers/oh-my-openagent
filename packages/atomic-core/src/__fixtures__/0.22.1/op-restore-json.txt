@@ -1,0 +1,82 @@
+{
+  "id": "YMALSM7UWBYOGCWPRDFCBRK2BTPVAH6HQG6XXVPYFISQI6YYZRHQ",
+  "encoding_version": 2,
+  "parents": [
+    "R6HOVDN7LZL7QMMCOE47VDEGNCNGPSPPMTRLG36HYGLIVEAVCWHA"
+  ],
+  "kind": "restore",
+  "relation": {
+    "kind": "restore",
+    "target": "R6HOVDN7LZL7QMMCOE47VDEGNCNGPSPPMTRLG36HYGLIVEAVCWHA"
+  },
+  "scope": {
+    "kind": "working_copy",
+    "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+  },
+  "actor": {
+    "kind": "system",
+    "name": "operation-restore"
+  },
+  "timestamp_ms": 1795949273008,
+  "timestamp_utc": "2026-11-29T10:47:53.008Z",
+  "verification": "verified",
+  "before": {
+    "view": {
+      "name": "sandy-voice-798d",
+      "state": "64SYLCTDGCLHDTWRJ3ZYD37YK3EZYVVEEICXZE3PU7SUX2JRBQJA",
+      "set_id": null
+    },
+    "working_copy": {
+      "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1",
+      "location_fingerprint": "AGZUIJDBMNO7ZBBDLTXFSO33YCTHKV6WWULSF3YRHMIAX4JDWH7Q",
+      "desired_view": 2,
+      "desired_state": "64SYLCTDGCLHDTWRJ3ZYD37YK3EZYVVEEICXZE3PU7SUX2JRBQJA",
+      "materialized_state": null,
+      "materialized_manifest": null
+    },
+    "git": null
+  },
+  "delta": {
+    "after": {
+      "view": {
+        "name": "sandy-voice-798d",
+        "state": "64SYLCTDGCLHDTWRJ3ZYD37YK3EZYVVEEICXZE3PU7SUX2JRBQJA",
+        "set_id": null
+      },
+      "working_copy": {
+        "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1",
+        "location_fingerprint": "AGZUIJDBMNO7ZBBDLTXFSO33YCTHKV6WWULSF3YRHMIAX4JDWH7Q",
+        "desired_view": 2,
+        "desired_state": "64SYLCTDGCLHDTWRJ3ZYD37YK3EZYVVEEICXZE3PU7SUX2JRBQJA",
+        "materialized_state": null,
+        "materialized_manifest": null
+      },
+      "git": null
+    },
+    "metadata": [],
+    "effects": []
+  },
+  "git_observed": [],
+  "evidence": [
+    "ODJ2PSI4OHUWZASB5GWY3EX6UB7RUHGPGWYRDE42OUFNKPI4WUYA"
+  ],
+  "loss_notes": [],
+  "receipts": [
+    {
+      "id": "7ZDM5AUQKGO5CV6L6WIFUAEO4VYDUY7HK67BIURWSR5YCETG7TFQ",
+      "operation": "YMALSM7UWBYOGCWPRDFCBRK2BTPVAH6HQG6XXVPYFISQI6YYZRHQ",
+      "effect_ordinal": null,
+      "attempt": 0,
+      "kind": "verified",
+      "observed_old": null,
+      "observed_new": null,
+      "timestamp_ms": 1795949273008,
+      "timestamp_utc": "2026-11-29T10:47:53.008Z"
+    }
+  ],
+  "head_scopes": [
+    {
+      "kind": "repository"
+    }
+  ]
+}

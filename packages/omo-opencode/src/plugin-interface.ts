@@ -1,6 +1,8 @@
 import type { PluginContext, PluginInterface, ToolsRecord } from "./plugin/types"
 import type { OhMyOpenCodeConfig } from "./config"
 import type { OpenCodeAtomicHooks } from "./features/atomic/hooks"
+import { atomicCompletionOverrideCommand } from "@oh-my-opencode/atomic-core"
+import type { createOpenCodeWhyInjector } from "./features/atomic/why-injector"
 
 import { applyAgentVariant } from "./shared/agent-variant"
 import { createChatParamsHandler } from "./plugin/chat-params"
@@ -37,6 +39,8 @@ export function createPluginInterface(args: {
   hooks: CreatedHooks
   tools: ToolsRecord
   atomicHooks?: OpenCodeAtomicHooks
+  atomicOverride?: (sessionId: string, args: string) => Promise<string>
+  atomicWhy?: ReturnType<typeof createOpenCodeWhyInjector>
 }): PluginInterface {
   const { ctx, pluginConfig, firstMessageVariantGate, managers, hooks, tools } = args
   const toolSnippets = Object.fromEntries(
@@ -51,7 +55,12 @@ export function createPluginInterface(args: {
     hooks,
   })
   const chatMessage = createChatMessageHandler({ ctx, pluginConfig, firstMessageVariantGate, hooks })
-  const toolBefore = createToolExecuteBeforeHandler({ ctx, hooks, backgroundManager: managers.backgroundManager })
+  const toolBefore = createToolExecuteBeforeHandler({
+    ctx,
+    hooks,
+    backgroundManager: managers.backgroundManager,
+    atomicWhy: args.atomicWhy?.before,
+  })
   const toolAfter = createToolExecuteAfterHandler({ ctx, hooks })
   const { atomicHooks } = args
 
@@ -84,12 +93,17 @@ export function createPluginInterface(args: {
       hooks,
       mcpManager: managers.skillMcpManager,
       notify: (message) => showSkillSecurityNotice(ctx, message),
+      ...(args.atomicOverride ? { atomicOverride: args.atomicOverride } : {}),
+      ...(args.atomicHooks === undefined ? {} : { rewind: args.atomicHooks.rewind }),
     }),
 
-    "chat.message": atomicHooks === undefined ? chatMessage : async (input, output) => {
-      await atomicHooks.onPrompt(input, output)
-      await chatMessage(input, output)
-    },
+    "chat.message":
+      atomicHooks === undefined
+        ? chatMessage
+        : async (input, output) => {
+            await atomicHooks.onPrompt(input, output)
+            await chatMessage(input, output)
+          },
 
     "experimental.chat.messages.transform": createMessagesTransformHandler({
       hooks,
@@ -106,6 +120,13 @@ export function createPluginInterface(args: {
 
     config: async (config) => {
       await managers.configHandler(config)
+      if (args.atomicOverride) {
+        config.command ??= {}
+        config.command[atomicCompletionOverrideCommand] = {
+          description: "Explicitly approve completing an Atomic intent with these unsettled workspaces",
+          template: "Read the completion override result and report it. Do not retry a refused override.",
+        }
+      }
       for (const agent of Object.values(config.agent ?? {})) {
         if (!agent || typeof agent.prompt !== "string") continue
         const rules: NonNullable<NativePromptContext["toolPermissions"]> = []
@@ -139,6 +160,7 @@ export function createPluginInterface(args: {
 
     event: async (input) => {
       atomicHooks?.onEvent(input.event)
+      if (input.event.type === "session.deleted") args.atomicWhy?.forget(input.event.properties.info.id)
       sessionToolPermissions.observe(input)
       await handleEvent(input)
     },
@@ -151,14 +173,21 @@ export function createPluginInterface(args: {
       },
     }),
 
-    "tool.execute.before": atomicHooks === undefined ? toolBefore : async (input, output) => {
-      await toolBefore(input, output)
-      await atomicHooks.beforeTool(input, output)
-    },
+    "tool.execute.before":
+      atomicHooks === undefined
+        ? toolBefore
+        : async (input, output) => {
+            await toolBefore(input, output)
+            await atomicHooks.beforeTool(input, output)
+          },
 
-    "tool.execute.after": atomicHooks === undefined ? toolAfter : async (input, output) => {
-      await atomicHooks.afterTool(input, output)
-      await toolAfter(input, output)
-    },
+    "tool.execute.after":
+      atomicHooks === undefined
+        ? toolAfter
+        : async (input, output) => {
+            await atomicHooks.afterTool(input, output)
+            await toolAfter(input, output)
+            await args.atomicWhy?.after(input, output)
+          },
   }
 }

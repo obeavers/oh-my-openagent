@@ -10,21 +10,54 @@ import { absent, sandboxCwd, workspaceError } from "./workspace-paths"
 
 export function sameSet(left: readonly string[], right: readonly string[]) {
   const members = new Set(left)
-  return members.size === left.length && new Set(right).size === right.length &&
-    left.length === right.length && right.every((item) => members.has(item))
+  return (
+    members.size === left.length &&
+    new Set(right).size === right.length &&
+    left.length === right.length &&
+    right.every((item) => members.has(item))
+  )
 }
 
-export async function viewSnapshot(client: AtomicClient, cwd: string, view: string) {
+export async function viewSnapshot(
+  client: AtomicClient,
+  cwd: string,
+  view: string,
+  receipt?: AtomicWorkspaceDescriptor["stopped_source"],
+  fork?: Pick<AtomicWorkspaceDescriptor, "base_state" | "run_base_count" | "source_view">,
+) {
   const listing = await client.viewList({ cwd })
   const matches = listing.views.filter((item) => item.name === view)
   const item = matches[0]
-  if (listing.repository_root !== cwd || matches.length !== 1 || item === undefined || !atomicHash.safeParse(item.state).success) {
-    throw workspaceError("ownership_mismatch", "view snapshot", "The expected view does not identify a unique local graph.")
+  if (
+    listing.repository_root !== cwd ||
+    matches.length !== 1 ||
+    item === undefined ||
+    !atomicHash.safeParse(item.state).success
+  ) {
+    throw workspaceError(
+      "ownership_mismatch",
+      "view snapshot",
+      "The expected view does not identify a unique local graph.",
+    )
   }
   const log = await client.log({ cwd, view, all: true })
   const hashes = log.map((entry) => entry.hash)
-  if (hashes.length !== item.change_count || new Set(hashes).size !== hashes.length ||
-      !hashes.every((hash) => atomicHash.safeParse(hash).success)) {
+  // Atomic 0.22.1 can count the current parent's history for a draft whose log is still anchored.
+  const matchesStoppedSource = receipt?.state === item.state && sameSet(receipt.hashes, hashes)
+  const anchoredFork =
+    fork?.run_base_count !== undefined &&
+    item.parent === fork.source_view &&
+    item.scope === "draft" &&
+    Number.isSafeInteger(item.own_change_count) &&
+    item.own_change_count >= 0 &&
+    hashes.length === fork.run_base_count + item.own_change_count &&
+    log[0]?.state === item.state &&
+    log[item.own_change_count]?.state === fork.base_state
+  if (
+    (hashes.length !== item.change_count && !matchesStoppedSource && !anchoredFork) ||
+    new Set(hashes).size !== hashes.length ||
+    !hashes.every((hash) => atomicHash.safeParse(hash).success)
+  ) {
     throw workspaceError("invalid_response", "view snapshot", "Could not verify a complete set of view changes.")
   }
   return { state: item.state, hashes }
@@ -35,17 +68,83 @@ export async function promotionSnapshot(client: AtomicClient, descriptor: Atomic
   const cwd = descriptor.repository_root
   const target = await client.status({ cwd })
   if (target.repository_root !== cwd || target.view !== descriptor.target_view) {
-    throw workspaceError("ownership_mismatch", "promotion snapshot", "Canonical working copy is not on the assigned target.")
+    throw workspaceError(
+      "ownership_mismatch",
+      "promotion snapshot",
+      "Canonical working copy is not on the assigned target.",
+    )
   }
-  if (!source.clean || !target.clean || source.entries.length !== 0 || target.entries.length !== 0) {
-    throw workspaceError("invalid_input", "promotion snapshot", "Both working copies must be clean. OmO does not stash user changes.")
+  if (!target.clean || target.entries.length !== 0) {
+    throw workspaceError(
+      "invalid_input",
+      "promotion snapshot",
+      "The target working copy must be clean. OmO does not stash user changes.",
+    )
   }
-  const member = await viewSnapshot(client, cwd, descriptor.view)
+  const member = await viewSnapshot(client, cwd, descriptor.view, descriptor.stopped_source)
   const canonical = await viewSnapshot(client, cwd, descriptor.target_view)
   if (source.state !== member.state || target.state !== canonical.state) {
-    throw workspaceError("promotion_conflict", "promotion snapshot", "Atomic working copy and view states do not agree.")
+    throw workspaceError(
+      "promotion_conflict",
+      "promotion snapshot",
+      "Atomic working copy and view states do not agree.",
+    )
   }
-  return { source: member, target: canonical }
+  return { source: member, target: canonical, sourceStatus: source }
+}
+
+export async function stoppedSourceProjection(
+  client: AtomicClient,
+  descriptor: AtomicWorkspaceDescriptor,
+  status: Awaited<ReturnType<typeof verifiedSandbox>>,
+) {
+  if (!status.clean || status.entries.length !== 0) return undefined
+  const cwd = descriptor.repository_root
+  const source = await viewSnapshot(client, cwd, descriptor.view, undefined, descriptor)
+  const target = new Set((await viewSnapshot(client, cwd, descriptor.target_view)).hashes)
+  if (status.state !== source.state) {
+    throw workspaceError("promotion_conflict", "stop", "The sandbox and source view states do not agree.")
+  }
+  const paths = await reviewedPaths(
+    client,
+    cwd,
+    source.hashes.filter((hash) => !target.has(hash)),
+  )
+  return { ...source, files: [...(await fileProjection(descriptor.sandbox_dir, paths))] }
+}
+
+// E1: the shared file index can label a later sibling addition deleted in an unchanged child.
+export async function verifyChildDeletions(client: AtomicClient, descriptor: AtomicWorkspaceDescriptor) {
+  const status = await verifiedSandbox(client, descriptor)
+  for (const { code, path } of status.entries) {
+    if (code !== "D") continue
+    const cwd = descriptor.repository_root
+    const [last] = await client.log({ cwd, view: descriptor.view, all: true, path, limit: 1 })
+    const change = last && (await client.change({ cwd, hash: last.hash }))
+    const hunks = change?.hunks.filter((h) => h.path === path)
+    if (!hunks?.length || hunks.some((h) => h.hunk_type === "FileDel"))
+      throw workspaceError(
+        "promotion_conflict",
+        "child recording",
+        "Deletion has no live file in the child's recorded history.",
+      )
+  }
+}
+
+export function sourceFilesVerified(input: {
+  readonly status: Awaited<ReturnType<typeof verifiedSandbox>>
+  readonly receipt: AtomicWorkspaceDescriptor["stopped_source"]
+  readonly files: ReadonlyMap<string, string>
+  readonly targetPaths: ReadonlySet<string>
+}) {
+  const { status, receipt, files, targetPaths } = input
+  if (status.clean && status.entries.length === 0) return true
+  if (receipt?.state !== status.state || status.entries.length === 0) return false
+  const settled = new Map(receipt.files)
+  return status.entries.every(
+    ({ code, path }) =>
+      code === "M" && targetPaths.has(path) && settled.has(path) && settled.get(path) === files.get(path),
+  )
 }
 
 export async function fileProjection(root: string, paths: readonly string[]) {
@@ -55,7 +154,7 @@ export async function fileProjection(root: string, paths: readonly string[]) {
     if (path === root) throw workspaceError("unsafe_path", "file projection", "A change names the root directory.")
     try {
       const info = await lstat(path)
-      if (await realpath(dirname(path)) !== dirname(path) || info.isSymbolicLink()) {
+      if ((await realpath(dirname(path))) !== dirname(path) || info.isSymbolicLink()) {
         throw workspaceError("unsafe_path", "file projection", "A reviewed file is reached through a symlink.")
       }
       const mode = info.mode & 0o111

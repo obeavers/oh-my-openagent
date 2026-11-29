@@ -1,0 +1,6 @@
+Importing graph only; the semantic layer is derived on demand. Pass --with-crdt to pre-materialize token-level blame/diff for imported history.
+ℹ Importing 1 preflight-verified commits...
+ℹ Import complete: 1 changes written in 0.2s (161.4ms/commit avg)
+ℹ Using Git working copy as imported materialization.
+✓ Imported 1 changes from branch 'main'
+✓ Reconciled Git HEAD with the current Atomic view

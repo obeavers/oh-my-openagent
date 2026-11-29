@@ -2,13 +2,15 @@ import { constants } from "node:fs"
 import { access, realpath, stat } from "node:fs/promises"
 import { dirname, isAbsolute, join, relative } from "node:path"
 
-const REPOSITORY_MARKERS = [".atomic", ".atomic-sandbox", ".git"] as const
+import { REPOSITORY_MARKERS } from "./repository-locator"
 
 export type AtomicExecutableSearch = {
   readonly binaryPath: string | undefined
   readonly pathValue: string | undefined
   readonly cwd: string
   readonly platform: NodeJS.Platform
+  /** Executable to look for on PATH; `atomic` unless a sibling program such as `atomicd` is wanted. */
+  readonly name?: string
 }
 
 async function isExecutableFile(path: string): Promise<boolean> {
@@ -50,7 +52,15 @@ function isWithin(root: string, candidate: string): boolean {
  * The configured binary_path wins. Otherwise PATH is searched, skipping empty and relative segments and every
  * directory inside the working directory or its repository, so a repository cannot plant the executable omo runs.
  */
-export async function resolveAtomicExecutable(search: AtomicExecutableSearch): Promise<string | undefined> {
+export function resolveAtomicExecutable(search: AtomicExecutableSearch): Promise<string | undefined> {
+  return resolveExecutable(search, "atomic")
+}
+
+export function resolveGitBridgeExecutable(search: Omit<AtomicExecutableSearch, "binaryPath">) {
+  return resolveExecutable({ ...search, binaryPath: undefined }, "git")
+}
+
+async function resolveExecutable(search: AtomicExecutableSearch, command: "atomic" | "git") {
   if (search.binaryPath !== undefined) {
     return (await isExecutableFile(search.binaryPath)) ? search.binaryPath : undefined
   }
@@ -59,7 +69,8 @@ export async function resolveAtomicExecutable(search: AtomicExecutableSearch): P
   const repositoryRoot = await findRepositoryRoot(cwd)
   const untrusted = (path: string): boolean => isWithin(repositoryRoot, path) || isWithin(cwd, path)
   const delimiter = search.platform === "win32" ? ";" : ":"
-  const fileName = search.platform === "win32" ? "atomic.exe" : "atomic"
+  const name = command === "atomic" ? (search.name ?? "atomic") : command
+  const fileName = search.platform === "win32" ? `${name}.exe` : name
 
   for (const segment of (search.pathValue ?? "").split(delimiter)) {
     if (segment.length === 0 || !isAbsolute(segment)) continue

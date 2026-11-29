@@ -2,19 +2,21 @@ import { lstat } from "node:fs/promises"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { absent, directory, workspaceError, workspaceRoots } from "./workspace-paths"
+import { openAtomicDatabase } from "./sqlite"
 
 type LockRequest = { readonly timeoutMs: number; readonly signal?: AbortSignal }
 
 function busy(error: unknown): boolean {
-  return error instanceof Error &&
+  return (
+    error instanceof Error &&
     (("errcode" in error && error.errcode === 5) || ("code" in error && error.code === "SQLITE_BUSY"))
+  )
 }
 
 /** Take the team-state lock before this lock; never settle a recorder while holding it. */
 export async function createAtomicMutationLock(input: { readonly home: string; readonly repository: string }) {
   const { lock } = await workspaceRoots(input)
   const path = join(lock, "mutation.sqlite")
-  const { DatabaseSync } = await import("node:sqlite")
 
   return async function acquire(request: LockRequest): Promise<() => void> {
     await directory(lock)
@@ -28,7 +30,7 @@ export async function createAtomicMutationLock(input: { readonly home: string; r
     } catch (error) {
       if (!absent(error)) throw error
     }
-    const db = new DatabaseSync(path)
+    const db = await openAtomicDatabase(path)
     try {
       db.exec("PRAGMA busy_timeout = 0")
       const deadline = performance.now() + request.timeoutMs
@@ -42,7 +44,11 @@ export async function createAtomicMutationLock(input: { readonly home: string; r
           if (!busy(error)) throw error
           const remaining = deadline - performance.now()
           if (remaining <= 0) {
-            throw workspaceError("lock_timeout", "repository lock", "Another writer holds the repository mutation lock.")
+            throw workspaceError(
+              "lock_timeout",
+              "repository lock",
+              "Another writer holds the repository mutation lock.",
+            )
           }
           await delay(Math.min(25, remaining), undefined, { signal: request.signal })
         }
