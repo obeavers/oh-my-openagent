@@ -67,22 +67,15 @@ export function codexBackendInvocation(connect: typeof connectAtomicBackend = co
     },
     async close() {
       connectController?.abort()
-      const current = backend
-      if (current) {
-        const budget = new AbortController()
-        try {
-          await Promise.race([
-            current.then(
-              () => undefined,
-              () => undefined,
-            ),
-            delay(250, undefined, { signal: budget.signal }),
-          ])
-        } catch {
-          // Ignore abort when the connect promise settles before the 250ms budget.
-        } finally {
-          budget.abort()
-        }
+      if (backend) {
+        // An unreferenced budget timer: a connect that never settles cannot keep the hook process alive.
+        await Promise.race([
+          backend.then(
+            () => undefined,
+            () => undefined,
+          ),
+          delay(250, undefined, { ref: false }),
+        ])
       }
       closeSettled = true
       const target = active
