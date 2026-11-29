@@ -1,5 +1,14 @@
 import { test, expect } from "bun:test"
-import { mkdtempSync, mkdirSync, rmSync, realpathSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  realpathSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { AtomicError } from "@oh-my-opencode/atomic-core"
@@ -50,6 +59,28 @@ test("given broker identity inputs when resolving paths then home, binary and id
       sideEffectsPossible: true,
       diagnostic: "lost",
     })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+test("given a broker directory reached through a symlinked ancestor or a trailing slash when resolving paths then it is accepted under its physical path", async () => {
+  // given
+  const { root, input } = fixture()
+  mkdirSync(join(root, "real"))
+  symlinkSync(join(root, "real"), join(root, "link"))
+  const physical = join(root, "real", "b")
+  const through = (dir: string) =>
+    brokerPaths({ ...input, environment: { ...input.environment, OMO_ATOMIC_BROKER_DIR: dir } })
+  try {
+    // when
+    const linked = await through(join(root, "link", "b"))
+    const slashed = await through(join(root, "link", "b") + "/")
+    // then
+    expect(linked.dir.startsWith(physical + "/")).toBe(true)
+    expect(slashed.key).toBe(linked.key)
+    expect(slashed.dir).toBe(linked.dir)
+    symlinkSync(physical, join(root, "leaf"))
+    await expect(through(join(root, "leaf"))).rejects.toMatchObject({ code: "unsafe_path" })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -213,7 +244,11 @@ test("given a broker that never answers when a session keeps recording then its 
     // then
     expect(outcomes.at(-1)).toEqual({ status: "fulfilled", value: "degraded" })
     const [file] = readdirSync(inbox)
-    expect(readFileSync(join(inbox, file ?? ""), "utf8").trim().split("\n")).toHaveLength(2000)
+    expect(
+      readFileSync(join(inbox, file ?? ""), "utf8")
+        .trim()
+        .split("\n"),
+    ).toHaveLength(2000)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
