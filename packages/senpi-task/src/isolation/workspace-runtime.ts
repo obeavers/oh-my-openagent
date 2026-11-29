@@ -116,14 +116,13 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
             spec.atomicRunId === undefined &&
             spec.isolated === undefined &&
             !legacy.isolates(spec)
-          const isInvalidInput =
-            error instanceof AtomicError
-              ? error.code === "invalid_input"
-              : error instanceof Error &&
-                error.name === "AtomicError" &&
-                "code" in error &&
-                error.code === "invalid_input"
-          if (implicitSubagentFallback && isInvalidInput) {
+          if (
+            implicitSubagentFallback &&
+            error instanceof Error &&
+            (error instanceof AtomicError || error.name === "AtomicError") &&
+            "code" in error &&
+            error.code === "invalid_input"
+          ) {
             log("Atomic subagent isolation skipped; running unisolated without an assigned intent", {
               parentSessionId: spec.parent_session_id,
               reason: error.message,
