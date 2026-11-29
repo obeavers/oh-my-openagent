@@ -2,9 +2,11 @@ import {
   codexManagedRecordingReceipts,
   codexRecordingState,
   inspectCodexAtomicAdoption,
+  inspectAtomicBroker,
   probeCodexAtomic,
   readCodexAtomicPolicy,
 } from "@oh-my-opencode/omo-codex/atomic"
+import { atomicBrokerDetails } from "./atomic-broker"
 import type { CheckResult } from "../framework/types"
 
 export const CODEX_ATOMIC_CHECK_NAME = "Codex Atomic"
@@ -24,6 +26,7 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
       details: diagnostics,
       issues: [],
     }
+  const broker = await atomicBrokerDetails(cwd, policy.settings.binary_path, inspectAtomicBroker)
   const authorization = `Authorization: ${policy.authorization_source ?? "user configuration"}`
   const probe = await probeCodexAtomic(cwd, policy)
   if (probe.kind !== "ready") {
@@ -32,7 +35,12 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
       name,
       status: "warn",
       message: "Atomic is configured but unavailable.",
-      details: [authorization, ...diagnostics, ...(error ? [`${error.code}: ${error.recovery}`] : [])],
+      details: [
+        authorization,
+        ...broker.details,
+        ...diagnostics,
+        ...(error ? [`${error.code}: ${error.recovery}`] : []),
+      ],
       issues: [],
     }
   }
@@ -44,13 +52,19 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
   return {
     name,
     status:
-      owner === "disabled" && status && !status.needs_reindex && probe.identity === "present" && pending?.length === 0
+      broker.healthy &&
+      owner === "disabled" &&
+      status &&
+      !status.needs_reindex &&
+      probe.identity === "present" &&
+      pending?.length === 0
         ? "pass"
         : "warn",
     message: "Atomic context and semantic operations are available.",
     details: [
       authorization,
       ...diagnostics,
+      ...broker.details,
       `Atomic: ${probe.executable} (${probe.version.major}.${probe.version.minor}.${probe.version.patch})`,
       `Repository: ${probe.repositoryRoot}`,
       `View: ${status?.view ?? probe.currentView}`,

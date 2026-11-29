@@ -5,17 +5,28 @@ import type { BrokerPaths } from "../protocol/broker-paths"
 import { Health, ATOMIC_BROKER_PROTOCOL_VERSION as VERSION } from "../protocol/wire-schema"
 export async function inspectAtomicBroker(paths: BrokerPaths) {
   const token = readAuthToken(paths)
-  if (token && (await pingDaemon(paths, VERSION, token))) {
+  const ping = token && (await pingDaemon(paths, VERSION, token))
+  const state = await readJournal(paths.journal)
+  const live = [...state.live.values()]
+  const retained = live
+    .filter((w) => w.manual || w.state === "parked")
+    .map((w) => ({ cwd: w.session.cwd, session: w.session.sessionId, verb: w.event.verb }))
+  if (ping) {
     const connection = createBrokerConnection(paths, async () => {})
     try {
-      return { running: true as const, health: Health.parse(await connection.request("atomic/health", {})) }
+      return {
+        running: true as const,
+        pid: ping.pid,
+        protocol: VERSION,
+        retained,
+        health: Health.parse(await connection.request("atomic/health", {})),
+      }
     } finally {
       connection.close()
     }
   }
-  const state = await readJournal(paths.journal)
-  const live = [...state.live.values()]
   return {
+    retained,
     running: false as const,
     corrupt: state.corrupt,
     queued: live.filter((w) => w.state === "queued").length,
