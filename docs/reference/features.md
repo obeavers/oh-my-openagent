@@ -822,7 +822,8 @@ Registered only while the [Atomic integration](atomic.md) is enabled in the user
 
 | Tool | Description |
 | --- | --- |
-| `atomic_vcs` | Repository status, diff, log or one recorded change |
+| `atomic_vcs` | Repository status, diff, log, one recorded change, or a proposed pull request stack for a view |
+| `atomic_op` | Read the operation journal; undo or restore the session's own operations, refusing when another actor's operation is above |
 | `atomic_query` | Search the graph, find code, inspect file entities or follow neighbors |
 | `atomic_context` | Bounded vault context, returned as untrusted reference material |
 | `atomic_sync` | Synchronize vault files and the vault database |
