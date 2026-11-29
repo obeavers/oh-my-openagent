@@ -24,7 +24,7 @@ export function brokerContext(
       codes.add(r.diagnostic)
       warned.set(p.sessionId, codes)
     }
-    return r.reference ? { reference: r.reference, stale: r.stale } : undefined
+    return r.reference ? { reference: r.reference, stale: r.stale, cacheKey: r.cacheKey } : undefined
   }
   return {
     retrieve,

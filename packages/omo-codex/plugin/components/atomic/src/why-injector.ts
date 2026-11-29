@@ -7,7 +7,7 @@ import {
   withinAtomicWhyBudget,
 } from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
-import { probeCodexAtomic } from "./runtime-probe"
+import type { CodexBackendInvocation } from "./runtime-probe"
 import { digest, errorCode, sessionRoot } from "./runtime-state"
 
 async function claim(path: string): Promise<boolean> {
@@ -28,6 +28,7 @@ export async function runCodexWhyInjector(
     readonly tool_input?: unknown
   },
   policy: ResolvedOmoAtomicPolicy,
+  backend: CodexBackendInvocation,
 ): Promise<string> {
   if (!policy.authorized || !hook.tool_name) return ""
   const edit = { cwd: hook.cwd, repository: hook.cwd, tool: hook.tool_name, input: hook.tool_input }
@@ -38,7 +39,7 @@ export async function runCodexWhyInjector(
   const output = await withinAtomicWhyBudget(
     settings.why_timeout_ms,
     async (signal) => {
-      const probe = await probeCodexAtomic(hook.cwd, policy, signal)
+      const { probe } = await backend.get(hook.cwd, policy, signal)
       if (probe.kind === "unavailable") throw probe.error
       if (probe.kind !== "ready") return ""
       const paths = atomicEditPaths({ ...edit, repository: probe.repositoryRoot })

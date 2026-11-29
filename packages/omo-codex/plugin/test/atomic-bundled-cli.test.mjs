@@ -65,6 +65,7 @@ test("#given only project authorization and a pending legacy migration #when Cod
       outputs.map(({ status, stdout, stderr }) => [status, stdout, stderr]),
       Array(6).fill([0, "", ""]),
     )
+    assert.equal(existsSync(join(home, ".omo", "atomic-broker")), false)
     assert.equal(existsSync(join(codex, "omo-atomic")), false)
     assert.equal(existsSync(join(home, ".omo", "omo.jsonc")), false)
     assert.equal(readFileSync(legacy, "utf8"), legacyBytes)
