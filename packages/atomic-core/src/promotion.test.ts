@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { readFile, readdir, stat, writeFile } from "node:fs/promises"
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { readFixture } from "./__fixtures__/replay-spawn"
 import { promoteWorkspace } from "./promotion"
 import { workspaceRoots } from "./workspace-paths"
 import { openWorkspaceStore } from "./workspace-store"
@@ -32,6 +33,33 @@ async function disjointMembers() {
   expect((await fixture.service.promote(first.workspace_id)).kind).toBe("promoted")
   return last
 }
+
+test.each([
+  ["absent", "promoted", 1],
+  ["conforming", "promoted", 1],
+  ["violating", "publication_blocked", 0],
+] as const)("handles %s publication policy as %s", async (policy, kind, inserted) => {
+  // given
+  const member = await settledMember()
+  if (policy !== "absent") {
+    await mkdir(join(fixture.repository, ".atomic", "shapes"), { recursive: true })
+    fixture.faults.publication = policy
+  }
+
+  // when
+  const result = await fixture.service.promote(member.workspace_id)
+
+  // then
+  expect(result.kind).toBe(kind)
+  expect(fixture.validations).toEqual(policy === "absent" ? [] : [{ cwd: member.sandbox_dir, reviews: 2 }])
+  expect(fixture.insertCount()).toBe(inserted)
+  if (policy === "violating") {
+    const report = JSON.parse(readFixture("query-validate-publication-violation-json.txt"))
+    expect(result).toMatchObject({ violations: report.results, descriptor: { phase: "stopped" } })
+    await expect(stat(join(fixture.repository, "turn.txt"))).rejects.toMatchObject({ code: "ENOENT" })
+    expect(await readFile(join(member.sandbox_dir, "turn.txt"), "utf8")).toBe("synthetic fixture\n")
+  }
+})
 
 test("promotes disjoint changes to the same file from two sandboxes", async () => {
   // given

@@ -41,6 +41,7 @@ export {
 } from "./recording-session"
 export { OMO_ATOMIC_SKILL_PATH } from "./skill"
 export type { AtomicPromotionResult } from "./promotion"
+export { hasAtomicPublicationShapes } from "./publication-policy"
 export { createAtomicWorkspaceService, type AtomicWorkspaceOptions, type AtomicWorkspaceService } from "./workspace"
 export type { AtomicWorkspaceRequest } from "./workspace-allocation"
 export type { AtomicWorkspaceAdoption, AtomicWorkspaceAdoptionResult } from "./workspace-adoption"
