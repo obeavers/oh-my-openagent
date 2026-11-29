@@ -90,6 +90,7 @@ export const AtomicIntentDocumentSchema = z.looseObject({
   why: z.string().optional(),
   revision_hash: z.string().optional(),
   kind: z.string().optional(),
+  attributedTo: z.string().optional(),
   motivatedBy: z.string().optional(),
   dependsOn: z.array(z.looseObject({ edge: z.string(), to: z.string() })).optional(),
   hasAcceptanceCriterion: z.array(z.looseObject({ text: z.string(), acStatus: z.string() })).optional(),

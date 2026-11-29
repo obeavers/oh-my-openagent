@@ -2,7 +2,14 @@ import type { AtomicClient } from "./client"
 import type { AtomicCallOptions } from "./client-runner"
 import type { AtomicContextScope, AtomicContextService } from "./context"
 import { AtomicError } from "./errors"
-import { requireAtomicConformance, submitAtomicIntentReview } from "./intent-workflow"
+import { authorAtomicIntent } from "./intent-author"
+import {
+  prepareAtomicIntentAttestation,
+  prepareAtomicReviewCompletion,
+  requireAtomicConformance,
+  submitAtomicIntentReview,
+} from "./intent-workflow"
+import { prepareHumanAssistedReview } from "./human-assisted-review"
 import { atomicOperationInputs as inputs, parseAtomicOperationInput as parse } from "./operation-input"
 import { readAtomicWhy } from "./why"
 
@@ -155,18 +162,34 @@ export function createAtomicOperations(options: OperationsOptions) {
           case "validate":
             return client.intentValidate({ ...call, id: args.intent_id })
           case "attest":
-            return serialize(() => mutate(() => client.intentAttest({ ...call, id: args.intent_id })))
+            return prepareAtomicIntentAttestation(client, { ...call, id: args.intent_id })
+          case "done":
+            return prepareAtomicReviewCompletion(client, { ...call, id: args.intent_id, reviewer: args.reviewer })
+          case "review":
+            return serialize(() => mutate(() => prepareHumanAssistedReview(client, { ...call, ...args })))
+          case "author":
+            return serialize(async () => {
+              const result = await mutate(() => authorAtomicIntent(client, call, args))
+              if (args.kind !== "review") assignedIntentId ??= result.intent.id
+              return result
+            })
           case "new":
             return serialize(async () => {
-              if (assignedIntentId !== undefined && args.kind === undefined) {
+              if (assignedIntentId !== undefined && args.kind === undefined && args.review === undefined) {
                 throw new AtomicError("ownership_mismatch", {
                   operation: "intent new",
                   sideEffectsPossible: false,
                   message: `This session already has intent ${assignedIntentId}; specify a kind to author another intent without replacing it.`,
                 })
               }
-              const intent = await mutate(() => client.intentNew({ ...call, title: args.title, kind: args.kind }))
-              assignedIntentId ??= intent.id
+              const intent = await mutate(() =>
+                client.intentNew({
+                  ...call,
+                  title: args.title,
+                  ...(args.review === undefined ? { kind: args.kind } : { review: args.review }),
+                }),
+              )
+              if (intent.kind !== "review") assignedIntentId ??= intent.id
               return intent
             })
           case "start":

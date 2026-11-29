@@ -26,6 +26,10 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     tokens: ["codex", "opencode", "pi"],
     reason: "argv and call fields of the atomic child process, not omo's argv",
   },
+  "packages/atomic-core/src/intent-author.ts": {
+    tokens: ["id"],
+    reason: "the ID field of an Atomic intent update, not omo's argv",
+  },
   "packages/atomic-core/src/operations.ts": {
     tokens: ["id"],
     reason: "argv and call fields of the atomic child process, not omo's argv",

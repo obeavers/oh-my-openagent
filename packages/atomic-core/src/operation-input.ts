@@ -3,12 +3,14 @@ import * as z from "zod"
 import { AtomicQueryDepthSchema, AtomicQueryPlanInputSchema } from "./contracts/query"
 import { ATOMIC_INTENT_KINDS, ATOMIC_MEMORY_KINDS } from "./contracts/vault"
 import { AtomicError } from "./errors"
+import { atomicIntentAuthorInput, reviewTarget } from "./intent-author"
 
 const text = z.string().refine((value) => value.trim() !== "" && !value.includes("\0"))
 const listLimit = z.number().int().min(1).max(100).default(20)
 const urn = z.string().regex(/^urn:[^\s,\0]+$/i)
 const intentId = { intent_id: text }
 const viewName = text.refine((value) => !value.startsWith("-"))
+const reviewer = text.refine((value) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value))
 
 export const atomicOperationInputs = {
   atomic_vcs: z.discriminatedUnion("operation", [
@@ -62,7 +64,23 @@ export const atomicOperationInputs = {
   ]),
   atomic_sync: z.strictObject({}),
   atomic_intent: z.discriminatedUnion("operation", [
-    z.strictObject({ operation: z.literal("new"), title: text, kind: z.enum(ATOMIC_INTENT_KINDS).optional() }),
+    atomicIntentAuthorInput,
+    z
+      .strictObject({
+        operation: z.literal("new"),
+        title: text,
+        kind: z.enum(ATOMIC_INTENT_KINDS).optional(),
+        review: reviewTarget.optional(),
+      })
+      .refine((input) => input.review === undefined || input.kind === undefined),
+    z.strictObject({ operation: z.literal("done"), ...intentId, reviewer }),
+    z.strictObject({
+      operation: z.literal("review"),
+      review: reviewTarget,
+      reviewer,
+      view: viewName.optional(),
+      into: viewName.optional(),
+    }),
     z.strictObject({ operation: z.literal("list") }),
     z.strictObject({ operation: z.enum(["show", "validate", "attest", "start", "submit_review"]), ...intentId }),
   ]),

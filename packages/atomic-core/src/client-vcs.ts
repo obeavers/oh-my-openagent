@@ -34,17 +34,24 @@ export type AtomicVcsOperations = {
   provenanceTrace(call: AtomicCallOptions & { readonly hash: string }): Promise<AtomicProvenanceTrace>
   viewList(call: AtomicCallOptions): Promise<AtomicViewList>
   triageReview(
-    call: AtomicCallOptions & { readonly view?: string; readonly into?: string },
+    call: AtomicCallOptions & { readonly view?: string; readonly into?: string; readonly walkthrough?: boolean },
   ): Promise<AtomicTriageReview>
+  triageReviewHtml(
+    call: AtomicCallOptions & { readonly view?: string; readonly into?: string; readonly output: string },
+  ): Promise<void>
   triageCandidates(
     call: AtomicCallOptions & { readonly view?: string; readonly into?: string },
   ): Promise<AtomicTriageCandidates>
 }
 
-function triageArgs(command: "review" | "candidates", call: { readonly view?: string; readonly into?: string }) {
+function triageArgs(
+  command: "review" | "candidates",
+  call: { readonly view?: string; readonly into?: string },
+  format: readonly string[],
+) {
   const into = call.into === undefined ? [] : [`--into=${call.into}`]
   const view = call.view === undefined ? [] : ["--", call.view]
-  return ["triage", command, "--json", ...into, ...view]
+  return ["triage", command, ...format, ...into, ...view]
 }
 
 export function createVcsOperations(run: AtomicRunner): AtomicVcsOperations {
@@ -85,12 +92,26 @@ export function createVcsOperations(run: AtomicRunner): AtomicVcsOperations {
       return parseJsonContract(AtomicViewListSchema, stdout, { operation: "view list", ...READ })
     },
     async triageReview(call) {
-      const stdout = await run({ operation: "triage review", args: triageArgs("review", call), mutation: false }, call)
+      const format = call.walkthrough ? ["--walkthrough", "--json"] : ["--json"]
+      const stdout = await run(
+        { operation: "triage review", args: triageArgs("review", call, format), mutation: false },
+        call,
+      )
       return parseJsonContract(AtomicTriageReviewSchema, stdout, { operation: "triage review", ...READ })
+    },
+    async triageReviewHtml(call) {
+      await run(
+        {
+          operation: "triage review",
+          args: triageArgs("review", call, ["--walkthrough", "--html", "--no-open", `--output=${call.output}`]),
+          mutation: false,
+        },
+        call,
+      )
     },
     async triageCandidates(call) {
       const stdout = await run(
-        { operation: "triage candidates", args: triageArgs("candidates", call), mutation: false },
+        { operation: "triage candidates", args: triageArgs("candidates", call, ["--json"]), mutation: false },
         call,
       )
       return parseJsonContract(AtomicTriageCandidatesSchema, stdout, { operation: "triage candidates", ...READ })
