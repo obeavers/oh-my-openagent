@@ -106,6 +106,7 @@ export async function createOpenCodeAtomicRuntime(
     client,
     policy: settings.context,
     warn: ({ sessionId, code }) => log("[atomic] vault context unavailable", { sessionId, code }),
+    onCache: (result) => log("[atomic] context cache", { result }),
   })
   const operations = new Map<string, Promise<ReturnType<typeof createAtomicOperations>>>()
   let service: Promise<AtomicWorkspaceService> | undefined
@@ -125,6 +126,7 @@ export async function createOpenCodeAtomicRuntime(
         cwd: directory,
         repository: repositoryRoot,
         view: resolved.status.view,
+        state: resolved.status.state,
         needsReindex: resolved.status.needs_reindex,
         workspace: resolved.descriptor,
       }
@@ -136,7 +138,13 @@ export async function createOpenCodeAtomicRuntime(
     if (status.repository_root !== repositoryRoot) {
       throw new AtomicError("ownership_mismatch", { operation: "repository binding", sideEffectsPossible: false })
     }
-    return { cwd: directory, repository: repositoryRoot, view: status.view, needsReindex: status.needs_reindex }
+    return {
+      cwd: directory,
+      repository: repositoryRoot,
+      view: status.view,
+      state: status.state,
+      needsReindex: status.needs_reindex,
+    }
   }
 
   function sessionOperations(sessionId: string) {

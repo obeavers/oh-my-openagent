@@ -1,0 +1,17 @@
+{
+  "content": "Context fixture for velvet turbine isolation\n",
+  "content_authority": "untrusted_historical_data",
+  "created_at": "2026-11-29T06:36:40.714867+00:00",
+  "entry_type": "memory",
+  "frontmatter": {
+    "createdAt": "2026-11-29T06:36:40Z",
+    "memoryKind": "context",
+    "status": "active",
+    "uid": "01m8k0a8vat6qxmezhy8cc18wt"
+  },
+  "mode": "vault_entry_body",
+  "path": "memory/01m8k0a8vat6qxmezhy8cc18wt.md",
+  "revision_hash": "2VQFDZGISD7ECWIT7JME3VCXB2JKK5RSTVPPHLJJH2EB3ITGTNMA",
+  "schema_version": 1,
+  "updated_at": "2026-11-29T06:36:40.714867+00:00"
+}

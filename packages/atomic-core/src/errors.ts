@@ -17,6 +17,7 @@ const ATOMIC_ERROR_CODES = [
   "invalid_input",
   "lock_timeout",
   "unsafe_path",
+  "untrusted_historical_data",
   "ownership_mismatch",
   "review_blocked",
   "promotion_conflict",
@@ -68,6 +69,10 @@ const ERROR_POLICY: Readonly<Record<AtomicErrorCode, ErrorPolicy>> = {
   invalid_input: { transient: false, recovery: "Correct the arguments and retry the Atomic operation." },
   lock_timeout: { transient: true, recovery: "Another process holds the repository mutation lock; retry later." },
   unsafe_path: { transient: false, recovery: "Use a repository-relative path without '..' segments." },
+  untrusted_historical_data: {
+    transient: false,
+    recovery: "Search again for the current revision. Only explicitly trusted vault content can be returned.",
+  },
   ownership_mismatch: { transient: false, recovery: "The resource belongs to another owner; it was left untouched." },
   review_blocked: { transient: false, recovery: "Resolve the blocking triage findings before promotion." },
   promotion_conflict: { transient: false, recovery: "Resolve the conflicting changes, then promote again." },

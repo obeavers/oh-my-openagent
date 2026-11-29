@@ -44,6 +44,9 @@ export const AtomicQueryNeighborsSchema = z.object({
   edges: z.array(z.object({ from_id: z.string(), to_id: z.string(), kind: z.string() })),
 })
 
+export const AtomicQueryCallersSchema = z.array(z.object({ path: z.string(), name: z.string(), line: z.number() }))
+export type AtomicCodeCaller = z.infer<typeof AtomicQueryCallersSchema>[number]
+
 export type AtomicGraphNode = z.infer<typeof GraphNodeSchema>
 export type AtomicCodeMatches = z.infer<typeof AtomicQueryCodeSchema>
 export type AtomicCodeEntity = z.infer<typeof AtomicQueryEntitiesSchema>[number]

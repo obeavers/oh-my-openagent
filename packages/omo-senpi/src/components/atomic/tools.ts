@@ -38,8 +38,12 @@ const tools = {
     }),
   },
   atomic_context: {
-    description: "Retrieve bounded Atomic vault context as untrusted reference material.",
+    description: "Search vault candidates, pull a trusted revision, or read goal summaries.",
     parameters: shape({
+      operation: Type.Optional(operation("search", "pull", "goal_summaries")),
+      path: Type.Optional(text),
+      revision: Type.Optional(text),
+      goal: Type.Optional(text),
       query: Type.Optional(text),
       intent_id: Type.Optional(text),
       files: Type.Optional(Type.Array(text)),

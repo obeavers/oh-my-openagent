@@ -6,6 +6,7 @@ import {
   createAtomicContextService,
   createAtomicEditedFiles,
   createAtomicOperations,
+  formatAtomicContextReference,
 } from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
 import { serializeAtomicPointer } from "./hook-output"
@@ -37,6 +38,7 @@ async function scopeFor(cwd: string, policy: Policy) {
       cwd,
       repository: await realpath(status.repository_root),
       view: status.view,
+      state: status.state,
       needsReindex: status.needs_reindex,
     },
   }
@@ -94,25 +96,33 @@ export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording
     const settings = policy.settings.context
     const query = hook.prompt?.trim().replace(/\s+/g, " ").slice(0, 4096)
     const files = state.edited ?? []
-    const key = digest(JSON.stringify([scope, state.intent, query, files, settings]))
+    const context = createAtomicContextService({ client: probe.client, policy: settings, warn: () => undefined })
+    const request = { scope, sessionId, intentId: state.intent, query, files }
+    const prepared = settings.enabled
+      ? await context.prepare(request).catch((error: unknown) => {
+          if (!(error instanceof AtomicError)) throw error
+          return undefined
+        })
+      : undefined
+    const key =
+      prepared === undefined || settings.cache_ttl_ms === 0
+        ? undefined
+        : digest(JSON.stringify([prepared.key, settings.cache_ttl_ms]))
     const cached =
-      settings.enabled &&
+      key !== undefined &&
       sameRepository &&
       previous.cached?.key === key &&
       previous.cached.expiresAt > Date.now() &&
       existsSync(store.contextPath)
         ? previous.cached
         : undefined
-    const context = createAtomicContextService({ client: probe.client, policy: settings, warn: () => undefined })
-    const reference = cached
-      ? undefined
-      : await context.inject({ scope, sessionId, intentId: state.intent, query, files })
-    if (reference) await writePrivate(store.contextPath, reference.reference)
+    const reference = cached || prepared === undefined ? undefined : await context.inject(request, prepared)
+    if (reference) await writePrivate(store.contextPath, formatAtomicContextReference({ ...reference, stale: false }))
     else if (!cached) await store.clearContext()
     await store.save({
       ...state,
       seen: [...state.seen.slice(-255), turnId],
-      cached: reference ? { key, expiresAt: Date.now() + settings.cache_ttl_ms } : cached,
+      cached: reference && key !== undefined ? { key, expiresAt: Date.now() + settings.cache_ttl_ms } : cached,
     })
     return serializeAtomicPointer({
       sessionId,

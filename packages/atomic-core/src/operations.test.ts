@@ -28,6 +28,7 @@ function setup(respond: (request: AtomicSpawnRequest) => ReturnType<typeof exite
   return {
     ...operations,
     requests: replay.requests,
+    retrieve: () => context.inject({ scope, sessionId: "session" }),
     execute: (tool: string, input: unknown) => operations.execute({ tool, input, scope }),
   }
 }
@@ -51,7 +52,7 @@ test.each(["review", "remediation"] as const)(
     const { execute, assignedIntent, requests } = setup(({ args }) => {
       if (args[1] === "new" && args.includes(`--kind=${kind}`)) return exited(readFixture("intent-new.txt"))
       if (args[1] === "list") return exited(readFixture("intent-list-json.txt").replace('"feature"', `"${kind}"`))
-      return exited(readFixture("vault-context-json.txt"))
+      return exited(readFixture("vault-candidates-json.txt"))
     }, primary)
     // when
     const result = await execute("atomic_intent", { operation: "new", title: "Fixture intent", kind })
@@ -68,7 +69,7 @@ test("concurrent intent creation assigns exactly one intent and context reuses i
   const { execute, assignedIntent, requests } = setup(({ args }) => {
     if (args[1] === "new") return exited(readFixture("intent-new.txt"))
     if (args[1] === "list") return exited(readFixture("intent-list-json.txt"))
-    return exited(readFixture("vault-context-json.txt"))
+    return exited(readFixture("vault-candidates-json.txt"))
   })
   const create = { operation: "new", title: "Fixture intent" }
   // when
@@ -141,17 +142,17 @@ test("submitting a review refuses a report that omits one of its stated findings
 
 test("returns the created memory ID when its attestation fails and invalidates cached context", async () => {
   // given
-  const { execute, requests } = setup(({ args }) =>
+  const { execute, retrieve, requests } = setup(({ args }) =>
     args[0] === "vault"
-      ? exited(readFixture("vault-context-json.txt"))
+      ? exited(readFixture("vault-candidates-json.txt"))
       : args[1] === "new"
         ? exited(readFixture("memory-new-json.txt"))
         : exited("", 4, "attestation failed"),
   )
-  await execute("atomic_context", {})
+  await retrieve()
   // when
   const result = await execute("atomic_memory", { kind: "decision", text: "Use the verified repository." })
-  await execute("atomic_context", {})
+  await retrieve()
   // then
   expect(result).toMatchObject({
     kind: "partial",
@@ -169,14 +170,14 @@ test("returns the created memory ID when its attestation fails and invalidates c
 
 test("validates the newly attested memory and sync refreshes a previously cached context", async () => {
   // given
-  const { execute, requests } = setup(({ args }) => {
-    if (args[0] === "vault") return args[1] === "sync" ? exited("") : exited(readFixture("vault-context-json.txt"))
+  const { execute, retrieve, requests } = setup(({ args }) => {
+    if (args[0] === "vault") return args[1] === "sync" ? exited("") : exited(readFixture("vault-candidates-json.txt"))
     return exited(readFixture(`memory-${args[1]}${args[1] === "new" ? "-json" : ""}.txt`))
   })
-  await execute("atomic_context", {})
+  await retrieve()
   // when
   await execute("atomic_sync", {})
-  await execute("atomic_context", {})
+  await retrieve()
   const result = await execute("atomic_memory", { kind: "decision", text: "Prefer isolated recording." })
   // then
   expect(result).toMatchObject({ kind: "created", memory: { id: memoryId } })
@@ -186,21 +187,21 @@ test("validates the newly attested memory and sync refreshes a previously cached
 
 test("memory reads neither serialize behind mutations nor invalidate cached context", async () => {
   // given
-  const { execute, requests } = setup(({ args }) =>
+  const { execute, retrieve, requests } = setup(({ args }) =>
     args[0] === "vault"
-      ? exited(readFixture("vault-context-json.txt"))
+      ? exited(readFixture("vault-candidates-json.txt"))
       : args[1] === "list"
         ? exited(readFixture("memory-list-json.txt"))
         : args[1] === "show"
           ? exited(readFixture("memory-show-json.txt"))
           : exited(readFixture("memory-verify.txt")),
   )
-  await execute("atomic_context", {})
+  await retrieve()
   // when
   const listed = await execute("atomic_memory", { operation: "list" })
   const shown = await execute("atomic_memory", { operation: "show", memory_id: memoryId })
   const verified = await execute("atomic_memory", { operation: "verify", memory_id: memoryId })
-  await execute("atomic_context", {})
+  await retrieve()
   // then
   expect(listed).toEqual(JSON.parse(readFixture("memory-list-json.txt")))
   expect(shown).toMatchObject({ memoryKind: "constraint", status: "active" })
@@ -211,6 +212,23 @@ test("memory reads neither serialize behind mutations nor invalidate cached cont
     ["memory", "show"],
     ["memory", "verify"],
   ])
+})
+
+test("a matching revision still fails closed when the real CLI labels its content untrusted", async () => {
+  // given
+  const raw = readFixture("vault-show-revision-json.txt")
+  const { execute, requests } = setup(({ args }) =>
+    exited(args[1] === "summaries" ? readFixture("vault-goal-summaries-json.txt") : raw),
+  )
+  const path = "memory/01m8k0a8vat6qxmezhy8cc18wt.md"
+  const revision = "2VQFDZGISD7ECWIT7JME3VCXB2JKK5RSTVPPHLJJH2EB3ITGTNMA"
+  // when / then
+  await expect(execute("atomic_context", { operation: "pull", path, revision })).rejects.toMatchObject({
+    code: "untrusted_historical_data",
+    sideEffectsPossible: false,
+  })
+  expect(requests[0]?.args).toEqual(["vault", "show", `--revision=${revision}`, "--json", "--", path])
+  expect(await execute("atomic_context", { operation: "goal_summaries", goal: "fixture" })).toEqual({})
 })
 
 test.each([

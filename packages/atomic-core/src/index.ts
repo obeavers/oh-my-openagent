@@ -4,6 +4,7 @@ export type { AtomicIntentStatusChange } from "./client-intent"
 export type { AtomicCallOptions } from "./client-runner"
 export type { AtomicMemoryRequest, AtomicVaultContextRequest } from "./client-vault"
 export {
+  ATOMIC_STALE_REFERENCE,
   type AtomicContextDiagnostic,
   type AtomicContextReference,
   type AtomicContextRequest,
@@ -11,6 +12,7 @@ export {
   type AtomicContextService,
   type InvalidateAtomicContext,
   createAtomicContextService,
+  formatAtomicContextReference,
 } from "./context"
 export {
   ATOMIC_HOOK_VERBS,

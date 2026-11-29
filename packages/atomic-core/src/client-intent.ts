@@ -9,9 +9,23 @@ import {
   parseCreatedIntentId,
   parseJsonContract,
 } from "./contracts"
+import { createHash } from "node:crypto"
 import { ATOMIC_VAULT_MUTATION_TIMEOUT_MS, type AtomicCallOptions, type AtomicRunner } from "./client-runner"
 import { runConformance } from "./client-vault"
 import { AtomicError } from "./errors"
+
+/** 0.22.1 intent show omits the revision; hash its canonical JSON-LD response in that case. */
+export function atomicIntentRevision(intent: AtomicIntentDocument): string {
+  return intent.revision_hash ?? createHash("sha256").update(JSON.stringify(intent)).digest("hex")
+}
+
+export function atomicParentIntentId(intent: AtomicIntentDocument): string | undefined {
+  const prefix = "urn:atomic:intent:"
+  const reference =
+    intent.dependsOn?.find(({ edge }) => edge === "reviews" || edge === "remediates")?.to ?? intent.motivatedBy
+  // 0.22.1 emits an intent URN in JSON-LD but intent show takes the key or ULID without the URN prefix.
+  return reference?.startsWith(prefix) ? reference.slice(prefix.length) || undefined : undefined
+}
 
 /** `--session-id` is accepted only together with `in_progress` and must name a session Atomic already knows. */
 export type AtomicIntentStatusChange =

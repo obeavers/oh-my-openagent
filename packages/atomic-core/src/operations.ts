@@ -7,7 +7,7 @@ import { atomicOperationInputs as inputs, parseAtomicOperationInput as parse } f
 
 type OperationsOptions = {
   readonly client: AtomicClient
-  readonly context: Pick<AtomicContextService, "retrieve" | "invalidate">
+  readonly context: Pick<AtomicContextService, "search" | "invalidate">
   readonly sessionId: string
   readonly assignedIntentId?: string
 }
@@ -101,7 +101,9 @@ export function createAtomicOperations(options: OperationsOptions) {
       }
       case "atomic_context": {
         const args = parse(tool, inputs.atomic_context, input)
-        return context.retrieve({
+        if (args.operation === "pull") return client.vaultPull({ ...call, path: args.path, revision: args.revision })
+        if (args.operation === "goal_summaries") return client.vaultGoalSummaries({ ...call, goal: args.goal })
+        return context.search({
           scope,
           sessionId,
           signal,
