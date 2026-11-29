@@ -10,12 +10,16 @@ function stateRoot() {
 }
 
 function assignmentName(repository: string, sessionId: string) {
-  return `${createHash("sha256").update(JSON.stringify([repository, sessionId])).digest("hex")}.json`
+  return `${createHash("sha256")
+    .update(JSON.stringify([repository, sessionId]))
+    .digest("hex")}.json`
 }
 
 export async function readIntentAssignment(repository: string, sessionId: string): Promise<string | undefined> {
   try {
-    const input: unknown = JSON.parse(await readFile(join(stateRoot(), "intent", assignmentName(repository, sessionId)), "utf8"))
+    const input: unknown = JSON.parse(
+      await readFile(join(stateRoot(), "intent", assignmentName(repository, sessionId)), "utf8"),
+    )
     return typeof input === "string" && input.length > 0 ? input : undefined
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined

@@ -87,7 +87,11 @@ describe("probeAtomic", () => {
     expect(probe.executable).toBe(dirs.trusted)
     expect(new Set(cli.requests.map((request) => request.executable))).toEqual(new Set([dirs.trusted]))
     expect(probe.version.text).toBe("0.22.1")
-    expect([probe.compatibility, probe.identity, probe.capabilities]).toEqual(["supported", "present", { mutations: true, recording: true }])
+    expect([probe.compatibility, probe.identity, probe.capabilities]).toEqual([
+      "supported",
+      "present",
+      { mutations: true, recording: true },
+    ])
     expect(probe.currentView).toBe(JSON.parse(readFixture("status-json.txt")).view)
   })
 
@@ -96,10 +100,15 @@ describe("probeAtomic", () => {
     const dirs = layout()
     const configured = makeExecutable(join(dirs.trustedBin, "..", "configured"))
     const cli = cliOutput()
-    const policy = { settings: OmoAtomicSettingsSchema.parse({ enabled: true, binary_path: configured }), authorized: true }
+    const policy = {
+      settings: OmoAtomicSettingsSchema.parse({ enabled: true, binary_path: configured }),
+      authorized: true,
+    }
 
     // when
-    const probe = await probeAtomic(options(cli.spawn, { cwd: dirs.repository, policy, environment: { PATH: dirs.trustedBin } }))
+    const probe = await probeAtomic(
+      options(cli.spawn, { cwd: dirs.repository, policy, environment: { PATH: dirs.trustedBin } }),
+    )
 
     // then
     expect(probe.kind === "ready" ? probe.executable : probe.kind).toBe(configured)
@@ -111,7 +120,9 @@ describe("probeAtomic", () => {
     const cli = cliOutput()
 
     // when
-    const probe = await probeAtomic(options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.repositoryBin } }))
+    const probe = await probeAtomic(
+      options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.repositoryBin } }),
+    )
 
     // then
     expect(unavailableCode(probe)).toBe("binary_missing")
@@ -135,10 +146,9 @@ describe("probeAtomic", () => {
 
     // then
     expect(unavailableCode(oldProbe)).toBe("version_unsupported")
-    expect(newerProbe.kind === "ready" ? [newerProbe.compatibility, newerProbe.capabilities] : newerProbe.kind).toEqual([
-      "degraded",
-      { mutations: false, recording: false },
-    ])
+    expect(newerProbe.kind === "ready" ? [newerProbe.compatibility, newerProbe.capabilities] : newerProbe.kind).toEqual(
+      ["degraded", { mutations: false, recording: false }],
+    )
     expect(unavailableCode(garbledProbe)).toBe("invalid_response")
   })
 
@@ -148,7 +158,9 @@ describe("probeAtomic", () => {
     const cli = cliOutput({ status: exited("", 3, readFixture("not-repository.stderr.txt")) })
 
     // when
-    const probe = await probeAtomic(options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.trustedBin } }))
+    const probe = await probeAtomic(
+      options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.trustedBin } }),
+    )
 
     // then
     expect(unavailableCode(probe)).toBe("not_repository")
@@ -158,11 +170,17 @@ describe("probeAtomic", () => {
     // given
     const dirs = layout()
     const cli = cliOutput({
-      identity: exited(readFixture("identity-whoami-missing.txt"), 0, readFixture("identity-whoami-missing.stderr.txt")),
+      identity: exited(
+        readFixture("identity-whoami-missing.txt"),
+        0,
+        readFixture("identity-whoami-missing.stderr.txt"),
+      ),
     })
 
     // when
-    const probe = await probeAtomic(options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.trustedBin } }))
+    const probe = await probeAtomic(
+      options(cli.spawn, { cwd: dirs.repository, environment: { PATH: dirs.trustedBin } }),
+    )
 
     // then
     expect(probe.kind === "ready" ? probe.identity : probe.kind).toBe("missing")
@@ -176,7 +194,11 @@ describe("probeAtomic", () => {
 
     // when
     const probe = await probeAtomic(
-      options(cli.spawn, { cwd: dirs.repository, platform: "win32", environment: { Path: `relative;${dirs.trustedBin}` } }),
+      options(cli.spawn, {
+        cwd: dirs.repository,
+        platform: "win32",
+        environment: { Path: `relative;${dirs.trustedBin}` },
+      }),
     )
 
     // then

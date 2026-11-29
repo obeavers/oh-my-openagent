@@ -16,7 +16,11 @@ const surface = Type.Object({
 })
 
 const ASSIGNMENT = "omo-atomic:intent"
-const assignment = Type.Object({ type: Type.Literal("custom"), customType: Type.Literal(ASSIGNMENT), data: Type.String() })
+const assignment = Type.Object({
+  type: Type.Literal("custom"),
+  customType: Type.Literal(ASSIGNMENT),
+  data: Type.String(),
+})
 const userMessage = Type.Object({
   type: Type.Literal("message"),
   id: Type.String(),

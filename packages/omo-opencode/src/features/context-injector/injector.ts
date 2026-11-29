@@ -83,7 +83,9 @@ function getSessionIDFromMessageInfo(info: Message): string | undefined {
 export function findLatestContextTarget(messages: readonly MessageWithParts[]) {
   const message = messages.findLast(({ info }) => info.role === "user")
   if (message === undefined || !isRealUserMessage(message)) return undefined
-  const textIndex = message.parts.findIndex((part) => part.type === "text" && part.text.length > 0 && isRealUserTextPart(part))
+  const textIndex = message.parts.findIndex(
+    (part) => part.type === "text" && part.text.length > 0 && isRealUserTextPart(part),
+  )
   return textIndex < 0 ? undefined : { message, textIndex }
 }
 

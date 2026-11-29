@@ -31,7 +31,10 @@ async function defaultClient(home: string, cwd: string) {
     if (value !== undefined) environment[key] = value
   }
   const executable = await resolveAtomicExecutable({
-    cwd, platform: process.platform, binaryPath: undefined, pathValue: environment.PATH ?? environment.Path,
+    cwd,
+    platform: process.platform,
+    binaryPath: undefined,
+    pathValue: environment.PATH ?? environment.Path,
   })
   if (!executable) return
   const binding = { executable, environment, spawn: spawnAtomicProcess }
@@ -52,7 +55,8 @@ export async function resolveAtomicWorkspaceForCwd(input: {
     const atomic = join(home, ".omo", "atomic")
     const worktrees = join(atomic, "wt")
     if (!contains(worktrees, cwd)) {
-      sandbox = await hasSandboxMarker(cwd) || (cwd !== resolve(input.cwd) && await hasSandboxMarker(resolve(input.cwd)))
+      sandbox =
+        (await hasSandboxMarker(cwd)) || (cwd !== resolve(input.cwd) && (await hasSandboxMarker(resolve(input.cwd))))
       return notRegistered()
     }
     const [key, id, tree] = relative(worktrees, cwd).split(sep)
@@ -62,23 +66,40 @@ export async function resolveAtomicWorkspaceForCwd(input: {
     await directory(sandboxDir)
     const marker = Marker.parse(JSON.parse(await readWorkspaceFile(join(sandboxDir, ".atomic-sandbox"))))
     const repository = await realpath(marker.canonical)
-    if (marker.view !== id || marker.canonical !== repository || digest(repository) !== key ||
-        repository === home || contains(repository, atomic) || contains(atomic, repository)) return notRegistered()
+    if (
+      marker.view !== id ||
+      marker.canonical !== repository ||
+      digest(repository) !== key ||
+      repository === home ||
+      contains(repository, atomic) ||
+      contains(atomic, repository)
+    )
+      return notRegistered()
     const state = join(atomic, "state", key)
     for (const path of [atomic, worktrees, sandboxes, dirname(state), state]) {
-      if (!await directory(path)) return notRegistered()
+      if (!(await directory(path))) return notRegistered()
       const info = await lstat(path)
       if (info.uid !== process.getuid?.() || (info.mode & 0o022) !== 0) return notRegistered()
     }
-    const descriptor = AtomicWorkspaceDescriptorSchema.parse(JSON.parse(await readWorkspaceFile(join(state, `${id}.json`))))
-    if (descriptor.workspace_id !== id || descriptor.view !== id || descriptor.source_view === id ||
-        descriptor.target_view === id || descriptor.repository_root !== repository ||
-        descriptor.base_dir !== dirname(sandboxDir) || descriptor.sandbox_dir !== sandboxDir ||
-        descriptor.phase === "cleaned" || descriptor.phase === "cleanup_pending") return notRegistered()
+    const descriptor = AtomicWorkspaceDescriptorSchema.parse(
+      JSON.parse(await readWorkspaceFile(join(state, `${id}.json`))),
+    )
+    if (
+      descriptor.workspace_id !== id ||
+      descriptor.view !== id ||
+      descriptor.source_view === id ||
+      descriptor.target_view === id ||
+      descriptor.repository_root !== repository ||
+      descriptor.base_dir !== dirname(sandboxDir) ||
+      descriptor.sandbox_dir !== sandboxDir ||
+      descriptor.phase === "cleaned" ||
+      descriptor.phase === "cleanup_pending"
+    )
+      return notRegistered()
     sandboxCwd(sandboxDir, descriptor.relative_cwd)
     const owner = await workspaceOwner(descriptor, processOwnerProbe)
     if (owner !== "live" && owner !== "dead") return notRegistered()
-    const client = input.client ?? await defaultClient(home, cwd)
+    const client = input.client ?? (await defaultClient(home, cwd))
     if (!client) return notRegistered()
     const status = await verifiedSandbox(client, descriptor)
     return { kind: "registered" as const, descriptor, status }

@@ -1,16 +1,21 @@
 import { Type, type TProperties } from "@sinclair/typebox"
-import { AtomicError, atomicOperationMutates, type AtomicContextScope, type createAtomicOperations } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicError,
+  atomicOperationMutates,
+  type AtomicContextScope,
+  type createAtomicOperations,
+} from "@oh-my-opencode/atomic-core"
 import type { SenpiExtensionAPI } from "../../extension/types"
 
 const text = Type.String({ minLength: 1 })
 const operation = (...names: readonly string[]) => Type.Union(names.map((name) => Type.Literal(name)))
 const limit = Type.Optional(Type.Integer({ minimum: 1, maximum: 100 }))
-const shape = <T extends TProperties>(value: T) =>
-  Type.Object(value, { additionalProperties: false })
+const shape = <T extends TProperties>(value: T) => Type.Object(value, { additionalProperties: false })
 
 const tools = {
   atomic_vcs: {
-    description: "Inspect Atomic status, diff, log, a recorded change with its provenance, or a view's review candidates.",
+    description:
+      "Inspect Atomic status, diff, log, a recorded change with its provenance, or a view's review candidates.",
     parameters: shape({
       operation: operation("status", "diff", "log", "change", "candidates"),
       limit,
@@ -72,14 +77,20 @@ const tools = {
   },
 } as const
 
-export function registerAtomicTools(pi: SenpiExtensionAPI, session: {
-  readonly mutationRefusal?: "unsupported_platform" | "version_unsupported" | "identity_missing"
-  readonly resolve: (eventContext: unknown, signal?: AbortSignal) => Promise<{
-    readonly scope: AtomicContextScope
-    readonly operations: ReturnType<typeof createAtomicOperations>
-  }>
-  readonly saveAssignment: (intentId: string) => void
-}): void {
+export function registerAtomicTools(
+  pi: SenpiExtensionAPI,
+  session: {
+    readonly mutationRefusal?: "unsupported_platform" | "version_unsupported" | "identity_missing"
+    readonly resolve: (
+      eventContext: unknown,
+      signal?: AbortSignal,
+    ) => Promise<{
+      readonly scope: AtomicContextScope
+      readonly operations: ReturnType<typeof createAtomicOperations>
+    }>
+    readonly saveAssignment: (intentId: string) => void
+  },
+): void {
   for (const [name, tool] of Object.entries(tools)) {
     if (session.mutationRefusal !== undefined && name === "atomic_sync") continue
     pi.registerTool({
