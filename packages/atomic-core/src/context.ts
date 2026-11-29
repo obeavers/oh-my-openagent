@@ -99,9 +99,11 @@ export function createAtomicContextService(options: ContextOptions) {
 
     let pending = generation.pending.get(key)
     if (pending === undefined) {
+      // Atomic 0.22.1 ranks --files only by graph references it does not yet extract; paths as terms do match.
+      const terms = [...(query ? [query] : []), ...files]
       pending = client.vaultContext({
         cwd: scope.cwd,
-        query: query ? [query] : undefined,
+        query: terms.length === 0 ? undefined : terms,
         intentId,
         files,
         limit,
