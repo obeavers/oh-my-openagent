@@ -312,6 +312,8 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
           recordingEnabled: activeAtomic.settings.recording.enabled && isHookEnabled("atomic-recording"),
           teamIsolationEnabled: pluginConfig.team_mode?.enabled,
         })
+    const atomicWhy = activeAtomic === undefined ? undefined
+      : (await import("../features/atomic/why-injector")).createOpenCodeWhyInjector(activeAtomic, input.directory)
     const safeHookEnabled = pluginConfig.experimental?.safe_hook_creation ?? true
 
     const firstMessageVariantGate = deps.createFirstMessageVariantGate()
@@ -358,6 +360,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
       hooks,
       tools: toolsResult.filteredTools,
       ...(atomicHooks === undefined ? {} : { atomicHooks }),
+      ...(atomicWhy === undefined ? {} : { atomicWhy }),
     })
     const atomicCleanup = atomicHooks === undefined ? undefined : { shutdown: atomicHooks.dispose }
     if (atomicCleanup !== undefined) registerManagerForCleanup(atomicCleanup)

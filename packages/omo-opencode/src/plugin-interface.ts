@@ -1,6 +1,7 @@
 import type { PluginContext, PluginInterface, ToolsRecord } from "./plugin/types"
 import type { OhMyOpenCodeConfig } from "./config"
 import type { OpenCodeAtomicHooks } from "./features/atomic/hooks"
+import type { createOpenCodeWhyInjector } from "./features/atomic/why-injector"
 
 import { applyAgentVariant } from "./shared/agent-variant"
 import { createChatParamsHandler } from "./plugin/chat-params"
@@ -37,6 +38,7 @@ export function createPluginInterface(args: {
   hooks: CreatedHooks
   tools: ToolsRecord
   atomicHooks?: OpenCodeAtomicHooks
+  atomicWhy?: ReturnType<typeof createOpenCodeWhyInjector>
 }): PluginInterface {
   const { ctx, pluginConfig, firstMessageVariantGate, managers, hooks, tools } = args
   const toolSnippets = Object.fromEntries(
@@ -51,7 +53,9 @@ export function createPluginInterface(args: {
     hooks,
   })
   const chatMessage = createChatMessageHandler({ ctx, pluginConfig, firstMessageVariantGate, hooks })
-  const toolBefore = createToolExecuteBeforeHandler({ ctx, hooks, backgroundManager: managers.backgroundManager })
+  const toolBefore = createToolExecuteBeforeHandler({
+    ctx, hooks, backgroundManager: managers.backgroundManager, atomicWhy: args.atomicWhy?.before,
+  })
   const toolAfter = createToolExecuteAfterHandler({ ctx, hooks })
   const { atomicHooks } = args
 
@@ -139,6 +143,7 @@ export function createPluginInterface(args: {
 
     event: async (input) => {
       atomicHooks?.onEvent(input.event)
+      if (input.event.type === "session.deleted") args.atomicWhy?.forget(input.event.properties.info.id)
       sessionToolPermissions.observe(input)
       await handleEvent(input)
     },
@@ -159,6 +164,7 @@ export function createPluginInterface(args: {
     "tool.execute.after": atomicHooks === undefined ? toolAfter : async (input, output) => {
       await atomicHooks.afterTool(input, output)
       await toolAfter(input, output)
+      await args.atomicWhy?.after(input, output)
     },
   }
 }
