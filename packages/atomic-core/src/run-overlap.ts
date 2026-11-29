@@ -11,7 +11,8 @@ import type { WorkspaceStore } from "./workspace-store"
 import { RunMergeConflict } from "./run-materialization"
 // Atomic 0.22.1 can exit zero and materialize order markers even without --allow-conflicts.
 // A conflict keeps the fork for the remediation brief; every other outcome removes it, and
-// Atomic refuses to delete a view a working copy still selects, so the checkout is released first.
+// Atomic refuses to delete a view a working copy still selects, so the checkout is released first,
+// forcibly, because a fork that failed before rematerialization still holds unrecorded changes.
 export async function previewOverlap(
   client: AtomicClient,
   store: WorkspaceStore,
@@ -36,7 +37,7 @@ export async function previewOverlap(
   } finally {
     if (!keep) {
       if (created) {
-        await commands.releaseSandboxView({ cwd, view: target.view })
+        await commands.discardSandboxView({ cwd, view: target.view })
         await commands.viewDelete({ cwd: item.repository_root, view })
       }
       await rm(base, { recursive: true, force: true })

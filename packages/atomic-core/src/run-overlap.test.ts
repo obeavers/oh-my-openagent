@@ -37,7 +37,7 @@ function harness(options: { readonly listedRoot?: string; readonly conflict?: st
     async conflicts() {
       return options.conflict ? [options.conflict] : []
     },
-    async releaseSandboxView(call: { view: string }) {
+    async discardSandboxView(call: { view: string }) {
       calls.push(`release ${call.view}`)
     },
     async viewDelete(call: { cwd: string; view: string }) {
