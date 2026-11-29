@@ -26,6 +26,9 @@ async function makePackagedPlugin(): Promise<string> {
     "export const createTaskComponent = () => ({})\n",
   )
   await writeFixtureFile(join(pluginPath, "extensions", "omo-computer-use.js"), "export {}\n")
+  await writeFixtureFile(join(pluginPath, "extensions", "omo-atomic.js"), "export {}\n")
+  await writeFixtureFile(join(pluginPath, "extensions", "omo-atomic-broker.js"), "export {}\n")
+  await writeFixtureFile(join(pluginPath, "extensions", "atomic", "omo-atomic", "SKILL.md"), "# omo-atomic\n")
   await writeFixtureFile(join(pluginPath, "extensions", "omo-memory-doctor.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "omo-memory-memfs.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "omo-memory-palace.js"), "export {}\n")

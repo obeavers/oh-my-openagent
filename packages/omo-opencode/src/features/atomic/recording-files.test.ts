@@ -30,7 +30,11 @@ describe("createOpenCodeRecordingFiles", () => {
         { dirty: ["a.txt"], files: { "a.txt": "after" }, scope_version: 1, view: "dev" },
       ]
       const client = unsafeTestValue<AtomicClient>({
-        openCodeFileSnapshot: async () => snapshots.shift()!,
+        openCodeFileSnapshot: async () => {
+          const next = snapshots.shift()
+          if (next === undefined) throw new Error("unexpected extra snapshot read")
+          return next
+        },
       })
 
       await files.before(client, session, { id: "c1", tool: "write", args: { filePath: "a.txt" } })
@@ -57,7 +61,11 @@ describe("createOpenCodeRecordingFiles", () => {
         { dirty: [], files: {}, scope_version: 1, view: "dev" },
       ]
       const client = unsafeTestValue<AtomicClient>({
-        openCodeFileSnapshot: async () => snapshots.shift()!,
+        openCodeFileSnapshot: async () => {
+          const next = snapshots.shift()
+          if (next === undefined) throw new Error("unexpected extra snapshot read")
+          return next
+        },
       })
 
       await files.before(client, session, { id: "c1", tool: "apply_patch", args: "*** Delete File: a.txt\n" })

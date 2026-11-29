@@ -56,6 +56,11 @@ describe("team runtime atomic teardown", () => {
     const settings = taskSettings()
     const base = new FakeTeamManager()
     const descriptor: AtomicWorkspaceDescriptor = {
+      schema_version: 1,
+      provider: "atomic",
+      lease_seconds: 60,
+      base_state: "initial",
+      operation_id: "operation-1",
       workspace_id: "atomic-0123456789abcdef0123456789abcdef",
       view: "atomic-0123456789abcdef0123456789abcdef",
       source_view: "dev",
@@ -108,8 +113,10 @@ describe("team runtime atomic teardown", () => {
       parent_session_id: "lead-session",
       depth: 1,
     })
-    const alphaTaskId = created.memberTaskIds.alpha!
-    const alphaRec = manager.get(alphaTaskId)!
+    const alphaTaskId = created.memberTaskIds.alpha
+    if (alphaTaskId === undefined) throw new Error("alpha member task was not created")
+    const alphaRec = manager.get(alphaTaskId)
+    if (alphaRec === undefined) throw new Error("alpha member task record is missing")
     Object.assign(alphaRec, {
       workspace: {
         provider: "atomic",

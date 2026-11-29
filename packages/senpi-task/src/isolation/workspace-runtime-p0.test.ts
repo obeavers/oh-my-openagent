@@ -159,6 +159,7 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
         },
       })
 
+      if (manager.startAtomicRun === undefined) throw new Error("the manager exposes no Atomic run service")
       expect(await manager.startAtomicRun("lead-1", "run-0", "teams", 0)).toBeUndefined()
     } finally {
       await atomic.dispose()
@@ -169,7 +170,7 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
     const fixture = tempGitRepo()
     const atomic = await workspaceFixture()
     const runner = new WritingRunner()
-    runner.childPid = spawnSync(process.execPath, ["-e", "process.exit(0)"]).pid!
+    runner.childPid = spawnSync(process.execPath, ["-e", "process.exit(0)"]).pid
     const settledCalls: Array<{ id: string; integrated: boolean }> = []
     try {
       const fakeService = {
@@ -208,6 +209,9 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
         },
       })
 
+      if (manager.startAtomicRun === undefined || manager.finishAtomicRun === undefined)
+        throw new Error("the manager exposes no Atomic run service")
+      if (manager.endTeamWorkspace === undefined) throw new Error("the manager exposes no team workspace teardown")
       const runView = await manager.startAtomicRun("lead-session", "team-run-1", "teams", 2)
       expect(runView).toBeDefined()
 
@@ -237,8 +241,13 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
 
       // Mark one as healthy resident that gets cancelled (simulating cancelTask during deleteTeam/shutdown),
       // and the other as having a failure_kind.
-      const healthyDesc = store.load(healthy.task_id)!.workspace!.descriptor
-      const failedDesc = store.load(failed.task_id)!.workspace!.descriptor
+      const descriptorOf = (taskId: string) => {
+        const workspace = store.load(taskId)?.workspace
+        if (workspace === undefined) throw new Error(`task ${taskId} has no workspace`)
+        return workspace.descriptor
+      }
+      const healthyDesc = descriptorOf(healthy.task_id)
+      const failedDesc = descriptorOf(failed.task_id)
       await atomic.writeChange(healthyDesc.workspace_id, store.load(healthy.task_id)?.child_session_id)
       await atomic.writeChange(failedDesc.workspace_id, store.load(failed.task_id)?.child_session_id)
 

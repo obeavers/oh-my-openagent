@@ -182,9 +182,9 @@ describe("P0-3 workspace completion with team_mode disabled", () => {
       },
       descriptor,
     )
-    expect(lane).toBeDefined()
+    if (lane === undefined) throw new Error("workspace recording lane was not bound")
     try {
-      await lane!.settleDeletedTask()
+      await lane.settleDeletedTask()
       expect(calls).toEqual(expected)
     } finally {
       closeWorkspaceRecording(sessionId)
