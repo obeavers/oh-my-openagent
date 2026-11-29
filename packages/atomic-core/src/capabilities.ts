@@ -35,6 +35,7 @@ const helpProbes = {
   intent_new: ["intent new", "--kind"],
   intent_update: ["intent update", "--status"],
   intent_attest: ["intent attest", "<ID>"],
+  vault_goal_start: ["vault goal start", "--name", "--intent"],
 } as const
 
 const capabilityNames = [

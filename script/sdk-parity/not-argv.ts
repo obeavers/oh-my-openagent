@@ -14,6 +14,7 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
       "--executor",
       "--expires",
       "--from",
+      "--intent",
       "--request",
       "--run-id",
       "--short",

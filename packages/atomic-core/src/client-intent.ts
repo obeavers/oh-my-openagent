@@ -68,6 +68,7 @@ export function createIntentOperations(run: AtomicRunner, contracts: AtomicContr
           operation: "vault goal start",
           args: ["vault", "goal", "start", `--name=omo-${call.sessionId}`, `--intent=${call.id}`],
           mutation: true,
+          capability: "vault_goal_start",
           timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS,
         },
         call,
