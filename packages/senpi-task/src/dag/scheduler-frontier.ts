@@ -20,7 +20,7 @@ import { admitFrontier } from "./scheduler-admission"
 import { predecessorWorkspace } from "./atomic-integration"
 import { runRevivalFences } from "./scheduler-pending-revival"
 import { settleOne } from "./scheduler-task-attachment"
-import type { DagNode, DagNodeId } from "./types"
+import type { DagNode, DagNodeId, DagPromotion } from "./types"
 import type { DagRunRecordV1 } from "./manager"
 
 export async function runFrontier(context: SchedulerContext): Promise<DagRunRecordV1> {
@@ -78,17 +78,18 @@ export async function runFrontier(context: SchedulerContext): Promise<DagRunReco
   } else {
     const counts = countNodes(snapshot.nodes)
     if (snapshot.atomic_run_view) {
-      let promotion: import("./types").DagPromotion = "indeterminate"
+      let promotion: DagPromotion = "indeterminate"
       try {
-        const workspaces = snapshot.nodes.map((node) =>
-          predecessorWorkspace(snapshot, node.id, (id) => context.taskManager.get(id)),
-        )
-        promotion =
-          (await context.taskManager.finishAtomicRun?.({
-            sessionId: snapshot.parentSessionId,
-            runId: snapshot.runId,
-            workspaces,
-          })) ?? "indeterminate"
+        // A cancelled or skipped node leaves a partial run view: only a human may promote it.
+        promotion = snapshot.nodes.every((node) => node.state === "completed")
+          ? ((await context.taskManager.finishAtomicRun?.({
+              sessionId: snapshot.parentSessionId,
+              runId: snapshot.runId,
+              workspaces: snapshot.nodes.map((node) =>
+                predecessorWorkspace(snapshot, node.id, (id) => context.taskManager.get(id)),
+              ),
+            })) ?? "indeterminate")
+          : "review_required"
       } catch (error) {
         if (!(error instanceof Error)) throw error
         context.journal.append({
@@ -97,7 +98,7 @@ export async function runFrontier(context: SchedulerContext): Promise<DagRunReco
         })
       }
       if (context.suspended || context.cancellationStarted) return cancelledSnapshot(context)
-      context.journal.append({ type: "dag.run.completed", counts, atomic_promotion: promotion })
+      context.journal.append(dagRunCompletedEvent({ counts, atomic_promotion: promotion }))
     } else context.journal.append(dagRunCompletedEvent({ counts }))
   }
   return context.journal.snapshot()

@@ -141,10 +141,11 @@ export type DagNodeError = {
 }
 
 export type { DagDiagnostic, DagHeldTrigger, DagHeldTriggerFact } from "./diagnostic-types"
+import type { DagIntegrationReceipt } from "./atomic-integration"
 import type { DagDiagnostic, DagHeldTrigger } from "./diagnostic-types"
 
 export type DagNode = {
-  readonly atomic_receipt?: import("./atomic-integration").DagIntegrationReceipt
+  readonly atomic_receipt?: DagIntegrationReceipt
   readonly intent_id?: string
   readonly id: DagNodeId
   readonly label?: string

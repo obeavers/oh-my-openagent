@@ -1,4 +1,5 @@
 import type { TaskStartFailureKind } from "../state/start-failure"
+import type { DagIntegrationReceipt } from "./atomic-integration"
 import type {
   DagNodeId,
   DagRunId,
@@ -7,6 +8,7 @@ import type {
   DagNodeError,
   DagDiagnostic,
   DagEventLane,
+  DagPromotion,
 } from "./types"
 import type { PausedDagEvent } from "./paused-events"
 
@@ -82,7 +84,7 @@ export type DagRunEventPayload =
   | {
       readonly type: "dag.run.completed"
       readonly counts: DagNodeCounts
-      readonly atomic_promotion?: import("./types").DagPromotion
+      readonly atomic_promotion?: DagPromotion
     }
   | {
       readonly type: "dag.run.failed"
@@ -106,7 +108,7 @@ export type DagRunEventPayload =
       readonly from: DagNodeState
       readonly to: DagNodeState
       readonly reason: DagNodeTransitionReason
-      readonly atomic_receipt?: import("./atomic-integration").DagIntegrationReceipt
+      readonly atomic_receipt?: DagIntegrationReceipt
       readonly atomic_error?: DagNodeError
     }
   | {

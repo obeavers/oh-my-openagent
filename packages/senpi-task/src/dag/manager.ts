@@ -34,6 +34,7 @@ import type {
   DagNodeCounts,
   DagNodeId,
   DagNodeState,
+  DagPromotion,
   DagRunEvent,
   DagRunEventPayload,
   DagRunId,
@@ -129,7 +130,7 @@ export type { AmendRecord } from "./types"
 export type DagRunRecordV1 = DagJournalCheckpoint & {
   readonly intent_id?: string
   readonly atomic_run_view?: string
-  readonly atomic_promotion?: import("./types").DagPromotion
+  readonly atomic_promotion?: DagPromotion
   readonly guidance?: readonly Guidance[]
   readonly retryOnResume?: readonly DagNodeId[]
   readonly cancelRequestedNodes?: readonly DagNodeId[]

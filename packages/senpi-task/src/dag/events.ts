@@ -1,3 +1,4 @@
+import type { DagIntegrationReceipt } from "./atomic-integration"
 import type {
   DagDiagnostic,
   DagEventLane,
@@ -6,6 +7,7 @@ import type {
   DagNodeId,
   DagNodeState,
   DagNodeTransitionReason,
+  DagPromotion,
   DagRunEventPayload,
   DagRunId,
 } from "./types"
@@ -87,8 +89,15 @@ export function dagRunResumedEvent(input: { generation: number }): DagRunEventPa
   return { type: "dag.run.resumed", generation: input.generation }
 }
 
-export function dagRunCompletedEvent(input: { counts: DagNodeCounts }): DagRunEventPayload {
-  return { type: "dag.run.completed", counts: input.counts }
+export function dagRunCompletedEvent(input: {
+  counts: DagNodeCounts
+  atomic_promotion?: DagPromotion
+}): DagRunEventPayload {
+  return {
+    type: "dag.run.completed",
+    counts: input.counts,
+    ...(input.atomic_promotion ? { atomic_promotion: input.atomic_promotion } : {}),
+  }
 }
 
 export function dagRunFailedEvent(input: { error: DagNodeError; counts: DagNodeCounts }): DagRunEventPayload {
@@ -114,7 +123,7 @@ export function dagNodeTransitionedEvent(input: {
   from: DagNodeState
   to: DagNodeState
   reason: DagNodeTransitionReason
-  atomic_receipt?: import("./atomic-integration").DagIntegrationReceipt
+  atomic_receipt?: DagIntegrationReceipt
   atomic_error?: DagNodeError
 }): DagRunEventPayload {
   return {

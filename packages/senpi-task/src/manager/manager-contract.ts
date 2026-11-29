@@ -1,4 +1,5 @@
 import type { DagTaskOwner, DagTaskOwnerKey, DagTaskOwnerScope, OwnedStartResult } from "../dag/owner"
+import type { DagPromotion } from "../dag/types"
 import type { ResumeCredential } from "../pause/admission-barrier"
 import type { PauseParticipant } from "../pause/registry"
 import type { LiveRunStats, TaskRecord, TaskRunStats } from "../state"
@@ -30,7 +31,7 @@ export type TaskManager = {
     readonly sessionId: string
     readonly runId: string
     readonly workspaces: readonly string[]
-  }): Promise<import("../dag/types").DagPromotion>
+  }): Promise<DagPromotion>
   recoverAtomicCompletion?(record: TaskRecord): Promise<TaskRecord>
   atomicTeamIsolation?(sessionId: string): Promise<boolean>
   endTeamWorkspace?(taskId: string): Promise<void>
