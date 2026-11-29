@@ -232,6 +232,7 @@ describe("validatePluginConfig", () => {
           lease_seconds: 3600,
           promotion: "manual",
         },
+        git_bridge: { enabled: false },
         displacement: { git_master: false, memory_recall: true, memory_tool: true },
       })
     })

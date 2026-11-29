@@ -131,6 +131,7 @@ describe("loadOmoConfig atomic authorization", () => {
         lease_seconds: 86_400,
         promotion: "manual",
       },
+      git_bridge: { enabled: false },
       displacement: { memory_recall: true, memory_tool: true, git_master: false },
     })
   })
@@ -180,11 +181,19 @@ describe("loadOmoConfig atomic authorization", () => {
     expect(result.diagnostics.map((diagnostic) => diagnostic.issuePaths)).toEqual([["atomic.binary_path"]])
   })
 
-  test("#given user and project displacement settings #when loading a Senpi profile #then only user settings apply", () => {
+  test("#given user and project displacement and git bridge settings #when loading a Senpi profile #then only user settings apply", () => {
     // given
     const fixture = makeFixture(
       { atomic: { enabled: true, displacement: { memory_tool: false } } },
-      { profiles: { work: { "[native]": { atomic: { displacement: { memory_tool: true, git_master: true } } } } } },
+      {
+        profiles: {
+          work: {
+            "[native]": {
+              atomic: { displacement: { memory_tool: true, git_master: true }, git_bridge: { enabled: true } },
+            },
+          },
+        },
+      },
     )
 
     // when
@@ -192,11 +201,17 @@ describe("loadOmoConfig atomic authorization", () => {
 
     // then
     expect(result.config.atomic?.displacement).toEqual({ memory_tool: false, memory_recall: true, git_master: false })
+    expect(result.config.atomic?.git_bridge).toEqual({ enabled: false })
     expect(result.diagnostics).toEqual([
       expect.objectContaining({
         kind: "unauthorized-setting",
         path: fixture.projectFile,
         issuePaths: ["profiles.work.[native].atomic.displacement"],
+      }),
+      expect.objectContaining({
+        kind: "unauthorized-setting",
+        path: fixture.projectFile,
+        issuePaths: ["profiles.work.[native].atomic.git_bridge"],
       }),
     ])
   })
