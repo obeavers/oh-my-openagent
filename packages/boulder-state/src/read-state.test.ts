@@ -1,13 +1,14 @@
 /// <reference path="../../../bun-test.d.ts" />
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import * as fs from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, onTestFinished, test } from "bun:test"
+import { describe, expect, onTestFinished, spyOn, test } from "bun:test"
 
 import type { BoulderState, BoulderWorkState } from "./types"
 import { getWorkForSession, readBoulderState } from "./storage/read-state"
-import { createBoulderState, writeBoulderState } from "./storage/write-state"
+import { addBoulderWork, createBoulderState, writeBoulderState } from "./storage/write-state"
 import { normalizeSessionId } from "./storage/shared"
 
 function createTempDirectory(): string {
@@ -72,6 +73,56 @@ describe("readBoulderState", () => {
       expect(work?.intent_id).toBe(intentId)
       expect(Object.hasOwn(work ?? {}, "intent_id")).toBe(intentId !== undefined)
     })
+  test("#given works with and without an intent #when the active work changes #then the mirror carries only the active intent", () => {
+    // given
+    const directory = createTempDirectory()
+    writeBoulderState(directory, createBoulderState("first.md", "session", undefined, undefined, "intent-1"))
+    const withIntent = readBoulderState(directory)
+
+    // when
+    addBoulderWork(directory, { planPath: "second.md", sessionId: "session" })
+    const withoutIntent = readBoulderState(directory)
+
+    // then
+    expect(withIntent?.intent_id).toBe("intent-1")
+    expect(withoutIntent?.intent_id).toBeUndefined()
+  })
+  test("#given a legacy mirror-only state with an intent #when its work is read #then the intent survives", () => {
+    // given
+    const directory = createTempDirectory()
+    writeState(directory, {
+      active_plan: "plan.md",
+      plan_name: "plan",
+      started_at: "2026-11-01T00:00:00.000Z",
+      session_ids: ["opencode:session"],
+      intent_id: "legacy-intent",
+    })
+
+    // when
+    const work = getWorkForSession(directory, "session")
+
+    // then
+    expect(work?.intent_id).toBe("legacy-intent")
+  })
+  test("#given a write torn by a full disk #when the state is replaced #then the previous state stays readable", () => {
+    // given
+    const directory = createTempDirectory()
+    writeBoulderState(directory, createBoulderState("plan.md", "session"))
+    const torn = spyOn(fs, "writeFileSync").mockImplementation((path, data) => {
+      torn.mockRestore()
+      fs.writeFileSync(path, String(data).slice(0, 10))
+      throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" })
+    })
+    onTestFinished(() => torn.mockRestore())
+
+    // when
+    const written = writeBoulderState(directory, createBoulderState("next.md", "session"))
+
+    // then
+    expect(written).toBe(false)
+    expect(readBoulderState(directory)?.active_plan).toBe("plan.md")
+    expect(readdirSync(join(directory, ".omo")).sort()).toEqual([".gitignore", "boulder.json"])
+  })
   test("#given no boulder file #when reading state #then null is returned", () => {
     // given
     const directory = createTempDirectory()
