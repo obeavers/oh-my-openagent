@@ -157,12 +157,44 @@ export function createAtomicToolsRecord(
       },
     ),
     atomic_sync: define("atomic_sync", "Synchronize the Atomic vault index.", {}),
-    atomic_intent: define("atomic_intent", "Inspect or update Atomic vault intents.", {
-      operation: schema.enum(["new", "show", "list", "validate", "attest", "start", "submit_review"]),
-      title: text.optional(),
-      intent_id: text.optional(),
-      kind: schema.enum(["feature", "review", "bug", "chore", "remediation"]).optional(),
-    }),
+    atomic_intent: define(
+      "atomic_intent",
+      "Author or inspect Atomic intents, or prepare an independent human review. Never signs.",
+      {
+        operation: schema.enum([
+          "new",
+          "author",
+          "show",
+          "list",
+          "validate",
+          "attest",
+          "start",
+          "submit_review",
+          "review",
+          "done",
+        ]),
+        title: text.optional(),
+        intent_id: text.optional(),
+        kind: schema.enum(["feature", "review", "bug", "chore", "remediation"]).optional(),
+        why: text.optional(),
+        criteria: list.optional(),
+        tasks: schema
+          .array(
+            schema.object({
+              text,
+              criteria: schema.array(schema.number().int().positive()).describe("One-based criterion indices"),
+              files: list,
+            }),
+          )
+          .optional(),
+        refs: schema.array(schema.object({ to: text, edge: text })).optional(),
+        informed_by: list.optional(),
+        review: text.describe("Canonical urn:atomic:intent:<ULID> of the work to review").optional(),
+        reviewer: text.describe("Name of the independent human reviewer's local Atomic identity").optional(),
+        view: text.optional(),
+        into: text.optional(),
+      },
+    ),
     atomic_memory: define(
       "atomic_memory",
       "Create and attest one Atomic vault memory, or list, show or verify existing ones.",
