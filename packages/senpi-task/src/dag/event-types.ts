@@ -74,11 +74,16 @@ export type DagRunEventPayload =
       readonly definitionFingerprint: string
       readonly nodeCount: number
       readonly edgeCount: number
+      readonly atomic_run_view?: string
     }
   | { readonly type: "dag.run.started"; readonly generation: number }
   | { readonly type: "dag.run.paused"; readonly reason?: string; readonly pauseSeq?: number }
   | { readonly type: "dag.run.resumed"; readonly generation: number }
-  | { readonly type: "dag.run.completed"; readonly counts: DagNodeCounts }
+  | {
+      readonly type: "dag.run.completed"
+      readonly counts: DagNodeCounts
+      readonly atomic_promotion?: import("./types").DagPromotion
+    }
   | {
       readonly type: "dag.run.failed"
       readonly error: DagNodeError
@@ -101,6 +106,8 @@ export type DagRunEventPayload =
       readonly from: DagNodeState
       readonly to: DagNodeState
       readonly reason: DagNodeTransitionReason
+      readonly atomic_receipt?: import("./atomic-integration").DagIntegrationReceipt
+      readonly atomic_error?: DagNodeError
     }
   | {
       readonly type: "dag.node.task-attached"

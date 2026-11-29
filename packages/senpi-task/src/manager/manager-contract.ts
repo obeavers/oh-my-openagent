@@ -26,6 +26,12 @@ export type TaskManager = {
   findTaskByChildSession?(sessionId: string): TaskRecord | undefined
   start(spec: ManagerStartSpec): Promise<StartResult>
   startAtomicRun?(sessionId: string, runId: string, kind: "tasks" | "teams"): Promise<string | undefined>
+  finishAtomicRun?(run: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly workspaces: readonly string[]
+  }): Promise<import("../dag/types").DagPromotion>
+  recoverAtomicCompletion?(record: TaskRecord): Promise<TaskRecord>
   atomicTeamIsolation?(sessionId: string): Promise<boolean>
   endTeamWorkspace?(taskId: string): Promise<void>
   // Settles once the task's in-flight launch settles (a `starting` result keeps launching, #10042).

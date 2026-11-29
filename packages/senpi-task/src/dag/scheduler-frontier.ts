@@ -17,6 +17,7 @@ import {
 } from "./scheduler-context"
 import { cancelledSnapshot, disposeSupersededChildren, supersededChildren } from "./scheduler-cancellation"
 import { admitFrontier } from "./scheduler-admission"
+import { predecessorWorkspace } from "./atomic-integration"
 import { runRevivalFences } from "./scheduler-pending-revival"
 import { settleOne } from "./scheduler-task-attachment"
 import type { DagNode, DagNodeId } from "./types"
@@ -75,7 +76,29 @@ export async function runFrontier(context: SchedulerContext): Promise<DagRunReco
     const error = failed.error ?? nodeError(failed.id, "start_failed", "DAG node failed", context.now)
     context.journal.append(dagRunFailedEvent({ error, counts: countNodes(snapshot.nodes) }))
   } else {
-    context.journal.append(dagRunCompletedEvent({ counts: countNodes(snapshot.nodes) }))
+    const counts = countNodes(snapshot.nodes)
+    if (snapshot.atomic_run_view) {
+      let promotion: import("./types").DagPromotion = "indeterminate"
+      try {
+        const workspaces = snapshot.nodes.map((node) =>
+          predecessorWorkspace(snapshot, node.id, (id) => context.taskManager.get(id)),
+        )
+        promotion =
+          (await context.taskManager.finishAtomicRun?.({
+            sessionId: snapshot.parentSessionId,
+            runId: snapshot.runId,
+            workspaces,
+          })) ?? "indeterminate"
+      } catch (error) {
+        if (!(error instanceof Error)) throw error
+        context.journal.append({
+          type: "dag.diagnostic.added",
+          diagnostic: { kind: "run_flag", message: error.message, at: new Date(context.now()).toISOString() },
+        })
+      }
+      if (context.suspended || context.cancellationStarted) return cancelledSnapshot(context)
+      context.journal.append({ type: "dag.run.completed", counts, atomic_promotion: promotion })
+    } else context.journal.append(dagRunCompletedEvent({ counts }))
   }
   return context.journal.snapshot()
 }

@@ -56,6 +56,7 @@ export function dagRunCreatedEvent(input: {
   definitionFingerprint: string
   nodeCount: number
   edgeCount: number
+  atomic_run_view?: string
 }): DagRunEventPayload {
   return {
     type: "dag.run.created",
@@ -64,6 +65,7 @@ export function dagRunCreatedEvent(input: {
     definitionFingerprint: input.definitionFingerprint,
     nodeCount: input.nodeCount,
     edgeCount: input.edgeCount,
+    ...(input.atomic_run_view ? { atomic_run_view: input.atomic_run_view } : {}),
   }
 }
 
@@ -112,6 +114,8 @@ export function dagNodeTransitionedEvent(input: {
   from: DagNodeState
   to: DagNodeState
   reason: DagNodeTransitionReason
+  atomic_receipt?: import("./atomic-integration").DagIntegrationReceipt
+  atomic_error?: DagNodeError
 }): DagRunEventPayload {
   return {
     type: "dag.node.transitioned",
@@ -119,6 +123,8 @@ export function dagNodeTransitionedEvent(input: {
     from: input.from,
     to: input.to,
     reason: input.reason,
+    ...(input.atomic_receipt ? { atomic_receipt: input.atomic_receipt } : {}),
+    ...(input.atomic_error ? { atomic_error: input.atomic_error } : {}),
   }
 }
 

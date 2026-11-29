@@ -1,5 +1,6 @@
 // allow: SIZE_OK - recovery keeps lease claiming, node reconciliation, and resumed frontier admission in one crash-safety boundary.
 import * as fs from "node:fs"
+import { atomicCompletion } from "./atomic-integration"
 import { join } from "node:path"
 import type { ResumeCredential } from "../pause/admission-barrier"
 import type { DagScheduler } from "./scheduler"
@@ -300,6 +301,31 @@ async function reconcileNodes(
     }
     let task = resolved.kind === "task" ? resolved.task : undefined
     if (task !== undefined && observed.taskId !== task.task_id) attachTask(journal, observed.id, task.task_id)
+    if (
+      task?.workspace?.settling_epoch !== undefined &&
+      journal.snapshot().atomic_run_view &&
+      context.taskManager.recoverAtomicCompletion
+    ) {
+      try {
+        task = await context.taskManager.recoverAtomicCompletion(task)
+      } catch (error) {
+        if (!(error instanceof Error)) throw error
+        failNode(journal, observed.id, "task_error", error.message, context.now, pendingErrors)
+        continue
+      }
+    }
+    if (resolved.kind === "start" && journal.snapshot().atomic_run_view) {
+      // A claim with no child must go through normal run-view admission after recovery.
+      journal.append(
+        dagNodeTransitionedEvent({
+          nodeId: observed.id,
+          from: observed.state,
+          to: "pending",
+          reason: { kind: "resumed" },
+        }),
+      )
+      continue
+    }
     if (resolved.kind === "start") {
       const result = await context.taskManager.startOwned(
         {
@@ -329,7 +355,7 @@ async function reconcileNodes(
     if (task === undefined) {
       const taskId = observed.taskId
       const result = readDagNodeResult({ store: context.store, runId: journal.snapshot().runId, nodeId: observed.id })
-      if (result !== null) {
+      if (result !== null && !journal.snapshot().atomic_run_view) {
         reusedOutputs.set(observed.id, result.output)
         transition(journal, observed.id, "completed", pendingErrors)
         continue
@@ -461,6 +487,21 @@ function foldTaskOutcome(
   }
   if (task.status === "completed") {
     pendingTerminalResults.set(nodeId, { record: task })
+    const run = journal.snapshot()
+    if (run.atomic_run_view) {
+      const event = atomicCompletion(run, nodeById(run, nodeId), task)
+      if (event) journal.append(event)
+      else
+        failNode(
+          journal,
+          nodeId,
+          "task_error",
+          "Atomic child has no verified integration receipt.",
+          context.now,
+          pendingErrors,
+        )
+      return
+    }
     transition(journal, nodeId, "completed", pendingErrors)
     return
   }
@@ -525,9 +566,9 @@ function transition(
       from: node.state,
       to,
       reason: transitionReason(to),
+      ...(journal.snapshot().atomic_run_view && to === "failed" ? { atomic_error: pendingErrors.get(nodeId) } : {}),
     }),
   )
-  void pendingErrors
 }
 
 function transitionReason(to: "completed" | "failed" | "running"): DagNodeTransitionReason {
