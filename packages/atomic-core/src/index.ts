@@ -92,7 +92,7 @@ export {
   type AtomicReadyProbe,
 } from "./probe"
 export { locateAtomicRepository } from "./repository-locator"
-export { atomicEnvironment } from "./environment"
+export { atomicEnvironment, atomicHome } from "./environment"
 export { resolveAtomicExecutable } from "./executable"
 export { workspaceCommands } from "./client-workspace"
 export { ATOMIC_ERROR_CODES } from "./errors"

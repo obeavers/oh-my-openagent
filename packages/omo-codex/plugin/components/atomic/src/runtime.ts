@@ -92,7 +92,7 @@ export async function runAtomicHook(
     )
       return ""
     if (event === "UserPromptSubmit" && (previous?.ended || (turnId && previous?.seen.includes(turnId)))) return ""
-    const { backend, scope } = await scopeFor(cwd, policy, invocation)
+    const { backend, probe, scope } = await scopeFor(cwd, policy, invocation)
     const sameRepository = previous?.repository === scope.repository
     const sameCheckout = sameRepository && previous.cwd === cwd
     const state: SessionState = {

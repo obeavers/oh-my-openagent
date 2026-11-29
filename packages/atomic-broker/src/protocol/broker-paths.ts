@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { realpath } from "node:fs/promises"
 import { isAbsolute, join, relative, resolve, sep, dirname, basename } from "node:path"
-import { AtomicError } from "@oh-my-opencode/atomic-core"
+import { AtomicError, atomicHome } from "@oh-my-opencode/atomic-core"
 import { daemonEndpointPaths } from "@oh-my-opencode/daemon-core"
 const inside = (base: string, path: string) => {
   const part = relative(base, path)
@@ -22,7 +22,7 @@ export async function brokerPaths(input: {
   environment: Readonly<Record<string, string>>
 }) {
   const env = input.environment,
-    home = await realpath(env.HOME ?? env.USERPROFILE),
+    home = await realpath(atomicHome(env)),
     repository = await realpath(input.repository)
   const base = env.OMO_ATOMIC_BROKER_DIR ?? join(home, ".omo", "atomic-broker")
   if (!isAbsolute(base)) throw unsafe()

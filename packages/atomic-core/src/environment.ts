@@ -1,3 +1,5 @@
+import { AtomicError } from "./errors"
+
 const ATOMIC_ENVIRONMENT_KEYS = [
   "HOME",
   "USERPROFILE",
@@ -23,4 +25,17 @@ export function atomicEnvironment(source: Readonly<Record<string, string | undef
     if (value !== undefined) result[key] = value
   }
   return result
+}
+
+/** OmO's Atomic state and locks live under the user's home, so an environment that names none cannot be served. */
+export function atomicHome(environment: Readonly<Record<string, string | undefined>>): string {
+  const home = environment.HOME ?? environment.USERPROFILE
+  if (home === undefined) {
+    throw new AtomicError("invalid_input", {
+      operation: "environment",
+      sideEffectsPossible: false,
+      message: "The Atomic environment names no home directory (HOME or USERPROFILE).",
+    })
+  }
+  return home
 }

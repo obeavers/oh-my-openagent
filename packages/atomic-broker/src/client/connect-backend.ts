@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import type { OmoAtomicContextSettings } from "@oh-my-opencode/omo-config-core"
 import {
   atomicEnvironment,
+  atomicHome,
   AtomicError,
   createCliTransport,
   AtomicWorkspaceDescriptorSchema,
@@ -75,7 +76,7 @@ async function direct(o: Options): Promise<AtomicBackend> {
     const { recordingLock } = await createAtomicRecordingGuard({
       client: probe.client,
       repository,
-      home: o.environment.HOME ?? o.environment.USERPROFILE,
+      home: atomicHome(o.environment),
       sandboxRoot: o.policy.settings.isolation.sandbox_root,
     })
     const journal = await o.localJournal?.()
@@ -134,7 +135,7 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
   if (!loc) return direct(o)
   if (loc.checkout !== loc.repository) {
     const registration = await locateRegisteredAtomicWorkspace({
-      home: o.environment.HOME ?? o.environment.USERPROFILE,
+      home: atomicHome(o.environment),
       cwd: o.cwd,
     })
     if (
