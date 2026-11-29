@@ -3,6 +3,7 @@ import {
   type AtomicCodeMatches,
   type AtomicGraphNode,
   type AtomicNeighbors,
+  type AtomicPublicationReport,
   parseJsonContract,
 } from "./contracts"
 import { type AtomicCallOptions, type AtomicRunner, requireRepositoryRelativePath } from "./client-runner"
@@ -11,6 +12,7 @@ import type { AtomicContracts } from "./contracts/families"
 const READ = { sideEffectsPossible: false }
 
 export type AtomicQueryOperations = {
+  queryValidatePublication(call: AtomicCallOptions): Promise<AtomicPublicationReport>
   querySearch(
     call: AtomicCallOptions & { readonly query: string; readonly limit?: number },
   ): Promise<readonly AtomicGraphNode[]>
@@ -31,6 +33,24 @@ export type AtomicCodeFilters = {
 
 export function createQueryOperations(run: AtomicRunner, contracts: AtomicContracts): AtomicQueryOperations {
   return {
+    async queryValidatePublication(call) {
+      const operation = "query validate"
+      const parse = (stdout: string) => parseJsonContract(contracts.queryValidate, stdout, { operation, ...READ })
+      const stdout = await run(
+        {
+          operation,
+          args: ["query", "validate", "--profile", "publication", "--format", "json"],
+          capability: "query_validate",
+          mutation: false,
+          acceptsReport: (exitCode, stdout, stderr) =>
+            exitCode === 1 &&
+            /^✗ SHACL validation found \d+ result\(s\) that prevent conformance$/.test(stderr.trim()) &&
+            !parse(stdout).conforms,
+        },
+        call,
+      )
+      return parse(stdout)
+    },
     async querySearch(call) {
       const limit = call.limit === undefined ? [] : [`--limit=${call.limit}`]
       const args = ["query", "search", "--json", ...limit, "--", call.query]

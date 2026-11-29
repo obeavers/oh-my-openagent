@@ -122,6 +122,12 @@ const READ_CASES: readonly ReadCase[] = [
     invoke: (c) => c.queryNeighbors({ ...call, nodeId: "urn:x", depth: 2 }),
   },
   {
+    name: "publication validation",
+    fixture: "query-validate-publication-json.txt",
+    argv: ["query", "validate", "--profile", "publication", "--format", "json"],
+    invoke: (c) => c.queryValidatePublication(call),
+  },
+  {
     name: "vault context",
     fixture: "vault-context-json.txt",
     argv: ["vault", "context", "--json", "--files=src/a b.ts", "--limit=3", "--", "greet"],
@@ -216,6 +222,17 @@ describe("atomic memory verification", () => {
 })
 
 describe("atomic client failure mapping", () => {
+  test("does not accept a publication report accompanying an unrelated command failure", async () => {
+    // given
+    const { client } = clientReplaying(exited(readFixture("query-validate-publication-json.txt"), 1, "query failed"))
+
+    // when
+    const error = await rejection(client.queryValidatePublication(call))
+
+    // then
+    expect([error.code, error.sideEffectsPossible]).toEqual(["command_failed", false])
+  })
+
   test("#given a usage error block on exit 2 #when status runs #then it is command_failed naming the CLI code", async () => {
     // given
     const { client } = clientReplaying(exited("", 2, readFixture("usage-unknown-arg.stderr.txt")))

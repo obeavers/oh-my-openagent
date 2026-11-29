@@ -2,6 +2,7 @@ import * as z from "zod"
 import { AtomicAgentStatusSchema, AtomicLifecycleStatusSchema } from "./agent"
 import { parseShortConflicts } from "./conflicts"
 import {
+  AtomicPublicationReportSchema,
   AtomicQueryCodeSchema,
   AtomicQueryEntitiesSchema,
   AtomicQueryNeighborsSchema,
@@ -55,6 +56,7 @@ const contracts022 = {
   queryEntities: AtomicQueryEntitiesSchema,
   queryNeighbors: AtomicQueryNeighborsSchema,
   querySearch: AtomicQuerySearchSchema,
+  queryValidate: AtomicPublicationReportSchema,
   triageCandidates: AtomicTriageCandidatesSchema,
   triageReview: AtomicTriageReviewSchema,
   parseConformance,
