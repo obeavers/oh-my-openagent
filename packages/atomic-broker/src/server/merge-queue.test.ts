@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, test, expect } from "bun:test"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { createAtomicRecordingGuard, workspaceCommands, type AtomicClient } from "@oh-my-opencode/atomic-core"
+import { AtomicError, createAtomicRecordingGuard, workspaceCommands, type AtomicClient } from "@oh-my-opencode/atomic-core"
 import { workspaceFixture } from "../../../atomic-core/src/workspace-test-fixture"
 import { createCheckoutGate } from "./checkout-gate"
 import { createMergeQueue } from "./merge-queue"
@@ -173,4 +173,48 @@ test("given a kill after native insertion and before receipt when the WAL is reo
   expect(f.insertCount()).toBe(1)
   expect((await guard.store.load(id)).integrated_generation).toBe(journal.state.merges.get(id)?.generation)
   await restarted.close()
+})
+test("given a queued insert failure with no conflicts when draining then the promoting fence clears so sibling merges still proceed", async () => {
+  await make()
+  const failing = await child("failing", true),
+    sibling = await child("sibling")
+  const commands = f.client[workspaceCommands]
+  const q = queue({
+    ...f.client,
+    [workspaceCommands]: {
+      ...commands,
+      async insertReviewed(call) {
+        if (call.view === failing) {
+          throw new AtomicError("command_failed", { operation: "insert reviewed", sideEffectsPossible: false })
+        }
+        return commands.insertReviewed(call)
+      },
+    },
+  })
+  await expect(q.enqueue(failing)).rejects.toMatchObject({ code: "operation_indeterminate" })
+  expect((await guard.store.load(failing)).phase).toBe("indeterminate")
+  await expect(guard.verifyNoInterruptedInsert()).resolves.toBeUndefined()
+  expect((await q.enqueue(sibling)).phase).toBe("integrated")
+  await q.close()
+})
+test("given a transient lock_timeout when draining then the queued merge stays retryable instead of becoming abandoned", async () => {
+  await make()
+  const id = await child("writer", true)
+  const originalAcquire = guard.acquire
+  let blocked = true
+  guard = {
+    ...guard,
+    async acquire(request) {
+      if (blocked) {
+        blocked = false
+        throw new AtomicError("lock_timeout", { operation: "merge lock", sideEffectsPossible: false, retryable: true })
+      }
+      return originalAcquire(request)
+    },
+  }
+  const q = queue()
+  await expect(q.enqueue(id)).rejects.toMatchObject({ code: "lock_timeout" })
+  expect(journal.state.merges.get(id)?.phase).toBe("queued")
+  expect((await q.enqueue(id)).phase).toBe("integrated")
+  await q.close()
 })
