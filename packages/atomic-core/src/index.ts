@@ -46,3 +46,4 @@ export { createAtomicWorkspaceService, type AtomicWorkspaceOptions, type AtomicW
 export type { AtomicWorkspaceRequest } from "./workspace-allocation"
 export { AtomicWorkspaceDescriptorSchema, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 export type { AtomicCleanupResult } from "./workspace-sweep"
+export { resolveAtomicWorkspaceForCwd } from "./workspace-resolve"

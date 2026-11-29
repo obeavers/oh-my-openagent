@@ -4,6 +4,7 @@ import { createTeamLayout } from "../team-layout-tmux/layout"
 import type { TeamLayoutResult } from "../team-layout-tmux/layout"
 import type { RuntimeState } from "../types"
 import { transitionRuntimeState } from "../team-state-store/store"
+import { memberWorkspaceDirectory } from "./atomic-member-workspace"
 
 function normalizeTeamLayout(teamRunId: string, layout: TeamLayoutResult): TeamLayoutResult {
   return {
@@ -30,7 +31,7 @@ export async function activateTeamLayout(
               name: member.name,
               sessionId: member.sessionId,
               color: member.color,
-              worktreePath: member.worktreePath ?? projectRoot,
+              worktreePath: memberWorkspaceDirectory(member) ?? projectRoot,
             },
           ]
         : [],

@@ -1,0 +1,89 @@
+import { lstat, realpath } from "node:fs/promises"
+import { dirname, join, relative, resolve, sep } from "node:path"
+import * as z from "zod"
+import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
+import { createAtomicClient, readAtomicVersion, type AtomicClient } from "./client"
+import { resolveAtomicExecutable } from "./executable"
+import { spawnAtomicProcess } from "./process"
+import { AtomicWorkspaceDescriptorSchema, workspaceId } from "./workspace-descriptor"
+import { verifiedSandbox, workspaceOwner } from "./workspace-owner"
+import { absent, contains, digest, directory, sandboxCwd } from "./workspace-paths"
+import { readWorkspaceFile } from "./workspace-store"
+
+const Marker = z.object({ canonical: z.string(), view: workspaceId })
+
+async function hasSandboxMarker(cwd: string): Promise<boolean> {
+  for (let at = cwd; ; at = dirname(at)) {
+    try {
+      await lstat(join(at, ".atomic-sandbox"))
+      return true
+    } catch (error) {
+      if (!absent(error)) throw error
+    }
+    if (dirname(at) === at) return false
+  }
+}
+
+async function defaultClient(home: string, cwd: string) {
+  const environment: Record<string, string> = { HOME: home, USERPROFILE: home }
+  for (const key of ["PATH", "Path", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP"]) {
+    const value = process.env[key]
+    if (value !== undefined) environment[key] = value
+  }
+  const executable = await resolveAtomicExecutable({
+    cwd, platform: process.platform, binaryPath: undefined, pathValue: environment.PATH ?? environment.Path,
+  })
+  if (!executable) return
+  const binding = { executable, environment, spawn: spawnAtomicProcess }
+  return createAtomicClient({ ...binding, version: await readAtomicVersion(binding, { cwd }) })
+}
+
+/** Resolve only registered workspaces. A sandbox-looking miss must not bind as an independent checkout. */
+export async function resolveAtomicWorkspaceForCwd(input: {
+  readonly home: string
+  readonly cwd: string
+  readonly client?: AtomicClient
+}) {
+  let sandbox = true
+  const notRegistered = () => ({ kind: "not_registered" as const, sandbox })
+  try {
+    const home = await realpath(input.home)
+    const cwd = await realpath(input.cwd)
+    const atomic = join(home, ".omo", "atomic")
+    const worktrees = join(atomic, "wt")
+    if (!contains(worktrees, cwd)) {
+      sandbox = await hasSandboxMarker(cwd) || (cwd !== resolve(input.cwd) && await hasSandboxMarker(resolve(input.cwd)))
+      return notRegistered()
+    }
+    const [key, id, tree] = relative(worktrees, cwd).split(sep)
+    if (!key || !id || !workspaceId.safeParse(id).success || tree !== "tree") return notRegistered()
+    const sandboxes = join(worktrees, key)
+    const sandboxDir = join(sandboxes, id, "tree")
+    await directory(sandboxDir)
+    const marker = Marker.parse(JSON.parse(await readWorkspaceFile(join(sandboxDir, ".atomic-sandbox"))))
+    const repository = await realpath(marker.canonical)
+    if (marker.view !== id || marker.canonical !== repository || digest(repository) !== key ||
+        repository === home || contains(repository, atomic) || contains(atomic, repository)) return notRegistered()
+    const state = join(atomic, "state", key)
+    for (const path of [atomic, worktrees, sandboxes, dirname(state), state]) {
+      if (!await directory(path)) return notRegistered()
+      const info = await lstat(path)
+      if (info.uid !== process.getuid?.() || (info.mode & 0o022) !== 0) return notRegistered()
+    }
+    const descriptor = AtomicWorkspaceDescriptorSchema.parse(JSON.parse(await readWorkspaceFile(join(state, `${id}.json`))))
+    if (descriptor.workspace_id !== id || descriptor.view !== id || descriptor.source_view === id ||
+        descriptor.target_view === id || descriptor.repository_root !== repository ||
+        descriptor.base_dir !== dirname(sandboxDir) || descriptor.sandbox_dir !== sandboxDir ||
+        descriptor.phase === "cleaned" || descriptor.phase === "cleanup_pending") return notRegistered()
+    sandboxCwd(sandboxDir, descriptor.relative_cwd)
+    const owner = await workspaceOwner(descriptor, processOwnerProbe)
+    if (owner !== "live" && owner !== "dead") return notRegistered()
+    const client = input.client ?? await defaultClient(home, cwd)
+    if (!client) return notRegistered()
+    const status = await verifiedSandbox(client, descriptor)
+    return { kind: "registered" as const, descriptor, status }
+  } catch (error) {
+    if (error instanceof Error) return notRegistered()
+    throw error
+  }
+}
