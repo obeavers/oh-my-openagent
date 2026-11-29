@@ -68,7 +68,7 @@ describe("atomic client git bridge", () => {
     expect([error.code, error.sideEffectsPossible]).toEqual(["operation_indeterminate", true])
   })
 
-  test("#given a degraded release #when importing #then the mutation is refused before any spawn", async () => {
+  test("#given a degraded release whose help lacks the import flags #when importing #then only the help probe runs and the import is refused", async () => {
     // given
     const { client, requests } = clientRouting(() => exited(readFixture("git-import.txt")), DEGRADED)
 
@@ -77,7 +77,7 @@ describe("atomic client git bridge", () => {
 
     // then
     expect(error.code).toBe("version_unsupported")
-    expect(requests).toHaveLength(0)
+    expect(requests.map((request) => request.args)).toEqual([["git", "import", "--help"]])
   })
 
   test("#given the 0.22.1 verify stream #when verifying the shim #then the verified receipt is typed", async () => {
