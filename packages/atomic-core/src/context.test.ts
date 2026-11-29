@@ -79,6 +79,19 @@ test("seeds edited files both as file candidates and as search terms", async () 
   ])
 })
 
+test("#given the same vault memory revision twice #when injected #then the revision appears once", async () => {
+  const fixture = JSON.parse(readFixture("vault-candidates-json.txt"))
+  const [row] = fixture.candidates
+  const { service, request } = setup(() =>
+    exited(JSON.stringify({ ...fixture, candidates: [row, { ...row, why_matched: "file terms" }] })),
+  )
+
+  const context = await service.inject(request)
+
+  expect(context?.selectedMemoryIds).toEqual([row.memory_id])
+  expect(context?.reference.split(`"memory_id":"${row.memory_id}"`)).toHaveLength(2)
+})
+
 test("separates views and intents, then invalidates every view in the repository", async () => {
   // given
   const { service, request, candidateReads } = setup()

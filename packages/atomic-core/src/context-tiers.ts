@@ -29,7 +29,7 @@ export function renderContextTiers(input: {
   const sections: string[] = []
   const selected: AtomicVaultCandidate[] = []
   let remaining = input.budget
-  const tiers = [input.work, input.candidates.map((candidate) => JSON.stringify(candidate)), input.code] as const
+  const tiers = [input.work, input.candidates, input.code] as const
   for (const index of [0, 1, 2] as const) {
     const heading = headings[index]
     const separator = sections.length === 0 ? "" : "\n\n"
@@ -38,9 +38,13 @@ export function renderContextTiers(input: {
     let section: string
     if (index === 1) {
       section = heading
-      for (const [i, candidate] of input.candidates.entries()) {
-        const line = tiers[1][i]
-        if (line === undefined || section.length + line.length + 1 > cap) break
+      const seen = new Set<string>()
+      for (const candidate of input.candidates) {
+        const key = JSON.stringify([candidate.memory_id, candidate.revision_hash])
+        if (seen.has(key)) continue
+        const line = JSON.stringify(candidate)
+        if (section.length + line.length + 1 > cap) break
+        seen.add(key)
         section += `\n${line}`
         selected.push(candidate)
       }
