@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { lstat, mkdir, realpath } from "node:fs/promises"
+import { chmod, lstat, mkdir, realpath } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { AtomicError, type AtomicErrorCode } from "./errors"
 import { workspaceId } from "./workspace-descriptor"
@@ -46,12 +46,23 @@ export async function directory(path: string, create = false): Promise<boolean> 
   }
 }
 
-export async function sandboxParent(home: string, repository: string, configured?: string) {
+// The deepest existing ancestor is resolved, so a trailing slash or a /var -> /private/var link
+// names the same root the repository and HOME are compared against.
+async function canonical(path: string): Promise<string> {
+  try {
+    return await realpath(path)
+  } catch (error) {
+    if (!absent(error) || dirname(path) === path) throw error
+    return join(await canonical(dirname(path)), basename(path))
+  }
+}
+
+export async function sandboxParent(home: string, repository: string, sandboxRoot?: string) {
   const standard = join(home, ".omo", "atomic", "wt")
-  if (configured !== undefined) {
+  if (sandboxRoot !== undefined) {
+    const configured = isAbsolute(sandboxRoot) ? await canonical(resolve(sandboxRoot)) : undefined
     if (
-      !isAbsolute(configured) ||
-      resolve(configured) !== configured ||
+      configured === undefined ||
       contains(repository, configured) ||
       contains(configured, repository) ||
       contains(configured, home) ||
@@ -116,9 +127,14 @@ export async function workspaceRoots(input: {
   for (const path of [omo, atomic, state, roots.state, locks, roots.lock, worktrees, roots.sandboxes, roots.context]) {
     await directory(path, true)
     const info = await lstat(path)
-    if (info.uid !== process.getuid?.() || (info.mode & 0o022) !== 0) {
+    const uid = process.getuid?.()
+    // Windows has no POSIX owner or mode bits; its profile ACLs guard these directories.
+    if (uid === undefined) continue
+    if (info.uid !== uid) {
       throw workspaceError("unsafe_path", "workspace roots", "Atomic state must not be writable by another account.")
     }
+    // A umask of 002 leaves our own directories group-writable; tighten them rather than refuse.
+    if ((info.mode & 0o022) !== 0) await chmod(path, info.mode & 0o755)
   }
   return roots
 }
