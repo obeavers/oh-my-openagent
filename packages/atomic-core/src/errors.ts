@@ -35,7 +35,8 @@ const ERROR_POLICY: Readonly<Record<AtomicErrorCode, ErrorPolicy>> = {
   },
   version_unsupported: {
     transient: false,
-    recovery: "Install Atomic 0.22.1 or later with the required capability. The doctor's Atomic capability table shows which one is missing.",
+    recovery:
+      "Install Atomic 0.22.1 or later with the required capability. The doctor's Atomic capability table shows which one is missing.",
   },
   unsupported_platform: { transient: false, recovery: "This Atomic operation is not supported on this platform yet." },
   unsupported_capability: {
