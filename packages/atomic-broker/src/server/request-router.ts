@@ -23,7 +23,8 @@ export function createRequestRouter(
   return async (request: BrokerRequest, signal: AbortSignal) => {
     switch (request.method) {
       case "atomic/probe":
-        return svc.probe.read((await locate(request.params.cwd)).cwd, request.params.refresh)
+        await locate(request.params.cwd)
+        return svc.probe.read(paths.repository, request.params.refresh)
       case "atomic/scope":
         return svc.scope.read((await locate(request.params.cwd)).cwd)
       case "atomic/context": {

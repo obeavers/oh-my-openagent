@@ -8,11 +8,13 @@ import {
   createAtomicRecordingGuard,
   createLocalRecordingPort,
   locateAtomicRepository,
+  locateRegisteredAtomicWorkspace,
   probeAtomic,
   resolveAtomicExecutable,
   type AtomicProbeOptions,
   type AtomicProbe,
   type AtomicRecordingPort,
+  type AtomicRecordingJournal,
   type AtomicContextService,
 } from "@oh-my-opencode/atomic-core"
 import {
@@ -47,7 +49,12 @@ export type AtomicBackend = {
   health: (sessionId?: string) => Promise<AtomicRecorderHealth>
   close: (budget: { timeoutMs: number }) => Promise<void>
 }
-type Options = AtomicProbeOptions & { daemon: { executable: string; args: readonly string[] }; readyTimeoutMs?: number }
+type Options = AtomicProbeOptions & {
+  brokerDirectory?: string
+  localJournal?: () => Promise<AtomicRecordingJournal & { close(): void }>
+  daemon: { executable: string; args: readonly string[] }
+  readyTimeoutMs?: number
+}
 async function direct(o: Options): Promise<AtomicBackend> {
   const probe = await probeAtomic(o),
     ready = () => {
@@ -64,7 +71,10 @@ async function direct(o: Options): Promise<AtomicBackend> {
       repository,
       home: o.environment.HOME ?? o.environment.USERPROFILE,
     })
+    const journal = await o.localJournal?.()
     recording = createLocalRecordingPort({
+      journal,
+      closeJournal: journal?.close,
       client: probe.client,
       repository,
       acquireLock: recordingLock,
@@ -108,10 +118,28 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
     return direct(o)
   const loc = await locateAtomicRepository(o.cwd)
   if (!loc) return direct(o)
+  if (loc.checkout !== loc.repository) {
+    const registration = await locateRegisteredAtomicWorkspace({
+      home: o.environment.HOME ?? o.environment.USERPROFILE,
+      cwd: o.cwd,
+    })
+    if (
+      registration.kind !== "registered" ||
+      registration.descriptor.repository_root !== loc.repository ||
+      registration.descriptor.sandbox_dir !== loc.checkout
+    ) {
+      throw new AtomicError("ownership_mismatch", { operation: "broker checkout", sideEffectsPossible: false })
+    }
+  }
   const binaryPath = o.policy.settings.binary_path,
-    paths = await brokerPaths({ repository: loc.repository, binaryPath, environment: o.environment })
+    paths = await brokerPaths({
+      repository: loc.repository,
+      binaryPath,
+      environment: o.brokerDirectory ? { ...o.environment, OMO_ATOMIC_BROKER_DIR: o.brokerDirectory } : o.environment,
+    })
   const environment = atomicEnvironment(o.environment)
-  if (o.environment.OMO_ATOMIC_BROKER_DIR) environment.OMO_ATOMIC_BROKER_DIR = o.environment.OMO_ATOMIC_BROKER_DIR
+  const brokerDirectory = o.brokerDirectory ?? o.environment.OMO_ATOMIC_BROKER_DIR
+  if (brokerDirectory) environment.OMO_ATOMIC_BROKER_DIR = brokerDirectory
   const ensure = () =>
     ensureDaemonRunning(
       paths,

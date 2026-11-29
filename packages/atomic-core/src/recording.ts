@@ -20,6 +20,7 @@ const DRAIN_TIMEOUT_MS = 5000
 /** Exclusive for the checkout, including other sessions. Reject with lock_timeout if not acquired in time. */
 export type AtomicRecordingLock = (request: {
   readonly checkout: string
+  readonly session?: AtomicRecordingSession
   readonly timeoutMs: number
   readonly signal: AbortSignal
 }) => Promise<() => void>
@@ -92,6 +93,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     if (timeoutMs <= 0) throw lockTimeout()
     const release = await options.acquireLock({
       checkout: session.checkout,
+      session,
       timeoutMs,
       signal: shutdown.signal,
     })
@@ -306,7 +308,10 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     transitions: options.transitions,
   })
   /** Closes admission and hands remaining events to the adapter for durable persistence. */
-  function drain(timeoutMs = DRAIN_TIMEOUT_MS): Promise<readonly AtomicPendingRecording[]> {
+  function drain(
+    timeoutMs = DRAIN_TIMEOUT_MS,
+    onWorkersSettled?: () => void,
+  ): Promise<readonly AtomicPendingRecording[]> {
     closing = true
     draining ??= new Promise((resolve, reject) => {
       const pending = () =>
@@ -326,10 +331,12 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       void Promise.all([...lanes.values()].map((lane) => lane.worker)).then(
         () => {
           clearTimeout(deadline)
+          onWorkersSettled?.()
           resolve(pending())
         },
         (error: unknown) => {
           clearTimeout(deadline)
+          onWorkersSettled?.()
           reject(error)
         },
       )
