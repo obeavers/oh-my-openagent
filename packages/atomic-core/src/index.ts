@@ -18,6 +18,7 @@ export {
 export {
   ATOMIC_HOOK_VERBS,
   type AtomicCompatibility,
+  type AtomicFileSnapshot,
   type AtomicHookAgent,
   type AtomicHookVerb,
   type AtomicIntentKind,

@@ -25,6 +25,7 @@ export type AtomicClient = AtomicVcsOperations &
     readonly executable: string
     readonly version: AtomicVersion
     readonly compatibility: Exclude<AtomicCompatibility, "unsupported">
+    readonly supportsCapability: ReturnType<typeof createAtomicCapabilityProbe>["supports"]
     readonly capabilityTable: ReturnType<typeof createAtomicCapabilityProbe>["table"]
   }
 
@@ -62,6 +63,7 @@ export function createAtomicClient(options: AtomicProcessBinding & { readonly ve
     executable: options.executable,
     version: options.version,
     compatibility,
+    supportsCapability: capabilities.supports,
     capabilityTable: capabilities.table,
     ...createVcsOperations(run, contracts),
     ...createQueryOperations(run, contracts),

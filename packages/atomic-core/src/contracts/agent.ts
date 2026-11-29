@@ -104,9 +104,16 @@ export const AtomicSessionLedgerSchema = z.tuple([
   ),
 ])
 
+export const AtomicFileSnapshotSchema = z.object({
+  scope_version: z.literal(1),
+  dirty: z.array(z.string()),
+  files: z.record(z.string(), z.string()),
+  view: z.string(),
+})
 export type AtomicAgentStatus = z.infer<typeof AtomicAgentStatusSchema>
 export type AtomicLifecycleStatus = z.infer<typeof AtomicLifecycleStatusSchema>
 export type AtomicSessionLedger = z.infer<typeof AtomicSessionLedgerSchema>
+export type AtomicFileSnapshot = z.infer<typeof AtomicFileSnapshotSchema>
 
 export type AtomicAttestSummary = {
   readonly summary: string

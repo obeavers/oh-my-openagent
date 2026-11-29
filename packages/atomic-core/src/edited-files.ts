@@ -6,9 +6,13 @@ const PATH_KEYS = ["filePath", "file_path", "path", "notebook_path"] as const
 const PATCH_HEADER = /^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm
 const DEFAULT_LIMIT = 8
 
-function candidates(input: unknown): string[] {
-  if (typeof input === "string")
-    return [...input.matchAll(PATCH_HEADER)].map((match) => (match[1] ?? match[2] ?? "").trim())
+function patchTargets(text: string): string[] {
+  return [...text.matchAll(PATCH_HEADER)].map((match) => (match[1] ?? match[2] ?? "").trim())
+}
+
+function candidates(input: unknown, tool: string): string[] {
+  const readsPatch = tool === "apply_patch" || tool === "patch"
+  if (typeof input === "string") return readsPatch ? patchTargets(input) : []
   if (typeof input !== "object" || input === null) return []
   const record: Record<string, unknown> = Object.fromEntries(Object.entries(input))
   const found: string[] = []
@@ -16,9 +20,10 @@ function candidates(input: unknown): string[] {
     const value = record[key]
     if (typeof value === "string") found.push(value)
   }
-  for (const value of Object.values(record)) {
-    if (typeof value !== "string" || !value.includes("*** ")) continue
-    for (const match of value.matchAll(PATCH_HEADER)) found.push((match[1] ?? match[2] ?? "").trim())
+  if (readsPatch) {
+    for (const value of [record.patchText, record.patch, record.input]) {
+      if (typeof value === "string") found.push(...patchTargets(value))
+    }
   }
   return found
 }
@@ -48,14 +53,12 @@ function toRepositoryPath(root: string, cwd: string, candidate: string): string 
   return path.split(sep).join(posix.sep)
 }
 
-export function atomicEditPaths(call: {
-  readonly repository: string
-  readonly cwd: string
-  readonly tool: string
-  readonly input: unknown
-}): readonly string[] {
-  if (!EDIT_TOOLS.has(call.tool.toLowerCase())) return []
-  const paths = candidates(call.input)
+type EditCall = { readonly repository: string; readonly cwd: string; readonly tool: string; readonly input: unknown }
+
+export function atomicEditPaths(call: EditCall): readonly string[] {
+  const tool = call.tool.toLowerCase()
+  if (!EDIT_TOOLS.has(tool)) return []
+  const paths = candidates(call.input, tool)
   if (paths.length === 0) return []
   const cwd = canonical(resolve(call.cwd))
   const root = checkoutRoot(canonical(resolve(call.repository)), cwd)
@@ -68,11 +71,10 @@ export function atomicEditPaths(call: {
     ),
   ]
 }
-
 export function createAtomicEditedFiles(limit = DEFAULT_LIMIT, previous: readonly string[] = []) {
   let recent = previous.slice(0, limit)
   return {
-    note(call: Parameters<typeof atomicEditPaths>[0]) {
+    note(call: EditCall) {
       const paths = atomicEditPaths(call)
       if (paths.length === 0) return
       recent = [...new Set([...paths, ...recent])].slice(0, limit)

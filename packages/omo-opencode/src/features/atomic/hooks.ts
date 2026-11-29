@@ -12,6 +12,7 @@ import type { PluginContext } from "../../plugin/types"
 import { isRealUserTextPart } from "../../shared"
 import { log } from "../../shared/logger"
 import { createAtomicContextTransform } from "./context-transform"
+import { createOpenCodeRecordingFiles } from "./recording-files"
 import { acquireOpenCodeAtomicRecordingLock } from "./recording-lock"
 import type { ActiveAtomicRuntime } from "./runtime"
 import { bindWorkspaceRecording, closeWorkspaceRecording, takeWorkspaceBootstrap } from "./workspace-recording"
@@ -23,6 +24,7 @@ type Turn = {
   readonly provider: string | null
   readonly number: number
   readonly assistants: Set<string>
+  readonly files: ReturnType<typeof createOpenCodeRecordingFiles>
 }
 type Session = {
   readonly directory: Promise<string | undefined>
@@ -30,6 +32,7 @@ type Session = {
     | {
         readonly session: AtomicRecordingSession
         readonly enqueue: (event: AtomicRecordingEvent) => void
+        readonly explicitFiles: boolean
       }
     | undefined
   >
@@ -41,7 +44,7 @@ type Session = {
 
 export function createOpenCodeAtomicHooks(options: {
   readonly runtime: ActiveAtomicRuntime
-  readonly ctx: PluginContext
+  readonly ctx: Pick<PluginContext, "client" | "directory">
   readonly contextEnabled: boolean
   readonly recordingEnabled: boolean
   readonly teamIsolationEnabled?: boolean
@@ -165,12 +168,22 @@ export function createOpenCodeAtomicHooks(options: {
                   workspaceId: scope.workspace.workspace_id,
                   bound: lane !== undefined,
                 })
-                return lane === undefined ? undefined : { session, enqueue: lane.enqueue }
+                return lane === undefined ? undefined : { session, enqueue: lane.enqueue, explicitFiles: false }
               }
+              const explicitFiles = await runtime.ready.client
+                .supportsCapability("explicit_files_v1_opencode")
+                .catch((error: unknown) => {
+                  log("[atomic] OpenCode file snapshot probe failed", {
+                    sessionId,
+                    code: error instanceof AtomicError ? error.code : "unexpected_error",
+                  })
+                  return false
+                })
               coordinator.restore(repository, session.checkout)
               return coordinator.open(session)
                 ? {
                     session,
+                    explicitFiles: explicitFiles === true,
                     enqueue: (event: AtomicRecordingEvent) => {
                       coordinator.enqueue(session, event)
                     },
@@ -204,13 +217,20 @@ export function createOpenCodeAtomicHooks(options: {
   ) {
     if (session.recording === undefined) return
     const timestamp = new Date().toISOString()
+    const recordFiles = verb === "stop" ? session.turn?.files.manifest() : undefined
     const admission = session.recording.then((bound) => {
       if (bound === undefined) return
       bound.enqueue({
         ...ids,
         agent: "opencode",
         verb,
-        payload: { session_id: bound.session.sessionId, cwd: bound.session.cwd, timestamp, ...payload },
+        payload: {
+          session_id: bound.session.sessionId,
+          cwd: bound.session.cwd,
+          timestamp,
+          ...payload,
+          ...(bound.explicitFiles && recordFiles !== undefined ? { record_files: recordFiles } : {}),
+        },
       })
     })
     initializing.add(admission)
@@ -240,6 +260,7 @@ export function createOpenCodeAtomicHooks(options: {
       id: messageId,
       number: session.seen.size,
       assistants: new Set(),
+      files: createOpenCodeRecordingFiles(),
       model: model?.modelID ?? null,
       provider: model?.providerID ?? null,
     }
@@ -271,6 +292,14 @@ export function createOpenCodeAtomicHooks(options: {
       },
       { turnId: turn.id, toolCallId: input.callID },
     )
+    const bound = await session.recording
+    if (bound?.explicitFiles) {
+      await turn.files.before(runtime.ready.client, bound.session, {
+        id: input.callID,
+        tool: input.tool,
+        args: output.args,
+      })
+    }
   }
 
   const afterTool: NonNullable<Hooks["tool.execute.after"]> = async (input, output) => {
@@ -291,6 +320,10 @@ export function createOpenCodeAtomicHooks(options: {
         },
         { turnId: session.tools.get(input.callID) ?? turn.id, toolCallId: input.callID },
       )
+      const bound = await session.recording
+      if (bound?.explicitFiles) {
+        await turn.files.after(runtime.ready.client, bound.session, input.callID)
+      }
     }
     if (context !== undefined) {
       const cwd = await session.directory
@@ -336,6 +369,7 @@ export function createOpenCodeAtomicHooks(options: {
           !turn.assistants.has(part.messageID)
         )
           break
+        turn.files.discard(part.callID)
         enqueue(
           session,
           "after-tool",
@@ -357,13 +391,13 @@ export function createOpenCodeAtomicHooks(options: {
         const session = sessions.get(event.properties.sessionID)
         const turn = session?.turn
         if (session === undefined || turn === undefined || turn.assistants.size === 0) break
-        session.turn = undefined
         enqueue(
           session,
           "stop",
           { turn_number: turn.number, model: turn.model, provider: turn.provider },
           { turnId: turn.id },
         )
+        session.turn = undefined
         break
       }
       default:

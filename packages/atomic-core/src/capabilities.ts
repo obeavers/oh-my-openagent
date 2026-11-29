@@ -1,9 +1,13 @@
 import { realpath } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import * as z from "zod"
 import { inAtomicCapabilitySandbox } from "./capability-sandbox"
 import type { AtomicProcessBinding } from "./client"
-import { type AtomicHookAgent, type AtomicHookVerb, parseAtomicCliDiagnostic } from "./contracts"
+import {
+  AtomicFileSnapshotSchema,
+  type AtomicHookAgent,
+  type AtomicHookVerb,
+  parseAtomicCliDiagnostic,
+} from "./contracts"
 import type { AtomicVersion } from "./contracts/version"
 
 const helpProbes = {
@@ -55,13 +59,6 @@ export type AtomicCapability = keyof typeof helpProbes | DiagnosticCapability | 
 type CapabilityTable = ReadonlyArray<readonly [DiagnosticCapability, boolean]>
 type ProbeResult = boolean | undefined
 
-const FileSnapshot = z.object({
-  scope_version: z.literal(1),
-  dirty: z.array(z.string()),
-  files: z.record(z.string(), z.string()),
-  view: z.string(),
-})
-
 const results = new Map<string, Promise<ProbeResult>>()
 
 function usageMatches(stdout: string, path: string): boolean {
@@ -82,7 +79,7 @@ function snapshotRecognized(stdout: string, stderr: string, exitCode: number, cw
   }
   if (exitCode !== 0) return false
   try {
-    return FileSnapshot.safeParse(JSON.parse(stdout)).success
+    return AtomicFileSnapshotSchema.safeParse(JSON.parse(stdout)).success
   } catch (error) {
     if (error instanceof SyntaxError) return false
     throw error

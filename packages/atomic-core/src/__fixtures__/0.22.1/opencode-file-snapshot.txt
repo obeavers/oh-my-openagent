@@ -1,0 +1,1 @@
+{"dirty":["foreign.txt","owned.txt"],"files":{"foreign.txt":"file:2fb1b709e90d98a8e671400a037b658a55e4fe36555437a6da2b10cbd45b107c:false","owned.txt":"file:937ad7518f20477480725f5c334d9142d1873117ff0632d7fbbd4356ac31b6d8:false"},"scope_version":1,"view":"dev"}
