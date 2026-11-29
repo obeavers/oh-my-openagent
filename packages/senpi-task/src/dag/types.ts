@@ -144,6 +144,7 @@ export type { DagDiagnostic, DagHeldTrigger, DagHeldTriggerFact } from "./diagno
 import type { DagDiagnostic, DagHeldTrigger } from "./diagnostic-types"
 
 export type DagNode = {
+  readonly intent_id?: string
   readonly id: DagNodeId
   readonly label?: string
   readonly prompt: string
@@ -211,6 +212,7 @@ export type DagNodeCounts = {
 }
 
 export type DagRunSnapshot = {
+  readonly intent_id?: string
   readonly pause?: { readonly reason: "user_stop"; readonly pauseSeq: number }
   readonly schemaVersion: 1
   readonly runId: DagRunId

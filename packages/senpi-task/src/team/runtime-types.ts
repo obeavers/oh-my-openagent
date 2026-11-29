@@ -58,6 +58,7 @@ export type SpawnMemberExtensionConfig = TeamMemberExtensionConfig & {
 }
 
 export type CreateTeamDeps = {
+  readonly kickoffIntent?: (sessionId: string, title: string) => Promise<string | undefined>
   readonly manager: TeamRuntimeManagerPort
   readonly stateDir: StateDirConfig
   readonly taskSettings: OmoTaskSettings

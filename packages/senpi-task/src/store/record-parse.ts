@@ -125,6 +125,7 @@ export function parseTaskRecord(value: unknown, path: string, warnings?: string[
     ...(value.effect_seq === undefined ? {} : { effect_seq: readNumber(value, "effect_seq") }),
     ...(value.last_effect_id === undefined ? {} : { last_effect_id: readString(value, "last_effect_id") }),
     ...(value.uncertain_inputs === undefined ? {} : { uncertain_inputs: parseUncertainInputs(value.uncertain_inputs) }),
+    ...(value.intent_id === undefined ? {} : { intent_id: readString(value, "intent_id") }),
     task_id: parseTaskId(readString(value, "task_id")),
     status,
     residency_state: readResidencyState(value),
