@@ -6,6 +6,8 @@ import {
   createAtomicContextService,
   createAtomicEditedFiles,
   createAtomicOperations,
+  createIntentKickoff,
+  intentKickoffReceipts,
   createAtomicWorkspaceService,
   OMO_ATOMIC_SKILL_PATH,
   probeAtomic,
@@ -16,6 +18,8 @@ import {
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
+import { readSessionAncestry } from "@oh-my-opencode/senpi-task"
+import { registerHostPlanCreation } from "../ulw-loop/host-create"
 import { composeAtomicPrompt } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
@@ -119,6 +123,51 @@ export async function registerAtomicRuntime(
     }
   }
 
+  if (ready.capabilities.mutations && ready.identity === "present") {
+    const receipts = intentKickoffReceipts("senpi", repositoryRoot)
+    const kickoff = createIntentKickoff(
+      client,
+      (sessionId, code) => ctx.logger.warn("Atomic intent kickoff skipped", { sessionId, code }),
+      receipts,
+    )
+    const hosts = new Map<string, unknown>()
+    pi.on("session_start", (_event, host) => {
+      const session = readAtomicSession(host)
+      if (session?.cwd === cwd) hosts.set(session.id, host)
+    })
+    pi.on("session_shutdown", (_event, host) => {
+      const session = readAtomicSession(host)
+      if (session) {
+        hosts.delete(session.id)
+        kickoff.forget(session.id)
+      }
+    })
+    ctx.kickoffIntent = async (id, title) => {
+      const host = hosts.get(id)
+      if (!host) return undefined
+      const ancestry = readSessionAncestry(pi)
+      if (ancestry) {
+        const assigned = readAtomicSession(host)?.assignedIntent()
+        if (assigned || !ancestry.rootSessionId) return assigned
+        try {
+          return (
+            (await resolveAtomicWorkspaceCheckout({ home: homedir(), client, checkout: repositoryRoot }))?.work_item ??
+            (await receipts.read(ancestry.rootSessionId))
+          )
+        } catch (error) {
+          ctx.logger.warn("Atomic inherited intent unavailable", {
+            code: error instanceof AtomicError ? error.code : "unexpected_error",
+          })
+          return undefined
+        }
+      }
+      return kickoff.start(id, title, async () => ({
+        ...(await resolve(host)),
+        save: (intent) => pi.appendEntry?.(atomicAssignmentEntry, intent),
+      }))
+    }
+    registerHostPlanCreation(pi, cwd, ctx.kickoffIntent)
+  }
   registerAtomicTools(pi, {
     resolve,
     mutationRefusal: !ready.capabilities.mutations

@@ -216,6 +216,7 @@ export interface ComponentContext {
   logger: ComponentLogger
   /** Latched by the Atomic component only after verifying the session's repository. */
   atomicDisplacement?: OmoAtomicSettings["displacement"]
+  kickoffIntent?: (sessionId: string, title: string) => Promise<string | undefined>
   atomicWorkspace?: import("@oh-my-opencode/senpi-task").AtomicTaskWorkspacePort
   finishAtomicShutdown?: () => Promise<void> | undefined
   config: {
