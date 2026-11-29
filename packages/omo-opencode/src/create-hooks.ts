@@ -6,6 +6,7 @@ import type { MonitorManager } from "./features/monitor"
 import type { ModelFallbackControllerAccessor } from "./hooks/model-fallback"
 import type { PluginContext } from "./plugin/types"
 import type { ModelCacheState } from "./plugin-state"
+import type { AtomicCompletionGate } from "./features/atomic/completion"
 
 import { createCoreHooks } from "./plugin/hooks/create-core-hooks"
 import { createContinuationHooks } from "./plugin/hooks/create-continuation-hooks"
@@ -37,6 +38,7 @@ export function disposeCreatedHooks(hooks: DisposableCreatedHooks): void {
 
 export function createHooks(args: {
   kickoffIntent?: (id: string, title: string) => Promise<string | undefined>
+  completeAtomic?: AtomicCompletionGate
   ctx: PluginContext
   pluginConfig: OhMyOpenCodeConfig
   modelCacheState: ModelCacheState
@@ -74,6 +76,7 @@ export function createHooks(args: {
   })
 
   const continuation = createContinuationHooks({
+    ...(args.completeAtomic ? { completeAtomic: args.completeAtomic } : {}),
     ctx,
     pluginConfig,
     isHookEnabled,

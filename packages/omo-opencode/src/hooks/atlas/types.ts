@@ -1,5 +1,6 @@
 import type { AgentOverrides } from "../../config"
 import type { TopLevelTaskRef } from "../../features/boulder-state"
+import type { AtomicCompletionGate } from "../../features/atomic/completion"
 
 export type ModelInfo = { providerID: string; modelID: string; variant?: string }
 
@@ -14,6 +15,7 @@ export interface AtlasHookOptions {
   isCallerOrchestrator?: (sessionID: string | undefined) => Promise<boolean>
   agentOverrides?: AgentOverrides
   idleSettleMs?: number
+  completeAtomic?: AtomicCompletionGate
   /** Enable auto-commit after each atomic task completion (default: true) */
   autoCommit?: boolean
   /** Schedules the delayed continuation retry (default: the global setTimeout) */

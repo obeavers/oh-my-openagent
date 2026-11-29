@@ -6,6 +6,7 @@ import { initConfigContext } from "../cli/config-manager/config-context"
 import { ensureTuiPluginEntry } from "../cli/config-manager/add-tui-plugin-to-tui-config"
 
 import { createHooks } from "../create-hooks"
+import { approveOpenCodeCompletion, openCodeCompletionGate } from "../features/atomic/completion"
 import { createManagers } from "../create-managers"
 import { createRuntimeTmuxConfig, isTmuxIntegrationEnabled } from "../create-runtime-tmux-config"
 import { createTools } from "../create-tools"
@@ -351,6 +352,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
 
     const kickoff = activeAtomic?.kickoffIntent
     const hooks = deps.createHooks({
+      ...(activeAtomic ? { completeAtomic: openCodeCompletionGate(activeAtomic) } : {}),
       ...(kickoff
         ? { kickoffIntent: (id: string, title: string) => kickoff(id, title, input.directory, input.client) }
         : {}),
@@ -367,6 +369,12 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
     })
 
     const pluginInterface = deps.createPluginInterface({
+      ...(activeAtomic
+        ? {
+            atomicOverride: (sessionId: string, args: string) =>
+              approveOpenCodeCompletion(activeAtomic, { directory: input.directory, sessionId }, args),
+          }
+        : {}),
       ctx: input,
       pluginConfig,
       firstMessageVariantGate,

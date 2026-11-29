@@ -64,6 +64,14 @@ export type { AtomicWorkspaceRequest } from "./workspace-allocation"
 export type { AtomicWorkspaceAdoption, AtomicWorkspaceAdoptionResult } from "./workspace-adoption"
 export { AtomicWorkspaceDescriptorSchema, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 export type { AtomicCleanupResult } from "./workspace-sweep"
+export {
+  AtomicCompletionBlocked,
+  atomicCompletionOverrideCommand,
+  openAtomicWorkspaceCompletion,
+  parseAtomicCompletionOverride,
+  summarizeAtomicCompletion,
+  type AtomicCompletionStatus,
+} from "./workspace-completion"
 export { resolveAtomicWorkspaceCheckout } from "./workspace-owner"
 export { resolveAtomicWorkspaceForCwd } from "./workspace-resolve"
 export { createAtomicWhyInjector, loadAtomicWhyCard, withinAtomicWhyBudget } from "./why-injector"

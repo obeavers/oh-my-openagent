@@ -5,6 +5,7 @@ import type { Managers } from "../create-managers"
 import type { SkillContext } from "./skill-context"
 import type { PluginContext, ToolsRecord } from "./types"
 import type { ToolRegistryFactories } from "./tool-registry-factories"
+import type { AtomicCompletionGate } from "../features/atomic/completion"
 
 import { getMainSessionID } from "../features/claude-code-session-state"
 import { loadPluginConfig } from "../plugin-config"
@@ -19,6 +20,7 @@ import { createRuntimeSkillsResolver, readRuntimeHostSkills } from "./runtime-sk
 
 export function createCoreTools(args: {
   readonly kickoffIntent?: (sessionId: string, title: string, directory: string) => Promise<string | undefined>
+  readonly completeAtomic?: AtomicCompletionGate
   readonly ctx: PluginContext
   readonly pluginConfig: OhMyOpenCodeConfig
   readonly managers: Pick<
@@ -157,6 +159,7 @@ export function createCoreTools(args: {
       createGoalTools({
         controller: goalController,
         ...(args.kickoffIntent ? { kickoffIntent: args.kickoffIntent } : {}),
+        ...(args.completeAtomic ? { completeAtomic: args.completeAtomic } : {}),
         getSessionID: getMainSessionID,
       }),
     )

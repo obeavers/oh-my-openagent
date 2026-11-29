@@ -39,6 +39,7 @@ export interface CheckpointUlwLoopArgs {
 }
 export interface CheckpointUlwLoopDependencies {
 	readonly surface?: UlwLoopToolkitSurface;
+	readonly completeAtomic?: (intent: string, commit: () => Promise<void>) => Promise<void>;
 }
 export interface CheckpointUlwLoopResult {
 	readonly plan: UlwLoopPlan;
@@ -233,7 +234,10 @@ export async function checkpointUlwLoop(
 		const entries = [ledgerEntry];
 		const closedBatch = args.status === "complete" ? batchClosedBy(plan, goal.id) : undefined;
 		if (closedBatch !== undefined) entries.push({ at: now, kind: "batch_closed", goalId: goal.id, message: closedBatch.batchId });
-		await commit(repoRoot, scope, { plan, entries });
+		const persist = () => commit(repoRoot, scope, { plan, entries });
+		if (aggregateCompletion && plan.intent_id && dependencies?.completeAtomic) {
+			await dependencies.completeAtomic(plan.intent_id, persist);
+		} else await persist();
 		return aggregateCompletion === undefined
 			? { plan, goal, ledgerEntry, nextActions, warnings }
 			: { plan, goal, ledgerEntry, aggregateCompletion, nextActions, warnings };

@@ -18,6 +18,14 @@ export type AtomicPromotionResult =
       readonly violations: AtomicPublicationReport["results"]
     }
 
+function triageBlocker(review: AtomicTriageReview) {
+  const finding = review.findings.find((item) => item.code === "ORPHAN_CHANGE" || item.severity === "block")
+  const triageCode = finding && /^[A-Z][A-Z0-9_]{0,79}$/.test(finding.code) ? finding.code : "REVIEW_BLOCKED"
+  const target =
+    finding?.code === "UNREVIEWED_CHANGE" ? /:intent:([0-9A-HJKMNP-TV-Z]{26})$/.exec(finding.focus)?.[1] : undefined
+  return { triage_code: triageCode, ...(target ? { triage_review_target: target } : {}) }
+}
+
 function verdict(
   review: AtomicTriageReview,
   descriptor: AtomicWorkspaceDescriptor,
@@ -66,7 +74,13 @@ export async function promoteWorkspace(
   const cwd = descriptor.repository_root
   const reviewCall = { cwd, view: descriptor.view, into: descriptor.target_view }
   const insertCall = { cwd, view: descriptor.view, target: descriptor.target_view }
-  let current = await store.save({ ...descriptor, phase: "reviewing", operation_id: randomUUID() })
+  let current = await store.save({
+    ...descriptor,
+    phase: "reviewing",
+    operation_id: randomUUID(),
+    triage_code: undefined,
+    triage_review_target: undefined,
+  })
   let insertionStarted = false
   let insertionCompleted = false
   let approved: AtomicWorkspaceDescriptor
@@ -81,7 +95,12 @@ export async function promoteWorkspace(
     const initialReview = await client.triageReview(reviewCall)
     await store.event(current, initialReview)
     if (verdict(initialReview, descriptor, before.source.state, candidates) === "blocked") {
-      current = await store.save({ ...current, phase: "stopped", retained_reason: "review_blocked" })
+      current = await store.save({
+        ...current,
+        phase: "stopped",
+        retained_reason: "review_blocked",
+        ...triageBlocker(initialReview),
+      })
       return { kind: "blocked", descriptor: current, review: initialReview }
     }
     const exact = await commands.exactInsertSupported({ cwd })
@@ -113,7 +132,10 @@ export async function promoteWorkspace(
     }
     const finalReview = await client.triageReview(reviewCall)
     if (verdict(finalReview, descriptor, before.source.state, candidates) === "blocked") {
-      current = await store.save({ ...current, phase: "stopped", retained_reason: "review_blocked" }, finalReview)
+      current = await store.save(
+        { ...current, phase: "stopped", retained_reason: "review_blocked", ...triageBlocker(finalReview) },
+        finalReview,
+      )
       return { kind: "blocked", descriptor: current, review: finalReview }
     }
     if (await hasAtomicPublicationShapes(cwd)) {
