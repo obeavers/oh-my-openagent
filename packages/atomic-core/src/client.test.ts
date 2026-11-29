@@ -1,10 +1,49 @@
 import { describe, expect, test } from "bun:test"
 
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
+import { contractsForAtomicVersion } from "./contracts/families"
 import { type AtomicClient, type AtomicSpawnOutcome, AtomicError, createAtomicClient } from "./index"
 
 const SUPPORTED = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
 const call = { cwd: "/tmp/atomic-fixture/repo" }
+
+describe("Atomic 0.22.1 sandbox contracts", () => {
+  const sandbox = contractsForAtomicVersion(SUPPORTED)
+
+  test("open preserves the complete pointer needed by the external runner", () => {
+    // given
+    const stdout = readFixture("sandbox-open.txt")
+    // when
+    const pointer = sandbox.parseSandboxPointer(stdout)
+    // then
+    expect(pointer).toEqual(JSON.parse(stdout))
+  })
+
+  test("materialize reads the prefixed view receipt", () => {
+    // given
+    const stdout = readFixture("sandbox-materialize.txt")
+    // when
+    const receipt = sandbox.parseSandboxMaterialized(stdout)
+    // then
+    expect(receipt).toEqual({ entries: 2, view: "dev", directory: "/tmp/atomic-qa/materialize" })
+  })
+
+  test("stage reads the base, delta and OCI manifest receipt", () => {
+    // given
+    const stdout = readFixture("sandbox-stage.txt")
+    // when
+    const receipt = sandbox.parseSandboxStaged(stdout)
+    // then
+    expect(receipt).toEqual({
+      view: "member-b",
+      base: "dev",
+      directory: "/tmp/atomic-qa/live-layout",
+      manifest: "sha256:68710f2745c27f8266fdf4d54e00f0335f4c7d863be96b845664f161f9ab9388",
+      base_layer: "sha256:07fbca6335ca6e5e199b8e849758cd98981d3103e9f44b96d0182020767a5604",
+      delta_files: 0,
+    })
+  })
+})
 
 function clientReplaying(outcome: AtomicSpawnOutcome, version = SUPPORTED) {
   const replay = createReplaySpawn(() => outcome)

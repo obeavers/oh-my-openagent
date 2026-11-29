@@ -7,6 +7,7 @@ import {
   AtomicQueryNeighborsSchema,
   AtomicQuerySearchSchema,
 } from "./query"
+import { parseSandboxMaterialized, parseSandboxPointer, parseSandboxStaged } from "./sandbox"
 import { AtomicTriageCandidatesSchema, AtomicTriageReviewSchema } from "./triage"
 import {
   AtomicIntentDocumentSchema,
@@ -61,6 +62,9 @@ const contracts022 = {
   parseCreatedIntentId,
   parseMemoryVerification,
   parseShortConflicts,
+  parseSandboxMaterialized,
+  parseSandboxPointer,
+  parseSandboxStaged,
 } as const
 
 type CapturedContracts = typeof contracts022
