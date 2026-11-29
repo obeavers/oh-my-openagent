@@ -3003,6 +3003,24 @@
             }
           },
           "additionalProperties": false
+        },
+        "broker": {
+          "default": {
+            "transport": "cli"
+          },
+          "type": "object",
+          "properties": {
+            "transport": {
+              "default": "cli",
+              "type": "string",
+              "enum": [
+                "cli",
+                "reactor",
+                "napi"
+              ]
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -5706,6 +5724,20 @@
                 },
                 "git_master": {
                   "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            "broker": {
+              "type": "object",
+              "properties": {
+                "transport": {
+                  "type": "string",
+                  "enum": [
+                    "cli",
+                    "reactor",
+                    "napi"
+                  ]
                 }
               },
               "additionalProperties": false
@@ -8415,6 +8447,20 @@
                 }
               },
               "additionalProperties": false
+            },
+            "broker": {
+              "type": "object",
+              "properties": {
+                "transport": {
+                  "type": "string",
+                  "enum": [
+                    "cli",
+                    "reactor",
+                    "napi"
+                  ]
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false
@@ -11118,6 +11164,20 @@
                 },
                 "git_master": {
                   "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            "broker": {
+              "type": "object",
+              "properties": {
+                "transport": {
+                  "type": "string",
+                  "enum": [
+                    "cli",
+                    "reactor",
+                    "napi"
+                  ]
                 }
               },
               "additionalProperties": false
@@ -13833,6 +13893,20 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "broker": {
+                "type": "object",
+                "properties": {
+                  "transport": {
+                    "type": "string",
+                    "enum": [
+                      "cli",
+                      "reactor",
+                      "napi"
+                    ]
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "additionalProperties": false
@@ -16536,6 +16610,20 @@
                       },
                       "git_master": {
                         "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "broker": {
+                    "type": "object",
+                    "properties": {
+                      "transport": {
+                        "type": "string",
+                        "enum": [
+                          "cli",
+                          "reactor",
+                          "napi"
+                        ]
                       }
                     },
                     "additionalProperties": false
@@ -19245,6 +19333,20 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "broker": {
+                    "type": "object",
+                    "properties": {
+                      "transport": {
+                        "type": "string",
+                        "enum": [
+                          "cli",
+                          "reactor",
+                          "napi"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -21948,6 +22050,20 @@
                       },
                       "git_master": {
                         "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "broker": {
+                    "type": "object",
+                    "properties": {
+                      "transport": {
+                        "type": "string",
+                        "enum": [
+                          "cli",
+                          "reactor",
+                          "napi"
+                        ]
                       }
                     },
                     "additionalProperties": false
@@ -32030,6 +32146,20 @@
                 },
                 "git_master": {
                   "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            "broker": {
+              "type": "object",
+              "properties": {
+                "transport": {
+                  "type": "string",
+                  "enum": [
+                    "cli",
+                    "reactor",
+                    "napi"
+                  ]
                 }
               },
               "additionalProperties": false

@@ -10055,6 +10055,20 @@
             }
           },
           "additionalProperties": false
+        },
+        "broker": {
+          "type": "object",
+          "properties": {
+            "transport": {
+              "type": "string",
+              "enum": [
+                "cli",
+                "reactor",
+                "napi"
+              ]
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

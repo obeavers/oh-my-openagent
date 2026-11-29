@@ -52,7 +52,7 @@ export async function checkAtomic(): Promise<CheckResult> {
   if (!policy.authorized) {
     return { name, status: "skip", message: "Atomic is not enabled in the user configuration.", issues: [] }
   }
-  const broker = await atomicBrokerDetails(cwd, policy.settings.binary_path)
+  const broker = await atomicBrokerDetails(cwd, policy.settings)
   const authorization = `Authorization: ${policy.authorization_source ?? "user configuration"}`
   const signal = AbortSignal.timeout(5000)
   const ready = await probeAtomic({ cwd, policy, signal, ...atomicProcessOptions() })

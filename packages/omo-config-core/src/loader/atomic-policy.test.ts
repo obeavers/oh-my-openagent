@@ -135,6 +135,7 @@ describe("loadOmoConfig atomic authorization", () => {
         oci: { enabled: false },
       },
       displacement: { memory_recall: true, memory_tool: true, git_master: false },
+      broker: { transport: "cli" },
     })
   })
 
@@ -203,6 +204,33 @@ describe("loadOmoConfig atomic authorization", () => {
       }),
     ])
   })
+
+  test.each([
+    [{ broker: { transport: "napi" } }, "napi"],
+    [{}, "cli"],
+  ] as const)(
+    "#given the user broker block %j and a project that asks for reactor #when loaded #then the transport is %s and the project key is reported",
+    (userBroker, transport) => {
+      // given
+      const fixture = makeFixture(
+        { atomic: { enabled: true, ...userBroker } },
+        { atomic: { broker: { transport: "reactor" } } },
+      )
+
+      // when
+      const result = load(fixture, { harness: "senpi" })
+
+      // then
+      expect(result.config.atomic?.broker).toEqual({ transport })
+      expect(result.diagnostics).toEqual([
+        expect.objectContaining({
+          kind: "unauthorized-setting",
+          path: fixture.projectFile,
+          issuePaths: ["atomic.broker"],
+        }),
+      ])
+    },
+  )
 
   test("#given a project profile tries to enable isolation features #when loaded #then the user alone controls isolation", () => {
     // given

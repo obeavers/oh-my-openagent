@@ -138,6 +138,29 @@ When something is unavailable, OmO keeps every unrelated feature working:
 
 The `atomic-broker` package provides a private socket for one canonical repository, Atomic identity environment and binary path. OpenCode, Senpi and Codex start or reuse it when Atomic is enabled in user configuration. With Atomic disabled they start no broker and create no broker directory. Windows uses the direct backend. If the daemon cannot start, a client can select direct mode at startup. A broker-owned recording session never switches to local dispatch. Managed Codex recording requires the broker; direct mode cannot launch a managed member.
 
-State lives under `~/.omo/atomic-broker/<key>/`. An absolute `OMO_ATOMIC_BROKER_DIR` redirects the root for isolated testing. The authenticated socket accepts probe, scope, context, command, recording, health and retirement requests. `atomic/record` acknowledges the journal append, not hook completion; `atomic/record.flush` reports the lane receipt. Health distinguishes Atomic hook failures from a blocked lane or a failed journal. `inspectAtomicBroker` reads pending counts even when the daemon is offline and does not start one. Doctor reports the live PID, protocol, health and queued, in-flight, parked and abandoned counts. A known uncertain hook stays in-flight for manual inspection. Codex Atomic children inherit only identity, path, locale, temp and XDG settings, not arbitrary shell variables.
+State lives under `~/.omo/atomic-broker/<key>/`. An absolute `OMO_ATOMIC_BROKER_DIR` redirects the root for isolated testing. The authenticated socket accepts probe, scope, context, command, recording, health and retirement requests. `atomic/record` acknowledges the journal append, not hook completion; `atomic/record.flush` reports the lane receipt. Health distinguishes Atomic hook failures from a blocked lane or a failed journal. `inspectAtomicBroker` reads pending counts even when the daemon is offline and does not start one. Doctor reports the live PID, protocol, health and queued, in-flight, parked and abandoned counts. A known uncertain hook stays in-flight for manual inspection. Atomic children inherit only identity, path, locale, temp and XDG settings plus the Atomic service location (`XDG_RUNTIME_DIR`, `ATOMIC_DAEMON_SOCKET`, `ATOMIC_DAEMON_BIN`), not arbitrary shell variables.
 
 Use `omo/retire` on the authenticated connection, or send SIGTERM to the verified broker owner, to stop it gracefully. An unused broker exits after ten minutes. The private journal can contain prompt and tool payloads until the associated records are compacted. Disabling Atomic does not erase an existing journal. Do not remove pending records until you have reconciled them with the session ledger.
+
+### Broker transport
+
+`atomic.broker.transport` in the user config picks how the broker reaches Atomic. A project layer cannot set it.
+
+| Value | What the broker does | Used only when |
+|---|---|---|
+| `cli` (default) | Spawns the `atomic` executable for every command | Always |
+| `reactor` | Spawns the same executable with `ATOMIC_SERVICE=reactor`, so Atomic routes each command through its `atomicd` service | `atomicd` is found (`ATOMIC_DAEMON_BIN`, else PATH outside the repository, else a live service socket) and the service answers `status` and the provenance summary exactly as the CLI does. Hooks record through that provenance area, so no hook is routed to a service that cannot serve it |
+| `napi` | Loads `libatomic` from the runtime directory of the `atomic` executable and answers `query plan` inside the broker process. Every other command still goes through the CLI | `libatomic-runtime.json` matches the executable's release, platform and checksums, the library loads, and it answers a probe plan exactly as the CLI does |
+
+A choice that fails its check falls back to `cli`, and the broker keeps running. Doctor prints the outcome on one line:
+
+```text
+Atomic transport: cli (requested reactor; atomicd is not installed: ATOMIC_DAEMON_BIN is unset, PATH has no atomicd, and no service socket exists at /tmp/atomic-501/atomicd/atomicd.sock)
+```
+
+- The check runs once, when a broker starts. A broker that fell back keeps `cli` until it restarts. A client that asks for a different transport than the running broker was started with retires that broker and starts a new one on the same journal.
+- Atomic 0.22.1 ships no `atomicd`, so `reactor` always falls back on that release.
+- Atomic asks for one access mode per repository under its service. Commands OmO runs outside the broker (doctor probes, direct mode, workspace resolution) still use local access, so treat `reactor` as experimental until those callers follow the broker.
+- `napi` runs native code inside the broker. When libatomic alone fails a request three times in a row, the broker stops using it and doctor shows why. A request that the CLI also rejects returns the CLI error.
+- An `ATOMIC_SERVICE` or `ATOMIC_RPC` value exported in your shell never reaches Atomic children. The config key is the only way to select the service.
+- Nothing is probed or loaded while Atomic is disabled, and nothing new is installed: both alternatives use files that ship with Atomic.

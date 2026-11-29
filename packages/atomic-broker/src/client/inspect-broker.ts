@@ -3,7 +3,7 @@ import { readAuthToken, pingDaemon } from "@oh-my-opencode/daemon-core"
 import { createBrokerConnection } from "./broker-connection"
 import { readJournal } from "../server/journal-replay"
 import type { BrokerPaths } from "../protocol/broker-paths"
-import { Health, ATOMIC_BROKER_PROTOCOL_VERSION as VERSION } from "../protocol/wire-schema"
+import { Health, Ping, ATOMIC_BROKER_PROTOCOL_VERSION as VERSION } from "../protocol/wire-schema"
 export async function inspectAtomicBroker(paths: BrokerPaths) {
   const token = readAuthToken(paths)
   const ping = token && (await pingDaemon(paths, VERSION, token))
@@ -21,6 +21,7 @@ export async function inspectAtomicBroker(paths: BrokerPaths) {
         protocol: VERSION,
         retained,
         queue: queueStatus(state),
+        transport: Ping.parse(await connection.request("omo/ping", {})).broker.transport,
         health: Health.parse(await connection.request("atomic/health", {})),
       }
     } finally {

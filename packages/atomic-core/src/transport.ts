@@ -34,7 +34,7 @@ export type AtomicProcessBinding = {
   readonly environment: Readonly<Record<string, string>>
 }
 
-export type AtomicTransportKind = "cli" | "broker"
+export type AtomicTransportKind = "cli" | "broker" | "reactor" | "napi"
 export type AtomicTransport = {
   readonly kind: AtomicTransportKind
   execute(command: AtomicTransportCommand, call: AtomicCallOptions): Promise<string>

@@ -237,6 +237,7 @@ describe("validatePluginConfig", () => {
           oci: { enabled: false },
         },
         displacement: { git_master: false, memory_recall: true, memory_tool: true },
+        broker: { transport: "cli" },
       })
     })
   })

@@ -1,0 +1,25 @@
+{
+  "nodes": [
+    {
+      "id": "urn:atomic:project:BWEUUBLZZ4YG4NFB72WXGSBIBLLYF7ZRIZLV32OWXJ7I5B5XBYAA:file:src/a.ts",
+      "types": [
+        "https://atomic.dev/ns/workflow#File"
+      ],
+      "label": "src/a.ts",
+      "source": "content_search",
+      "metadata": {
+        "content_matches": 1,
+        "path": "src/a.ts"
+      }
+    }
+  ],
+  "edges": [],
+  "step_stats": [
+    {
+      "step_type": "kg_search",
+      "result_count": 1,
+      "elapsed_ms": 0
+    }
+  ],
+  "elapsed_ms": 0
+}

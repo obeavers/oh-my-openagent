@@ -9,6 +9,8 @@ export type AtomicExecutableSearch = {
   readonly pathValue: string | undefined
   readonly cwd: string
   readonly platform: NodeJS.Platform
+  /** Executable to look for on PATH; `atomic` unless a sibling program such as `atomicd` is wanted. */
+  readonly name?: string
 }
 
 async function isExecutableFile(path: string): Promise<boolean> {
@@ -59,7 +61,8 @@ export async function resolveAtomicExecutable(search: AtomicExecutableSearch): P
   const repositoryRoot = await findRepositoryRoot(cwd)
   const untrusted = (path: string): boolean => isWithin(repositoryRoot, path) || isWithin(cwd, path)
   const delimiter = search.platform === "win32" ? ";" : ":"
-  const fileName = search.platform === "win32" ? "atomic.exe" : "atomic"
+  const name = search.name ?? "atomic"
+  const fileName = search.platform === "win32" ? `${name}.exe` : name
 
   for (const segment of (search.pathValue ?? "").split(delimiter)) {
     if (segment.length === 0 || !isAbsolute(segment)) continue

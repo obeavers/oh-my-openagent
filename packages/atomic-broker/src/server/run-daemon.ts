@@ -20,7 +20,10 @@ import {
   spawnAtomicProcess,
   AtomicError,
 } from "@oh-my-opencode/atomic-core"
+import type { OmoAtomicBrokerTransport } from "@oh-my-opencode/omo-config-core"
 import { brokerPaths } from "../protocol/broker-paths"
+import { selectAtomicTransport } from "../transport/select-transport"
+import { currentTransportHost } from "../transport/transport-prerequisite"
 import { ATOMIC_BROKER_PROTOCOL_VERSION as VERSION } from "../protocol/wire-schema"
 import { openJournal } from "./journal"
 import { createCheckoutGate } from "./checkout-gate"
@@ -35,6 +38,7 @@ import { mayExitIdle } from "./idle-exit"
 export async function runBrokerDaemon(input: {
   repository: string
   binaryPath?: string
+  transport?: OmoAtomicBrokerTransport
   environment: Readonly<Record<string, string>>
 }) {
   const paths = await brokerPaths(input),
@@ -85,14 +89,19 @@ export async function runBrokerDaemon(input: {
       })
     if (!executable)
       throw new AtomicError("binary_missing", { operation: "broker startup", sideEffectsPossible: false })
-    const transport = createCliTransport({ executable, environment, spawn: spawnAtomicProcess })
-    const client = createAtomicClient({
-      transport,
-      executable,
-      environment,
-      spawn: spawnAtomicProcess,
-      version: await readAtomicVersion(transport, { cwd: paths.repository }),
+    const binding = { executable, environment, spawn: spawnAtomicProcess }
+    const version = await readAtomicVersion(createCliTransport(binding), { cwd: paths.repository })
+    const { transport, selection } = await selectAtomicTransport({
+      requested: input.transport ?? "cli",
+      binding,
+      version,
+      repository: paths.repository,
+      host: currentTransportHost(),
     })
+    const chosen = selection()
+    if (chosen.reason !== undefined)
+      console.error(`[atomic-broker] transport ${chosen.requested} unavailable, using cli: ${chosen.reason}`)
+    const client = createAtomicClient({ ...binding, transport, version })
     const gate = createCheckoutGate()
     const scope = createScopeCache(client),
       context = createContextCache(client),
@@ -121,7 +130,12 @@ export async function runBrokerDaemon(input: {
           throw new AtomicError("broker_unavailable", { operation: "starting", sideEffectsPossible: false })
         return {
           ...owner,
-          broker: { protocol: { min: VERSION, max: VERSION }, version: "1", repository: paths.repository },
+          broker: {
+            protocol: { min: VERSION, max: VERSION },
+            version: "1",
+            repository: paths.repository,
+            transport: selection(),
+          },
         }
       },
       retire,

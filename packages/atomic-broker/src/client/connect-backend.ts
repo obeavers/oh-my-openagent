@@ -39,6 +39,7 @@ import { brokerContext, type ContextWarn } from "./broker-context"
 import { brokerProbe } from "./broker-probe"
 import { createBrokerRecordingPort } from "./broker-recording"
 import { createBrokerTransport } from "./broker-transport"
+import { createReactorTransport } from "../transport/reactor-transport"
 export type AtomicBackend = {
   inspectRunChild?: (workspace: string) => Promise<unknown>
   integrateRunChild?: (id: string) => Promise<AtomicWorkspaceDescriptor>
@@ -138,6 +139,7 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
     }
   }
   const binaryPath = o.policy.settings.binary_path,
+    requested = o.policy.settings.broker.transport,
     paths = await brokerPaths({
       repository: loc.repository,
       binaryPath,
@@ -161,6 +163,7 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
               ...o.daemon.args,
               `--repository=${loc.repository}`,
               ...(binaryPath ? [`--binary-path=${binaryPath}`] : []),
+              ...(requested === "cli" ? [] : [`--transport=${requested}`]),
             ],
             env: environment,
             logPath: paths.log,
@@ -178,7 +181,7 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
       connection.close()
       return direct(o)
     }
-    if (VERSION > ping.broker.protocol.max) {
+    if (VERSION > ping.broker.protocol.max || (ping.broker.transport?.requested ?? "cli") !== requested) {
       await connection.request("omo/retire", {})
       connection.close()
       const deadline = Date.now() + (o.readyTimeoutMs ?? 5000)
@@ -207,7 +210,12 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
       connection.close()
       return direct(o)
     }
-    const transport = createBrokerTransport(connection, createCliTransport({ executable, environment, spawn: o.spawn }))
+    const binding = { executable, environment, spawn: o.spawn }
+    const service = ping.broker.transport?.active === "reactor" ? ping.broker.transport.environment : undefined
+    const transport = createBrokerTransport(
+      connection,
+      service === undefined ? createCliTransport(binding) : createReactorTransport(binding, service),
+    )
     const probe = await brokerProbe(connection, o.cwd, { transport, environment, spawn: o.spawn })
     const recording =
       probe.kind === "ready" && probe.capabilities.recording && o.policy.settings.recording.enabled

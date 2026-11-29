@@ -56,6 +56,16 @@ const OmoAtomicIsolationShape = {
   promotion: z.enum(["manual", "on_success"]),
 }
 
+export const OmoAtomicBrokerTransportSchema = z.enum(["cli", "reactor", "napi"])
+
+const OmoAtomicBrokerShape = {
+  /** How the broker reaches Atomic: `cli` spawns the executable, `reactor` routes it through the Atomic service, `napi` loads libatomic in process. A choice that cannot be verified falls back to `cli` (default: "cli"). */
+  transport: OmoAtomicBrokerTransportSchema,
+}
+
+const OmoAtomicBrokerLayerSchema = z.strictObject(OmoAtomicBrokerShape).partial()
+const OmoAtomicBrokerSchema = z.strictObject({ transport: OmoAtomicBrokerShape.transport.default("cli") })
+
 const OmoAtomicRemoteIsolationShape = {
   enabled: z.boolean(),
   ttl_seconds: z.number().int().min(1).max(31_536_000),
@@ -143,6 +153,8 @@ export const OmoAtomicSettingsLayerSchema = z
     recording: OmoAtomicRecordingSettingsLayerSchema,
     isolation: OmoAtomicIsolationLayerSchema,
     displacement: OmoAtomicDisplacementLayerSchema,
+    /** Broker settings. Only the user config may set them. */
+    broker: OmoAtomicBrokerLayerSchema,
   })
   .partial()
   .strict()
@@ -156,9 +168,11 @@ export const OmoAtomicSettingsSchema = z
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
     isolation: OmoAtomicIsolationSchema.default(() => OmoAtomicIsolationSchema.parse({})),
     displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({})),
+    broker: OmoAtomicBrokerSchema.default(() => OmoAtomicBrokerSchema.parse({})),
   })
   .strict()
 
+export type OmoAtomicBrokerTransport = z.infer<typeof OmoAtomicBrokerTransportSchema>
 export type OmoAtomicContextSettings = z.infer<typeof OmoAtomicContextSettingsSchema>
 export type OmoAtomicRecordingSettings = z.infer<typeof OmoAtomicRecordingSettingsSchema>
 export type OmoAtomicSettings = z.infer<typeof OmoAtomicSettingsSchema>

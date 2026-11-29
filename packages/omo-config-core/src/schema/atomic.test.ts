@@ -28,6 +28,7 @@ const DEFAULT_ATOMIC_SETTINGS: OmoAtomicSettings = {
     oci: { enabled: false },
   },
   displacement: { memory_recall: true, memory_tool: true, git_master: false },
+  broker: { transport: "cli" },
 }
 
 describe("atomic settings schema", () => {
@@ -79,6 +80,8 @@ describe("atomic settings schema", () => {
     [{ context: { limit: 21 } }],
     [{ context: { budget_chars: 255 } }],
     [{ context: { timeout_ms: 5001 } }],
+    [{ broker: { transport: "grpc" } }],
+    [{ broker: { unknown_switch: true } }],
     [{ why_timeout_ms: 1501 }],
     [{ why_timeout_ms: 0 }],
     [{ context: { cache_ttl_ms: -1 } }],
