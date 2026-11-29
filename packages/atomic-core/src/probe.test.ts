@@ -129,7 +129,7 @@ describe("probeAtomic", () => {
     expect(cli.requests).toEqual([])
   })
 
-  test("#given version output #when probed #then old releases are unavailable and newer families degrade", async () => {
+  test("#given version output #when probed #then old releases are unavailable and newer writes reach the capability gate", async () => {
     // given
     const dirs = layout()
     const environment = { PATH: dirs.trustedBin }
@@ -147,7 +147,7 @@ describe("probeAtomic", () => {
     // then
     expect(unavailableCode(oldProbe)).toBe("version_unsupported")
     expect(newerProbe.kind === "ready" ? [newerProbe.compatibility, newerProbe.capabilities] : newerProbe.kind).toEqual(
-      ["degraded", { mutations: false, recording: false }],
+      ["degraded", { mutations: true, recording: true }],
     )
     expect(unavailableCode(garbledProbe)).toBe("invalid_response")
   })

@@ -1,14 +1,13 @@
 import {
   type AtomicAgentStatus,
-  AtomicAgentStatusSchema,
   type AtomicHookAgent,
   type AtomicHookVerb,
   type AtomicLifecycleStatus,
-  AtomicLifecycleStatusSchema,
   atomicHookRunsInForeground,
   parseJsonContract,
 } from "./contracts"
 import type { AtomicCallOptions, AtomicRunner } from "./client-runner"
+import type { AtomicContracts } from "./contracts/families"
 
 export type AtomicHookDispatch<A extends AtomicHookAgent> = AtomicCallOptions & {
   readonly agent: A
@@ -23,14 +22,14 @@ export type AtomicAgentOperations = {
   dispatchHook<A extends AtomicHookAgent>(call: AtomicHookDispatch<A>): Promise<void>
 }
 
-export function createAgentOperations(run: AtomicRunner): AtomicAgentOperations {
+export function createAgentOperations(run: AtomicRunner, contracts: AtomicContracts): AtomicAgentOperations {
   return {
     async agentStatus(call) {
       const stdout = await run(
         { operation: "agent status", args: ["agent", "status", "--json"], mutation: false },
         call,
       )
-      return parseJsonContract(AtomicAgentStatusSchema, stdout, {
+      return parseJsonContract(contracts.agentStatus, stdout, {
         operation: "agent status",
         sideEffectsPossible: false,
       })
@@ -38,7 +37,7 @@ export function createAgentOperations(run: AtomicRunner): AtomicAgentOperations 
     async lifecycleStatus(call) {
       const args = ["agent", "lifecycle", "status", "--json"]
       const stdout = await run({ operation: "agent lifecycle status", args, mutation: false }, call)
-      return parseJsonContract(AtomicLifecycleStatusSchema, stdout, {
+      return parseJsonContract(contracts.lifecycleStatus, stdout, {
         operation: "agent lifecycle status",
         sideEffectsPossible: false,
       })
@@ -49,9 +48,10 @@ export function createAgentOperations(run: AtomicRunner): AtomicAgentOperations 
         operation: `agent hooks ${call.agent} ${call.verb}`,
         args: ["agent", "hooks", call.agent, call.verb, ...foreground],
         mutation: true,
+        capability: `hook:${call.agent}:${call.verb}`,
         timeoutMs: call.timeoutMs,
         stdin: JSON.stringify(call.payload),
-      }
+      } as const
       await run(command, call)
     },
   }

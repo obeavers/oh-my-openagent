@@ -1,21 +1,15 @@
 import {
   type AtomicChange,
-  AtomicChangeSchema,
   type AtomicDiff,
-  AtomicDiffSchema,
   type AtomicLogEntry,
-  AtomicLogSchema,
   type AtomicStatus,
-  AtomicStatusSchema,
   type AtomicTriageCandidates,
-  AtomicTriageCandidatesSchema,
   type AtomicTriageReview,
-  AtomicTriageReviewSchema,
   type AtomicViewList,
-  AtomicViewListSchema,
   parseJsonContract,
 } from "./contracts"
 import type { AtomicCallOptions, AtomicRunner } from "./client-runner"
+import type { AtomicContracts } from "./contracts/families"
 
 const READ = { sideEffectsPossible: false }
 
@@ -41,42 +35,42 @@ function triageArgs(command: "review" | "candidates", call: { readonly view?: st
   return ["triage", command, "--json", ...into, ...view]
 }
 
-export function createVcsOperations(run: AtomicRunner): AtomicVcsOperations {
+export function createVcsOperations(run: AtomicRunner, contracts: AtomicContracts): AtomicVcsOperations {
   return {
     async status(call) {
       const stdout = await run({ operation: "status", args: ["status", "--json"], mutation: false }, call)
-      return parseJsonContract(AtomicStatusSchema, stdout, { operation: "status", ...READ })
+      return parseJsonContract(contracts.status, stdout, { operation: "status", ...READ })
     },
     async diff(call) {
       const stdout = await run({ operation: "diff", args: ["diff", "--json"], mutation: false }, call)
-      return parseJsonContract(AtomicDiffSchema, stdout, { operation: "diff", ...READ })
+      return parseJsonContract(contracts.diff, stdout, { operation: "diff", ...READ })
     },
     async log(call) {
       const count = call.limit === undefined ? [] : [`--count=${call.limit}`]
       const view = call.view === undefined ? [] : [`--view=${call.view}`]
       const args = ["log", "--format", "json", ...count, ...view, ...(call.all ? ["--all"] : [])]
       const stdout = await run({ operation: "log", args, mutation: false }, call)
-      return parseJsonContract(AtomicLogSchema, stdout, { operation: "log", ...READ })
+      return parseJsonContract(contracts.log, stdout, { operation: "log", ...READ })
     },
     async change(call) {
       const args = ["change", "--format", "json", "--", call.hash]
       const stdout = await run({ operation: "change", args, mutation: false }, call)
-      return parseJsonContract(AtomicChangeSchema, stdout, { operation: "change", ...READ })
+      return parseJsonContract(contracts.change, stdout, { operation: "change", ...READ })
     },
     async viewList(call) {
       const stdout = await run({ operation: "view list", args: ["view", "list", "--json"], mutation: false }, call)
-      return parseJsonContract(AtomicViewListSchema, stdout, { operation: "view list", ...READ })
+      return parseJsonContract(contracts.views, stdout, { operation: "view list", ...READ })
     },
     async triageReview(call) {
       const stdout = await run({ operation: "triage review", args: triageArgs("review", call), mutation: false }, call)
-      return parseJsonContract(AtomicTriageReviewSchema, stdout, { operation: "triage review", ...READ })
+      return parseJsonContract(contracts.triageReview, stdout, { operation: "triage review", ...READ })
     },
     async triageCandidates(call) {
       const stdout = await run(
         { operation: "triage candidates", args: triageArgs("candidates", call), mutation: false },
         call,
       )
-      return parseJsonContract(AtomicTriageCandidatesSchema, stdout, { operation: "triage candidates", ...READ })
+      return parseJsonContract(contracts.triageCandidates, stdout, { operation: "triage candidates", ...READ })
     },
   }
 }

@@ -20,7 +20,8 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 | `process.ts` | The injectable spawn port and its Node implementation: `shell: false`, `windowsHide`, concurrent stdout/stderr draining with a 2 MiB per-stream cap, SIGTERM then SIGKILL after 1 s on timeout, abort or overflow, resolution only after `close` |
 | `errors.ts` | `AtomicError` and the closed code list; retryability is false whenever side effects may have happened |
 | `contracts/` | zod contracts for every wrapped JSON output, the stderr diagnostic forms, text parsers, version gate, hook verb tables |
-| `client-runner.ts` | The single argv executor: outcome-to-error mapping, version gate for mutations, repository-relative path guard |
+| `client-runner.ts` | Live argv execution, outcome-to-error mapping, capability admission, repository-relative path guard |
+| `capabilities.ts` | Read-only help and isolated dry probes, shared per executable path and version |
 | `client*.ts` | Typed command groups (vcs, query, vault, intent, agent) assembled by `createAtomicClient` |
 | `executable.ts` | Executable resolution: `binary_path`, else PATH without empty, relative or repository-internal segments |
 | `probe.ts` | `probeAtomic`: `disabled`, `unauthorized`, `ready` or `unavailable` with a typed error |
@@ -33,8 +34,10 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 
 ## Contracts
 
-- Version gate: 0.22.1 and later 0.22.x are supported. Older releases are refused. Newer families are
-  degraded: reads run while their output validates, mutations raise `version_unsupported`.
+- Version gate: 0.22.1 and later 0.22.x use the pinned family contracts. Older releases are refused.
+  Newer releases use the latest captured contracts until their family has a registry, and admit each
+  mutation only after its capability probe passes. An absent capability raises `version_unsupported`
+  before the live command. Contract checks still validate actual CLI output.
 - User-supplied values go after `--` or as `--option=value`, so a leading dash is never a flag.
 - JSON outputs must be one whole document matching the pinned contract; an `error` object fails even
   with exit 0. A usage block (`error: <code>` with `cmd:`/`got:`/`usage:` lines) fails regardless of
@@ -55,6 +58,8 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 disposable repositories with a fresh HOME. Machine paths, project ids and DIDs are replaced with
 placeholders; content hashes are from the synthetic runs and carry no meaning. Files ending in
 `.stderr.txt` are stderr; other `.txt` files are stdout; `<agent>-<verb>.json` are hook stdin payloads.
+Add new captures to their family directory, register the fixture directory in `replay-spawn.ts`, and
+add a corresponding validator entry in `contracts/families.ts` once the observed contracts are known.
 
 ## Verification
 

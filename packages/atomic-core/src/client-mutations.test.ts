@@ -8,10 +8,14 @@ const SUPPORTED = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
 const call = { cwd: "/tmp/atomic-fixture/repo" }
 const INTENT_ID = "FIXT::fixture-author::1"
 
-function clientRouting(respond: (request: AtomicSpawnRequest) => AtomicSpawnOutcome, version = SUPPORTED) {
+function clientRouting(
+  respond: (request: AtomicSpawnRequest) => AtomicSpawnOutcome,
+  version = SUPPORTED,
+  executable = "/opt/atomic/bin/atomic",
+) {
   const replay = createReplaySpawn(respond)
   const client = createAtomicClient({
-    executable: "/opt/atomic/bin/atomic",
+    executable,
     spawn: replay.spawn,
     environment: {},
     version,
@@ -186,20 +190,83 @@ describe("atomic client hook dispatch", () => {
 })
 
 describe("atomic client version gate", () => {
-  test("#given a newer minor family #when reading and mutating #then reads run and mutations never spawn", async () => {
+  const newer = { major: 0, minor: 23, patch: 0, text: "0.23.0" }
+  const memoryHelp = "usage: atomic memory new [OPTIONS]\n  --kind <KIND>\n  --text <TEXT>\n  --json\n"
+  const lesson = { ...call, kind: "lesson", text: "fixture lesson" } as const
+
+  test("#given a newer family with compatible memory help #when creating memory #then the typed mutation succeeds", async () => {
     // given
-    const degraded = { major: 0, minor: 23, patch: 0, text: "0.23.0" }
-    const { client, requests } = clientRouting(() => exited(readFixture("status-json.txt")), degraded)
+    const { client } = clientRouting(
+      (request) => (request.args.includes("--help") ? exited(memoryHelp) : exited(readFixture("memory-new-json.txt"))),
+      newer,
+      "/opt/atomic/passing/atomic",
+    )
 
     // when
-    const status = await client.status(call)
-    const error = await rejection(client.vaultSync(call))
+    const created = await client.memoryNew(lesson)
 
     // then
-    expect(client.compatibility).toBe("degraded")
-    expect(status.view).toBe(JSON.parse(readFixture("status-json.txt")).view)
-    expect(error.code).toBe("version_unsupported")
-    expect(requests).toHaveLength(1)
+    expect(created).toEqual(JSON.parse(readFixture("memory-new-json.txt")))
+  })
+
+  test("#given newer memory help lacks --json #when creating memory #then only that capability is refused before writing", async () => {
+    // given
+    const { client, requests } = clientRouting(
+      (request) => {
+        if (!request.args.includes("--help")) return exited("sync complete")
+        if (request.args[0] === "vault") return exited("usage: atomic vault sync [OPTIONS]\n")
+        return exited(memoryHelp.replace("  --json\n", ""))
+      },
+      newer,
+      "/opt/atomic/missing-json/atomic",
+    )
+
+    // when
+    const [error] = await Promise.all([rejection(client.memoryNew(lesson)), client.vaultSync(call)])
+
+    // then
+    expect(error).toMatchObject({ code: "version_unsupported", sideEffectsPossible: false })
+    expect(error.message).toContain("memory_new")
+    expect(requests.filter((request) => !request.args.includes("--help")).map((request) => request.args)).toEqual([
+      ["vault", "sync"],
+    ])
+  })
+
+  test("#given newer help passes but memory output drifts #when creating memory #then the response is not trusted", async () => {
+    // given
+    const { client } = clientRouting(
+      (request) => exited(request.args.includes("--help") ? memoryHelp : '{"id":"m1"}'),
+      newer,
+      "/opt/atomic/drift/atomic",
+    )
+
+    // when
+    const error = await rejection(client.memoryNew(lesson))
+
+    // then
+    expect(error).toMatchObject({ code: "invalid_response", sideEffectsPossible: true })
+  })
+
+  test("#given clients for the same executable and version #when mutating concurrently #then help is shared but versions and binaries do not share it", async () => {
+    // given
+    const cli = createReplaySpawn((request) =>
+      exited(request.args.includes("--help") ? memoryHelp : readFixture("memory-new-json.txt")),
+    )
+    const executable = "/opt/atomic/cache/atomic"
+    const binding = { executable, spawn: cli.spawn, environment: {}, version: newer }
+    const clients = [
+      createAtomicClient(binding),
+      createAtomicClient(binding),
+      createAtomicClient({ ...binding, version: { ...newer, patch: 1, text: "0.23.1" } }),
+      createAtomicClient({ ...binding, executable: "/opt/atomic/cache-alternate/atomic" }),
+    ]
+
+    // when
+    await Promise.all(clients.map((client) => client.memoryNew(lesson)))
+
+    // then
+    expect(cli.requests.filter((request) => request.args.includes("--help"))).toHaveLength(3)
+    expect(cli.requests.filter((request) => !request.args.includes("--help"))).toHaveLength(4)
   })
 
   test("#given a release older than 0.22.1 #when creating a client #then it is refused", () => {
