@@ -2,15 +2,16 @@ import type { IsolationOwner, OwnerProbe } from "@oh-my-opencode/isolation-core/
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import type { AtomicRecordingLock } from "./recording"
 import { createAtomicMutationLock } from "./mutation-lock"
+import { createRunView, integrateRunChild, type RunBinding } from "./run-view"
 import { promoteWorkspace } from "./promotion"
 import type { AtomicReadyProbe } from "./probe"
 import { adoptWorkspace, type AtomicWorkspaceAdoption } from "./workspace-adoption"
 import { allocateWorkspace, type AtomicWorkspaceRequest } from "./workspace-allocation"
 import { workspaceLeases } from "./workspace-leases"
 import { endWorkspaceLifecycle, workspaceLifecycle } from "./workspace-lifecycle"
-import { markWorkspace, verifiedSandbox, workspaceOwner } from "./workspace-owner"
+import { markWorkspace, resolveAtomicWorkspaceCheckout, verifiedSandbox, workspaceOwner } from "./workspace-owner"
 import { workspaceError, workspaceRoots } from "./workspace-paths"
-import { stoppedSourceProjection } from "./workspace-snapshot"
+import { stoppedSourceProjection, verifyChildDeletions } from "./workspace-snapshot"
 import { openWorkspaceStore } from "./workspace-store"
 import { sweepWorkspace } from "./workspace-sweep"
 
@@ -179,6 +180,15 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     const release = await acquire(request)
     try {
       await verifyNoInterruptedInsert()
+      if (
+        request.checkout !== repository &&
+        (request.recordingVerb === "stop" || request.recordingVerb === "session-end")
+      ) {
+        const descriptor = await resolveAtomicWorkspaceCheckout({ client, home, checkout: request.checkout })
+        if (!descriptor)
+          throw workspaceError("ownership_mismatch", "child settle", "Child no longer owns its recording checkout.")
+        await verifyChildDeletions(client, descriptor)
+      }
       return release
     } catch (error) {
       release()
@@ -188,6 +198,28 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
   return {
     load: store.load,
     acquireRecordingLock: recordingLock,
+    createRun(request: RunBinding) {
+      admission()
+      return track(async () => {
+        await settleParent(request.cwd, request.sessionId)
+        return locked(async () => {
+          await healthy({ cwd: request.cwd, sessionId: request.sessionId })
+          await verifyNoInterruptedInsert()
+          return createRunView(client, store, request)
+        })
+      })
+    },
+    integrate(id: string) {
+      admission()
+      return track(() =>
+        locked(async () => {
+          await verifyNoInterruptedInsert()
+          const descriptor = await integrateRunChild(client, store, await store.load(id))
+          options.invalidateContext(repository)
+          return descriptor
+        }),
+      )
+    },
     prepare(request: AtomicWorkspaceRequest) {
       admission()
       return track(async () => {

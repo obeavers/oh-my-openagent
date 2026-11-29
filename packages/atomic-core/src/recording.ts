@@ -18,6 +18,7 @@ const DRAIN_TIMEOUT_MS = 5000
 /** Exclusive for the checkout, including other sessions. Reject with lock_timeout if not acquired in time. */
 export type AtomicRecordingLock = (request: {
   readonly checkout: string
+  readonly recordingVerb?: AtomicRecordingEvent["verb"]
   readonly timeoutMs: number
   readonly signal: AbortSignal
 }) => Promise<() => void>
@@ -88,6 +89,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     if (timeoutMs <= 0) throw lockTimeout()
     const release = await options.acquireLock({
       checkout: session.checkout,
+      recordingVerb: event.verb,
       timeoutMs,
       signal: shutdown.signal,
     })

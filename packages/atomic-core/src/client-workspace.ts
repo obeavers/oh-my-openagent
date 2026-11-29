@@ -48,6 +48,10 @@ export function createWorkspaceCommands(run: AtomicRunner) {
         call.view,
       ])
     },
+    async rematerializeNewSandbox(call: View & { lead: string }) {
+      await mutate(call, "reset new sandbox projection", ["view", "switch", "--force", "--", call.lead])
+      await mutate(call, "materialize child projection", ["view", "switch", "--", call.view])
+    },
     async viewDelete(call: View) {
       await mutate(call, "view delete", ["view", "delete", "-f", "--", call.view])
     },

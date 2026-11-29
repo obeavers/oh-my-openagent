@@ -103,6 +103,24 @@ export async function stoppedSourceProjection(
   return { ...source, files: [...(await fileProjection(descriptor.sandbox_dir, paths))] }
 }
 
+// E1: the shared file index can label a later sibling addition deleted in an unchanged child.
+export async function verifyChildDeletions(client: AtomicClient, descriptor: AtomicWorkspaceDescriptor) {
+  const status = await verifiedSandbox(client, descriptor)
+  for (const { code, path } of status.entries) {
+    if (code !== "D") continue
+    const cwd = descriptor.repository_root
+    const [last] = await client.log({ cwd, view: descriptor.view, all: true, path, limit: 1 })
+    const change = last && (await client.change({ cwd, hash: last.hash }))
+    const hunks = change?.hunks.filter((h) => h.path === path)
+    if (!hunks?.length || hunks.some((h) => h.hunk_type === "FileDel"))
+      throw workspaceError(
+        "promotion_conflict",
+        "child recording",
+        "Deletion has no live file in the child's recorded history.",
+      )
+  }
+}
+
 export function sourceFilesVerified(input: {
   readonly status: Awaited<ReturnType<typeof verifiedSandbox>>
   readonly receipt: AtomicWorkspaceDescriptor["stopped_source"]

@@ -62,6 +62,7 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
   lifecycle_ended: z.boolean(),
   lifecycle_receipt: LifecycleReceiptSchema.optional(),
   base_state: atomicHash,
+  run_id: z.string().optional(),
   stopped_source: z
     .strictObject({
       state: atomicHash,
