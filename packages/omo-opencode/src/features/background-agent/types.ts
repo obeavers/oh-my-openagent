@@ -37,6 +37,8 @@ export interface BackgroundTaskAttempt {
 
 export interface BackgroundTask {
   atomicSourceCwd?: string
+  /** Ends the current attempt's Atomic task workspace when a fallback retry supersedes its session. */
+  atomicDiscard?: () => Promise<void>
   isolated?: boolean
   id: string
   sessionId?: string

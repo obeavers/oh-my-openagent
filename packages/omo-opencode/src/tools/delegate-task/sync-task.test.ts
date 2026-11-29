@@ -828,6 +828,75 @@ describe("executeSyncTask - cleanup on error paths", () => {
     })
   })
 
+  test("#given an isolated sync child #when a fallback retry replaces it #then the superseded workspace is discarded and the retry admits from the parent checkout", async () => {
+    // given
+    const { executeSyncTask } = require("./sync-task")
+    const events: string[] = []
+    const createInputs: Array<{ defaultDirectory: string }> = []
+    const deps = {
+      createSyncSession: async (_client: unknown, input: { defaultDirectory: string }) => {
+        createInputs.push(input)
+        const first = createInputs.length === 1
+        const sessionID = first ? "ses_first" : "ses_second"
+        events.push(`create:${sessionID}`)
+        return {
+          ok: true as const,
+          sessionID,
+          parentDirectory: first ? "/sandbox/first" : "/sandbox/second",
+          discard: async () => {
+            events.push(`discard:${sessionID}`)
+          },
+        }
+      },
+      sendSyncPrompt: async () => null,
+      pollSyncSession: async (_ctx: unknown, _client: unknown, input: { sessionID: string }) =>
+        input.sessionID === "ses_first" ? "Forbidden: Selected provider is forbidden" : null,
+      fetchSyncResult: async (_client: unknown, sessionID: string) => ({
+        ok: true as const,
+        textContent: `Result from ${sessionID}`,
+      }),
+    }
+    const executorCtx = {
+      client: { session: { create: async () => ({ data: { id: "ignored" } }) } },
+      directory: "/repo",
+      onSyncSessionCreated: null,
+      modelFallbackControllerAccessor: {
+        setSessionFallbackChain: () => {},
+        clearSessionFallbackChain: () => {},
+      },
+    }
+    const args = {
+      prompt: "test prompt",
+      description: "test task",
+      category: "quick",
+      load_skills: [],
+      run_in_background: false,
+      command: null,
+    }
+
+    // when
+    const result = await executeSyncTask(
+      args,
+      { sessionID: "parent-session", callID: "call-1", metadata: () => {} },
+      executorCtx,
+      { sessionID: "parent-session" },
+      "sisyphus-junior",
+      { providerID: "genai-proxy-openai", modelID: "gpt-5.6-luna-fast" },
+      undefined,
+      undefined,
+      [
+        { providers: ["genai-proxy-openai"], model: "gpt-5.6-luna-fast" },
+        { providers: ["genai-proxy-aws"], model: "us.anthropic.claude-haiku-4-5-20251001-v1:0" },
+      ],
+      deps,
+    )
+
+    // then
+    expect(result).toContain("Result from ses_second")
+    expect(events).toEqual(["create:ses_first", "discard:ses_first", "create:ses_second"])
+    expect(createInputs.map((input) => input.defaultDirectory)).toEqual(["/repo", "/repo"])
+  })
+
   test("#given sync poll hits subscription quota exhaustion #when a fallback chain exists #then retries on the next fallback model", async () => {
     //#given
     const mockClient = {
