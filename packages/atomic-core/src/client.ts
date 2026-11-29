@@ -6,6 +6,7 @@ import { type AtomicVaultOperations, createVaultOperations } from "./client-vaul
 import { type AtomicVcsOperations, createVcsOperations } from "./client-vcs"
 import { type AtomicWorkspaceCommands, createWorkspaceCommands, workspaceCommands } from "./client-workspace"
 import { type AtomicCompatibility, type AtomicVersion, classifyAtomicVersion, parseAtomicVersion } from "./contracts"
+import { contractsForAtomicVersion } from "./contracts/families"
 import { AtomicError } from "./errors"
 import type { AtomicSpawn } from "./process"
 
@@ -24,13 +25,14 @@ export type AtomicClient = AtomicVcsOperations &
     readonly executable: string
     readonly version: AtomicVersion
     readonly compatibility: Exclude<AtomicCompatibility, "unsupported">
+    readonly capabilityTable: ReturnType<typeof createAtomicCapabilityProbe>["table"]
   }
 
 export async function readAtomicVersion(
   binding: AtomicProcessBinding,
   call: AtomicCallOptions,
 ): Promise<AtomicVersion> {
-  const run = createAtomicRunner({ ...binding, compatibility: "degraded" })
+  const run = createAtomicRunner(binding)
   const stdout = await run({ operation: "version", args: ["--version"], mutation: false }, call)
   const version = parseAtomicVersion(stdout)
   if (version === undefined) {
@@ -53,16 +55,20 @@ export function createAtomicClient(options: AtomicProcessBinding & { readonly ve
       message: `atomic ${options.version.text} is older than the supported 0.22.1`,
     })
   }
-  const run = createAtomicRunner({ ...options, compatibility })
+  const capabilities = createAtomicCapabilityProbe(options, options.version)
+  const run = createAtomicRunner({ ...options, gate: compatibility === "degraded" ? capabilities.supports : undefined })
+  const contracts = contractsForAtomicVersion(options.version)
   return {
     executable: options.executable,
     version: options.version,
     compatibility,
-    ...createVcsOperations(run),
-    ...createQueryOperations(run),
-    ...createVaultOperations(run),
-    ...createIntentOperations(run),
-    ...createAgentOperations(run),
-    [workspaceCommands]: createWorkspaceCommands(run),
+    capabilityTable: capabilities.table,
+    ...createVcsOperations(run, contracts),
+    ...createQueryOperations(run, contracts),
+    ...createVaultOperations(run, contracts),
+    ...createIntentOperations(run, contracts),
+    ...createAgentOperations(run, contracts),
+    [workspaceCommands]: createWorkspaceCommands(run, contracts, capabilities.supports),
   }
 }
+import { createAtomicCapabilityProbe } from "./capabilities"

@@ -1,24 +1,13 @@
 import * as z from "zod"
-import type { AtomicCallOptions, AtomicRunner } from "./client-runner"
+import type { AtomicCallOptions, AtomicCommand, AtomicRunner } from "./client-runner"
 import { parseJsonContract } from "./contracts"
-import { parseShortConflicts } from "./contracts/conflicts"
+import type { AtomicContracts } from "./contracts/families"
 import { atomicHash } from "./workspace-descriptor"
 import { workspaceError } from "./workspace-paths"
 
 export const workspaceCommands = Symbol("Atomic workspace commands")
 
-export const LifecycleRunSchema = z.object({
-  run_id: z.uuid(),
-  owner_agent: z.string(),
-  owner_session_id: z.string(),
-  executor_agent: z.string().nullable(),
-  work_item_id: z.string().nullable(),
-  view: z.string().nullable(),
-  workdir: z.string(),
-  expires_at: z.number(),
-})
-export type LifecycleRun = z.infer<typeof LifecycleRunSchema>
-const LifecycleEndSchema = z.object({ ended: z.literal(true), lifecycle: LifecycleRunSchema })
+export { type LifecycleRun, LifecycleRunSchema } from "./contracts/families"
 
 type View = AtomicCallOptions & { readonly view: string }
 type Transfer = View & { readonly target: string }
@@ -31,77 +20,106 @@ type Begin = View & {
   readonly ttlSeconds: number
 }
 
-export function createWorkspaceCommands(run: AtomicRunner) {
+export function createWorkspaceCommands(
+  run: AtomicRunner,
+  contracts: AtomicContracts,
+  exactInsertCapability: (name: "insert_exact") => Promise<boolean | undefined>,
+) {
   const read = (call: AtomicCallOptions, operation: string, args: readonly string[]) =>
     run({ operation, args, mutation: false }, call)
-  const mutate = (call: AtomicCallOptions, operation: string, args: readonly string[]) =>
-    run({ operation, args, mutation: true, timeoutMs: 30_000 }, call)
+  const mutate = (
+    call: AtomicCallOptions,
+    command: Pick<Extract<AtomicCommand, { mutation: true }>, "operation" | "args" | "capability">,
+  ) => run({ ...command, mutation: true, timeoutMs: 30_000 }, call)
 
   return {
     async sandboxCreate(call: View & { readonly destination: string; readonly source: string }) {
-      await mutate(call, "sandbox create", [
-        "sandbox",
-        "create",
-        `--dest=${call.destination}`,
-        `--from=${call.source}`,
-        "--",
-        call.view,
-      ])
+      await mutate(call, {
+        operation: "sandbox create",
+        capability: "sandbox_create",
+        args: ["sandbox", "create", `--dest=${call.destination}`, `--from=${call.source}`, "--", call.view],
+      })
     },
     async viewDelete(call: View) {
-      await mutate(call, "view delete", ["view", "delete", "-f", "--", call.view])
+      await mutate(call, {
+        operation: "view delete",
+        capability: "view_delete",
+        args: ["view", "delete", "-f", "--", call.view],
+      })
     },
     async releaseSandboxView(call: View) {
-      await mutate(call, "sandbox view release", ["view", "switch", "--", call.view])
+      await mutate(call, {
+        operation: "sandbox view release",
+        capability: "sandbox_view_release",
+        args: ["view", "switch", "--", call.view],
+      })
     },
     async lifecycleBegin(call: Begin) {
       const operation = "agent lifecycle begin"
-      const stdout = await mutate(call, operation, [
-        "agent",
-        "lifecycle",
-        "begin",
-        "--json",
-        "--owner=omo",
-        `--session=${call.session}`,
-        `--executor=${call.executor}`,
-        `--view=${call.view}`,
-        `--workdir=${call.workdir}`,
-        `--work-item=${call.workItem}`,
-        `--ttl-seconds=${call.ttlSeconds}`,
-      ])
-      return parseJsonContract(LifecycleRunSchema, stdout, { operation, sideEffectsPossible: true })
+      const stdout = await mutate(call, {
+        operation,
+        capability: "lifecycle_begin",
+        args: [
+          "agent",
+          "lifecycle",
+          "begin",
+          "--json",
+          "--owner=omo",
+          `--session=${call.session}`,
+          `--executor=${call.executor}`,
+          `--view=${call.view}`,
+          `--workdir=${call.workdir}`,
+          `--work-item=${call.workItem}`,
+          `--ttl-seconds=${call.ttlSeconds}`,
+        ],
+      })
+      return parseJsonContract(contracts.lifecycleRun, stdout, { operation, sideEffectsPossible: true })
     },
     async lifecycleRenew(call: Lease) {
       const operation = "agent lifecycle renew"
-      const stdout = await mutate(call, operation, [
-        "agent",
-        "lifecycle",
-        "renew",
-        "--json",
-        `--run-id=${call.run}`,
-        `--ttl-seconds=${call.ttlSeconds}`,
-      ])
-      return parseJsonContract(LifecycleRunSchema, stdout, { operation, sideEffectsPossible: true })
+      const stdout = await mutate(call, {
+        operation,
+        capability: "lifecycle_renew",
+        args: ["agent", "lifecycle", "renew", "--json", `--run-id=${call.run}`, `--ttl-seconds=${call.ttlSeconds}`],
+      })
+      return parseJsonContract(contracts.lifecycleRun, stdout, { operation, sideEffectsPossible: true })
     },
     async lifecycleEnd(call: Omit<Lease, "ttlSeconds">) {
       const operation = "agent lifecycle end"
-      const stdout = await mutate(call, operation, ["agent", "lifecycle", "end", "--json", `--run-id=${call.run}`])
-      return parseJsonContract(LifecycleEndSchema, stdout, { operation, sideEffectsPossible: true }).lifecycle
+      const stdout = await mutate(call, {
+        operation,
+        capability: "lifecycle_end",
+        args: ["agent", "lifecycle", "end", "--json", `--run-id=${call.run}`],
+      })
+      return parseJsonContract(contracts.lifecycleEnd, stdout, { operation, sideEffectsPossible: true }).lifecycle
     },
     async insertPreview(call: Transfer) {
       return read(call, "insert preview", ["insert", "preview", `--to-view=${call.target}`, "--", call.view])
     },
     async conflicts(call: AtomicCallOptions) {
-      return parseShortConflicts(await read(call, "conflicts", ["conflicts", "--short", "--no-color"]))
+      return contracts.parseShortConflicts(
+        await run(
+          {
+            operation: "conflicts",
+            args: ["conflicts", "--short", "--no-color"],
+            mutation: false,
+            capability: "conflicts_short",
+          },
+          call,
+        ),
+      )
     },
-    async exactInsertSupported(call: AtomicCallOptions) {
-      try {
-        const help = await read(call, "insert change help", ["insert", "change", "--help"])
-        return help.includes("<CHANGES>...") && help.includes("--to-view") && help.includes("--deps=false")
-      } catch (error) {
-        // A failed probe is not evidence that a fallback is safe.
-        throw workspaceError("unsupported_capability", "insert change help", String(error))
+    async exactInsertSupported(_call: AtomicCallOptions) {
+      const supported = await exactInsertCapability("insert_exact")
+      // A failed probe is not evidence that a fallback is safe.
+      if (supported === undefined) {
+        throw workspaceError(
+          "unsupported_capability",
+          "insert change help",
+          "Could not establish exact insert support.",
+        )
       }
+      return supported
     },
     async insertReviewed(call: Transfer & { readonly exact: boolean; readonly hashes: readonly string[] }) {
       if (!z.array(atomicHash).min(1).safeParse(call.hashes).success) {
@@ -110,7 +128,7 @@ export function createWorkspaceCommands(run: AtomicRunner) {
       const args = call.exact
         ? ["insert", "change", `--to-view=${call.target}`, "--deps=false", "--", ...call.hashes]
         : ["insert", "view", `--to-view=${call.target}`, "--", call.view]
-      await mutate(call, "insert", args)
+      await mutate(call, { operation: "insert", args, capability: call.exact ? "insert_exact" : "insert_view" })
     },
   }
 }

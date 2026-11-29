@@ -6,6 +6,7 @@ import {
   readCodexAtomicPolicy,
 } from "@oh-my-opencode/omo-codex/atomic"
 import type { CheckResult } from "../framework/types"
+import { atomicCapabilityDetails } from "./atomic-capability-details"
 
 export const CODEX_ATOMIC_CHECK_NAME = "Codex Atomic"
 
@@ -57,6 +58,7 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
       `Identity: ${probe.identity}`,
       `Index: ${status ? (status.needs_reindex ? "needs reindex" : "current") : "unknown"}`,
       `Platform capability: ${probe.capabilities.mutations ? "reads and semantic writes" : "read-only"}`,
+      ...(await atomicCapabilityDetails(probe.client)),
       `Recording owner: ${owner === "disabled" ? "disabled" : "unavailable (recording_owner_unknown)"}`,
       ...(owner === "disabled"
         ? []

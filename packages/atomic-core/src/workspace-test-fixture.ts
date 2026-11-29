@@ -234,7 +234,9 @@ export async function workspaceFixture() {
       branch.released = true
       return output("")
     }
-    if (command === "insert change" && last === "--help") return output("<CHANGES>... --to-view --deps=false")
+    if (command === "insert change" && last === "--help") {
+      return output("usage: atomic insert change [OPTIONS] <CHANGES>...\n  --to-view <VIEW>\n  --deps=false\n")
+    }
     if (command === "insert change") {
       inserts++
       if (faults.insert === "timeout") return { kind: "timeout" }

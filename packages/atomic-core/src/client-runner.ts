@@ -1,6 +1,7 @@
 import { isAbsolute, win32 } from "node:path"
 
-import { type AtomicCompatibility, parseAtomicCliDiagnostic } from "./contracts"
+import type { AtomicCapability } from "./capabilities"
+import { parseAtomicCliDiagnostic } from "./contracts"
 import { AtomicError } from "./errors"
 import { ATOMIC_OUTPUT_LIMIT_BYTES, type AtomicSpawn, type AtomicSpawnOutcome } from "./process"
 
@@ -15,11 +16,13 @@ export type AtomicCallOptions = {
 export type AtomicCommand = {
   readonly operation: string
   readonly args: readonly string[]
-  readonly mutation: boolean
   readonly timeoutMs?: number
   readonly outputLimitBytes?: number
   readonly stdin?: string
-}
+} & (
+  | { readonly mutation: false; readonly capability?: AtomicCapability }
+  | { readonly mutation: true; readonly capability: AtomicCapability }
+)
 
 export type AtomicRunner = (command: AtomicCommand, call: AtomicCallOptions) => Promise<string>
 
@@ -27,7 +30,7 @@ export type AtomicRunnerOptions = {
   readonly executable: string
   readonly spawn: AtomicSpawn
   readonly environment: Readonly<Record<string, string>>
-  readonly compatibility: Exclude<AtomicCompatibility, "unsupported">
+  readonly gate?: (capability: AtomicCapability) => Promise<boolean | undefined>
 }
 
 type FailureContext = { readonly operation: string; readonly sideEffectsPossible: boolean }
@@ -70,15 +73,25 @@ function stdoutOrThrow(outcome: AtomicSpawnOutcome, context: FailureContext): st
   }
 }
 
-/** The single place an Atomic argv is executed. Mutations are refused unless the version is fully supported. */
+/** The single place a live Atomic operation is executed. */
 export function createAtomicRunner(options: AtomicRunnerOptions): AtomicRunner {
   return async (command, call) => {
-    if (command.mutation && options.compatibility !== "supported") {
-      throw new AtomicError("version_unsupported", {
-        operation: command.operation,
-        sideEffectsPossible: false,
-        message: `atomic ${command.operation} needs a supported 0.22.x release; this release is read-only`,
-      })
+    function requireActiveCall() {
+      if (call.signal?.aborted) {
+        throw new AtomicError("cancelled", { operation: command.operation, sideEffectsPossible: false })
+      }
+    }
+    requireActiveCall()
+    if (command.capability !== undefined && options.gate) {
+      const supported = await options.gate(command.capability)
+      requireActiveCall()
+      if (supported !== true) {
+        throw new AtomicError("version_unsupported", {
+          operation: command.operation,
+          sideEffectsPossible: false,
+          message: `atomic ${command.operation} requires the ${command.capability} capability`,
+        })
+      }
     }
     const outcome = await options.spawn({
       executable: options.executable,

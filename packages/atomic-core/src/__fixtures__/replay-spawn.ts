@@ -3,10 +3,10 @@ import { join } from "node:path"
 
 import type { AtomicSpawn, AtomicSpawnOutcome, AtomicSpawnRequest } from "../process"
 
-const FIXTURE_DIR = join(import.meta.dirname, "0.22.1")
+const fixtureFamilies = { "0.22": "0.22.1", "0.23": "0.23" } as const
 
-export function readFixture(name: string): string {
-  return readFileSync(join(FIXTURE_DIR, name), "utf8")
+export function readFixture(name: string, family: keyof typeof fixtureFamilies = "0.22"): string {
+  return readFileSync(join(import.meta.dirname, fixtureFamilies[family], name), "utf8")
 }
 
 export function exited(stdout: string, exitCode = 0, stderr = ""): AtomicSpawnOutcome {

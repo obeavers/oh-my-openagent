@@ -8,7 +8,9 @@ import { resolveAtomicExecutable } from "./executable"
 import type { AtomicSpawn } from "./process"
 
 export type AtomicCapabilities = {
+  /** Platform admission only. The client checks individual capabilities on unpinned versions. */
   readonly mutations: boolean
+  /** Platform admission only. The client checks individual hook verbs on unpinned versions. */
   readonly recording: boolean
 }
 
@@ -45,7 +47,7 @@ export type AtomicProbeOptions = {
 const CURRENT_IDENTITY = /^Current identity: \S/m
 
 async function readIdentity(binding: Parameters<typeof readAtomicVersion>[0], call: AtomicCallOptions) {
-  const run = createAtomicRunner({ ...binding, compatibility: "degraded" })
+  const run = createAtomicRunner(binding)
   const stdout = await run({ operation: "identity whoami", args: ["identity", "whoami"], mutation: false }, call)
   return CURRENT_IDENTITY.test(stdout) ? "present" : "missing"
 }
@@ -68,7 +70,7 @@ async function probeReady(options: AtomicProbeOptions): Promise<AtomicReadyProbe
   const status = await client.status(call)
   const identity = await readIdentity(binding, call)
   const agents = await client.agentStatus(call)
-  const fullySupported = client.compatibility === "supported" && options.platform !== "win32"
+  const platformAllowsWrites = options.platform !== "win32"
 
   return {
     kind: "ready",
@@ -79,7 +81,7 @@ async function probeReady(options: AtomicProbeOptions): Promise<AtomicReadyProbe
     repositoryRoot: status.repository_root,
     currentView: status.view,
     identity,
-    capabilities: { mutations: fullySupported, recording: fullySupported },
+    capabilities: { mutations: platformAllowsWrites, recording: platformAllowsWrites },
     hookInstalledAgents: agents.agents.filter((agent) => agent.hooks_installed).map((agent) => agent.name),
   }
 }

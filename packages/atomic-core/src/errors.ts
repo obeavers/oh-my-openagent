@@ -34,7 +34,11 @@ const ERROR_POLICY: Readonly<Record<AtomicErrorCode, ErrorPolicy>> = {
     transient: false,
     recovery: "Install Atomic 0.22.x or set atomic.binary_path in the user omo.json.",
   },
-  version_unsupported: { transient: false, recovery: "Install an Atomic 0.22.x release (0.22.1 or newer)." },
+  version_unsupported: {
+    transient: false,
+    recovery:
+      "Install Atomic 0.22.1 or later with the required capability. The doctor's Atomic capability table shows which one is missing.",
+  },
   unsupported_platform: { transient: false, recovery: "This Atomic operation is not supported on this platform yet." },
   unsupported_capability: {
     transient: false,
@@ -64,7 +68,7 @@ const ERROR_POLICY: Readonly<Record<AtomicErrorCode, ErrorPolicy>> = {
   command_failed: { transient: false, recovery: "Inspect the Atomic diagnostic and correct the request." },
   invalid_response: {
     transient: false,
-    recovery: "The Atomic output did not match the pinned 0.22.x contract; check the installed version.",
+    recovery: "The Atomic output did not match the expected family contract; check the installed version.",
   },
   invalid_input: { transient: false, recovery: "Correct the arguments and retry the Atomic operation." },
   lock_timeout: { transient: true, recovery: "Another process holds the repository mutation lock; retry later." },
