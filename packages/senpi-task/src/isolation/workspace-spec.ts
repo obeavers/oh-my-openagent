@@ -9,5 +9,4 @@ export type AtomicTaskWorkspace = {
 }
 
 export type TaskWorkspaceSpec =
-  | { readonly provider?: "legacy"; readonly isolation: TaskIsolationSpec }
-  | AtomicTaskWorkspace
+  { readonly provider?: "legacy"; readonly isolation: TaskIsolationSpec } | AtomicTaskWorkspace

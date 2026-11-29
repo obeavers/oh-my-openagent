@@ -48,8 +48,17 @@ export type RecordingSessionState = {
   turnId?: string
 }
 
-export function admitRecordingEvent(state: RecordingSessionState, event: AtomicRecordingEvent): AtomicRecordingAdmission {
-  if (state.retired || state.session.owner !== "omo" || state.session.agent !== event.agent || event.synthetic || event.internal) {
+export function admitRecordingEvent(
+  state: RecordingSessionState,
+  event: AtomicRecordingEvent,
+): AtomicRecordingAdmission {
+  if (
+    state.retired ||
+    state.session.owner !== "omo" ||
+    state.session.agent !== event.agent ||
+    event.synthetic ||
+    event.internal
+  ) {
     return "ignored"
   }
   const { verb } = event

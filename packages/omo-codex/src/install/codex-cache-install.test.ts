@@ -310,7 +310,11 @@ describe("codex-cache install", () => {
         if (args.join(" ") !== "ci --omit=dev") return
         const npmBinDir = join(options.cwd, "node_modules", ".bin")
         await mkdir(npmBinDir, { recursive: true })
-        await symlink(join(options.cwd, "components", "ulw-loop"), join(options.cwd, "node_modules", "linked-workspace"), "junction")
+        await symlink(
+          join(options.cwd, "components", "ulw-loop"),
+          join(options.cwd, "node_modules", "linked-workspace"),
+          "junction",
+        )
         await writeFile(
           join(npmBinDir, "omo-ulw-loop"),
           '#!/bin/sh\nnode ../@code-yeongyu/codex-ulw-loop/dist/cli.js "$@"\n',

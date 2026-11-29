@@ -209,7 +209,11 @@ describe("validatePluginConfig", () => {
 
   it("#given the user enables atomic in the opencode block #when validating #then the authorized settings reach the plugin config", () => {
     withOmoConfig("atomic-user", (fixture) => {
-      writeUserConfig(fixture, { "[opencode]": { atomic: { enabled: true, context: { limit: 8 } } } })
+      writeUserConfig(fixture, {
+        "[opencode]": {
+          atomic: { enabled: true, context: { limit: 8 }, isolation: { teams: false, lease_seconds: 3600 } },
+        },
+      })
       writeProjectConfig(fixture, { atomic: { context: { limit: 2 } } })
 
       const result = validatePluginConfig(fixture.project)
@@ -220,6 +224,14 @@ describe("validatePluginConfig", () => {
         enabled: true,
         context: { enabled: true, limit: 2, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
         recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
+        isolation: {
+          enabled: true,
+          teams: false,
+          tasks: true,
+          timeout_ms: 120_000,
+          lease_seconds: 3600,
+          promotion: "manual",
+        },
         displacement: { git_master: false, memory_recall: true, memory_tool: true },
       })
     })

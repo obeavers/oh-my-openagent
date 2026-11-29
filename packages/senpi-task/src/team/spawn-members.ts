@@ -155,10 +155,14 @@ function buildMemberStartSpec(
     team_name: input.spec.name,
     team_member_name: member.name,
     team_role: "member",
-    ...(member.worktreePath === undefined ? {} : recordWorkspace === undefined ? { cwd: member.worktreePath } : {
-      atomicTeamWorkspace: true,
-      recordAtomicWorkspace: (descriptor) => recordWorkspace(member.name, descriptor),
-    }),
+    ...(member.worktreePath === undefined
+      ? {}
+      : recordWorkspace === undefined
+        ? { cwd: member.worktreePath }
+        : {
+            atomicTeamWorkspace: true,
+            recordAtomicWorkspace: (descriptor) => recordWorkspace(member.name, descriptor),
+          }),
     ...(extensions !== undefined ? { extensions } : {}),
     ...(launch !== undefined
       ? {

@@ -80,7 +80,9 @@ export async function checkExtensionCurrent(options = {}) {
   const atomicSkill = join(dirname(output), ATOMIC_SKILL_ASSET_PATH)
   const currentSkill = await readFile(atomicSkill).catch(() => undefined)
   if (currentSkill === undefined) return { ok: false, reason: "missing-output", output: atomicSkill }
-  const sourceSkill = await readFile(join(extensionBuildPaths.repoRoot, "packages/atomic-core/assets/omo-atomic/SKILL.md"))
+  const sourceSkill = await readFile(
+    join(extensionBuildPaths.repoRoot, "packages/atomic-core/assets/omo-atomic/SKILL.md"),
+  )
   if (!currentSkill.equals(sourceSkill)) return { ok: false, reason: "stale-output", output: atomicSkill }
   const currentTask = await readBuiltEntry(taskOutput)
   if (currentTask === undefined) return { ok: false, reason: "missing-output", output: taskOutput }

@@ -4,8 +4,12 @@ import { join } from "node:path"
 import { workspaceFixture } from "./workspace-test-fixture"
 
 let fixture: Awaited<ReturnType<typeof workspaceFixture>>
-beforeEach(async () => { fixture = await workspaceFixture() })
-afterEach(async () => { await fixture.dispose() })
+beforeEach(async () => {
+  fixture = await workspaceFixture()
+})
+afterEach(async () => {
+  await fixture.dispose()
+})
 
 async function settledMember() {
   const { descriptor } = await fixture.prepare()

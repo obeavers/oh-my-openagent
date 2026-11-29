@@ -74,42 +74,79 @@ function eventKey(hook: Hook) {
 }
 
 export async function recordManagedHook(
-  hook: Hook, policy: ResolvedOmoAtomicPolicy, nonce = process.env["OMO_ATOMIC_MEMBER_LAUNCH"],
+  hook: Hook,
+  policy: ResolvedOmoAtomicPolicy,
+  nonce = process.env["OMO_ATOMIC_MEMBER_LAUNCH"],
 ) {
-  if (!nonce || !policy.authorized || !policy.settings.recording.enabled || policy.settings.recording.owner === "external") return
+  if (
+    !nonce ||
+    !policy.authorized ||
+    !policy.settings.recording.enabled ||
+    policy.settings.recording.owner === "external"
+  )
+    return
   const receipt = await readLaunchReceipt(hook.session_id)
-  if (!receipt || receipt.nonce !== nonce || receipt.session !== hook.session_id ||
-      receipt.cwd !== await realpath(hook.cwd)) return
+  if (
+    !receipt ||
+    receipt.nonce !== nonce ||
+    receipt.session !== hook.session_id ||
+    receipt.cwd !== (await realpath(hook.cwd))
+  )
+    return
 
   return withSession(hook.session_id, async () => {
     const current = await readLaunchReceipt(hook.session_id)
     const key = eventKey(hook)
-    if (!key || current?.nonce !== nonce || current.pending || current.seen.includes(key) ||
-        current.seen.length >= 4096 || current.seen.includes("SessionEnd")) return
+    if (
+      !key ||
+      current?.nonce !== nonce ||
+      current.pending ||
+      current.seen.includes(key) ||
+      current.seen.length >= 4096 ||
+      current.seen.includes("SessionEnd")
+    )
+      return
     if (hook.hook_event_name !== "SessionStart" && !current.seen.includes("SessionStart")) return
     const probe = await probeCodexAtomic(current.repository, policy)
     if (probe.kind !== "ready" || !probe.capabilities.recording || probe.hookInstalledAgents.includes("codex")) return
     const service = await createAtomicWorkspaceService({
-      authorization: probe, home: homedir(), recorderHealthy: () => true,
-      invalidateContext: () => undefined, warn: () => undefined,
+      authorization: probe,
+      home: homedir(),
+      recorderHealthy: () => true,
+      invalidateContext: () => undefined,
+      warn: () => undefined,
     })
     const descriptor = await service.load(current.workspace)
-    if (descriptor.sandbox_dir !== current.cwd || descriptor.repository_root !== current.repository ||
-        descriptor.phase !== "running" || descriptor.executor !== "codex") return
+    if (
+      descriptor.sandbox_dir !== current.cwd ||
+      descriptor.repository_root !== current.repository ||
+      descriptor.phase !== "running" ||
+      descriptor.executor !== "codex"
+    )
+      return
     const release = await service.acquireRecordingLock({
-      checkout: current.cwd, timeoutMs: 5000, signal: AbortSignal.timeout(5000),
+      checkout: current.cwd,
+      timeoutMs: 5000,
+      signal: AbortSignal.timeout(5000),
     })
     try {
       const path = receiptPath(hook.session_id)
       await writePrivate(path, JSON.stringify({ ...current, pending: key }))
       await probe.client.dispatchHook({
-        agent: "codex", verb: eventVerbs[hook.hook_event_name], payload: hook,
-        cwd: current.cwd, timeoutMs: policy.settings.recording.timeout_ms,
+        agent: "codex",
+        verb: eventVerbs[hook.hook_event_name],
+        payload: hook,
+        cwd: current.cwd,
+        timeoutMs: policy.settings.recording.timeout_ms,
       })
-      await writePrivate(path, JSON.stringify({
-        ...current, seen: [...current.seen, key],
-        ...(hook.hook_event_name === "Stop" ? { stoppedTurn: hook.turn_id } : {}),
-      }))
+      await writePrivate(
+        path,
+        JSON.stringify({
+          ...current,
+          seen: [...current.seen, key],
+          ...(hook.hook_event_name === "Stop" ? { stoppedTurn: hook.turn_id } : {}),
+        }),
+      )
       return true
     } finally {
       release()

@@ -12,6 +12,8 @@ import { loadSenpiOmoConfig } from "../config-resolution"
 import { isCi, type RegistrantStartOptions, startRegistrantAtStart } from "./registrant-start"
 import { type BootstrapReport, runBootstrapWorker } from "./runner"
 
+export { createRemoteCommandHandler } from "../remote/tui/command-runtime"
+
 export interface ProcessLatch {
   claimed: boolean
 }

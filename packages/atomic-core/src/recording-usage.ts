@@ -8,7 +8,14 @@ export type AtomicTurnUsage = {
   readonly finishReason?: string
 }
 
-type Totals = { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number; costUsd: number }
+type Totals = {
+  input: number
+  output: number
+  reasoning: number
+  cacheRead: number
+  cacheWrite: number
+  costUsd: number
+}
 
 function count(value: number | undefined): number {
   return value !== undefined && Number.isFinite(value) && value > 0 ? value : 0

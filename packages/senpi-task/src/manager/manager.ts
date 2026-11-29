@@ -144,7 +144,10 @@ import { describeStartFailure } from "./start-failure"
 import { settledWithin } from "./settled-within"
 import { failStrandedHandoff, type StrandedHandoffFailure } from "./fail-stranded-handoff"
 
-type PreparedIsolation = Extract<Awaited<ReturnType<ReturnType<typeof createTaskWorkspaceRuntime>["prepare"]>>, { readonly ok: true }>
+type PreparedIsolation = Extract<
+  Awaited<ReturnType<ReturnType<typeof createTaskWorkspaceRuntime>["prepare"]>>,
+  { readonly ok: true }
+>
 
 type LiveTask = {
   readonly handle: ManagedChildHandle
@@ -404,8 +407,10 @@ class TaskManagerImpl implements TaskManager {
     this.#outcome = createOutcomeTracker({
       scheduleExitConfirmation: options.scheduleExitConfirmation,
       store: options.store,
-      settleIsolation: (taskId, merge) => this.#isolation.settle(taskId, merge, () =>
-        (this.#options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(taskId, "fallback_handoff")),
+      settleIsolation: (taskId, merge) =>
+        this.#isolation.settle(taskId, merge, () =>
+          (this.#options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(taskId, "fallback_handoff"),
+        ),
       now: this.#now,
       liveHandle: (taskId) => this.#live.get(taskId)?.handle,
       tryLoad: (taskId) => this.#tryLoad(taskId),
@@ -697,9 +702,14 @@ class TaskManagerImpl implements TaskManager {
       }
       managedSpec = buildManagedSpec({
         record: effectiveRecord,
-        spec: isolation?.provider === "atomic" ? { ...spec, cwd: isolation.cwd,
-          prompt: `${spec.prompt}\n\nAtomic work item: ${isolation.workspace.descriptor.work_item}. Link each changed file on an intent task with ::file-ref{path=...}.`,
-        } : spec,
+        spec:
+          isolation?.provider === "atomic"
+            ? {
+                ...spec,
+                cwd: isolation.cwd,
+                prompt: `${spec.prompt}\n\nAtomic work item: ${isolation.workspace.descriptor.work_item}. Link each changed file on an intent task with ::file-ref{path=...}.`,
+              }
+            : spec,
         plan: effectivePlan,
         cwd: isolation?.cwd ?? this.#options.cwd,
         stateDir: this.#options.store.stateDir,
@@ -716,13 +726,16 @@ class TaskManagerImpl implements TaskManager {
       }
       this.#options.store.replace(finalRecord)
       if (isolation?.provider === "atomic") await spec.recordAtomicWorkspace?.(isolation.workspace.descriptor)
-      if (isolation?.provider === "legacy") this.#isolation.bind(finalRecord.task_id, isolation.handle, isolation.baseline)
+      if (isolation?.provider === "legacy")
+        this.#isolation.bind(finalRecord.task_id, isolation.handle, isolation.baseline)
       if (spec.run_in_background === true) this.#background.add(finalRecord.task_id)
     } catch {
-      if (isolation !== undefined) await this.#isolation.discard(claimed.task_id,
-        isolation.provider === "atomic" ? isolation.workspace : undefined).catch((error: unknown) => {
-        log("senpi-task workspace rollback failed", { taskId: claimed.task_id, error: String(error) })
-      })
+      if (isolation !== undefined)
+        await this.#isolation
+          .discard(claimed.task_id, isolation.provider === "atomic" ? isolation.workspace : undefined)
+          .catch((error: unknown) => {
+            log("senpi-task workspace rollback failed", { taskId: claimed.task_id, error: String(error) })
+          })
       return this.#failSpawn({
         claimed,
         registration,
@@ -867,15 +880,20 @@ class TaskManagerImpl implements TaskManager {
 
   async endTeamWorkspace(taskId: string): Promise<void> {
     if (this.#tryLoad(taskId)?.workspace === undefined) return
-    await this.#isolation.settle(taskId, false, async () => {
-      const destruction = this.#options.destruction
-      if (destruction === undefined) throw new Error("Member destruction is unavailable.")
-      await destruction.destroyResidentTask(taskId, "cancel")
-      const current = this.#tryLoad(taskId)
-      if (current?.residency_state !== "disposed" || this.getResidentHandle(taskId) !== undefined) {
-        throw new Error("Atomic workspace member has not been confirmed stopped.")
-      }
-    }, true)
+    await this.#isolation.settle(
+      taskId,
+      false,
+      async () => {
+        const destruction = this.#options.destruction
+        if (destruction === undefined) throw new Error("Member destruction is unavailable.")
+        await destruction.destroyResidentTask(taskId, "cancel")
+        const current = this.#tryLoad(taskId)
+        if (current?.residency_state !== "disposed" || this.getResidentHandle(taskId) !== undefined) {
+          throw new Error("Atomic workspace member has not been confirmed stopped.")
+        }
+      },
+      true,
+    )
   }
 
   get(taskId: string): TaskRecord | undefined {
@@ -1198,11 +1216,20 @@ class TaskManagerImpl implements TaskManager {
   ): Promise<RespawnResult> {
     if (record.workspace !== undefined) {
       return this.#isolation.recover(record).then(
-        (recovered) => recovered === undefined
-          ? { ok: false, disposition: "unrecoverable", code: "session_unavailable", reason: "Atomic workspace cannot resume this child" }
-          : this.#respawn(recovered, resumeSessionPath, credential, options),
+        (recovered) =>
+          recovered === undefined
+            ? {
+                ok: false,
+                disposition: "unrecoverable",
+                code: "session_unavailable",
+                reason: "Atomic workspace cannot resume this child",
+              }
+            : this.#respawn(recovered, resumeSessionPath, credential, options),
         (error: unknown) => ({
-          ok: false, disposition: "retryable", code: "session_unavailable", reason: String(error),
+          ok: false,
+          disposition: "retryable",
+          code: "session_unavailable",
+          reason: String(error),
         }),
       )
     }
@@ -1500,7 +1527,10 @@ class TaskManagerImpl implements TaskManager {
       try {
         await this.#isolation.settle(initial.record.task_id, false, async () => undefined, true)
       } catch (error) {
-        log("senpi-task failed launch workspace settlement failed", { taskId: initial.record.task_id, error: String(error) })
+        log("senpi-task failed launch workspace settlement failed", {
+          taskId: initial.record.task_id,
+          error: String(error),
+        })
       }
     }
     return outcome

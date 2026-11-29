@@ -160,8 +160,9 @@ export async function createTeamRun(
   const existingRuntime = await findExistingRuntime(spec, leadSessionId, config)
   if (existingRuntime) return existingRuntime
   const reusesCallerLeadSession = shouldReuseCallerLeadSession(spec, options?.callerAgentTypeId)
-  const isolation = spec.members.some((member) => member.worktreePath &&
-    !(reusesCallerLeadSession && member.name === spec.leadAgentId))
+  const isolation = spec.members.some(
+    (member) => member.worktreePath && !(reusesCallerLeadSession && member.name === spec.leadAgentId),
+  )
     ? await options?.atomic?.startTeam(ctx.directory, leadSessionId)
     : undefined
   if (isolation?.kind === "legacy") options?.workspaceFallback?.(isolation)
@@ -172,12 +173,23 @@ export async function createTeamRun(
 
   const baseDir = resolveBaseDir(config)
   await ensureBaseDirs(baseDir)
-  const stateSpec = isolation?.kind === "atomic" || options?.atomic && reusesCallerLeadSession
-    ? { ...spec, members: spec.members.map((member) =>
-        isolation?.kind === "atomic" || member.name === spec.leadAgentId ? { ...member, worktreePath: undefined } : member,
-      ) }
-    : spec
-  let runtimeState = await createRuntimeState(stateSpec, leadSessionId, await resolveSpecSource(spec, ctx, config), config)
+  const stateSpec =
+    isolation?.kind === "atomic" || (options?.atomic && reusesCallerLeadSession)
+      ? {
+          ...spec,
+          members: spec.members.map((member) =>
+            isolation?.kind === "atomic" || member.name === spec.leadAgentId
+              ? { ...member, worktreePath: undefined }
+              : member,
+          ),
+        }
+      : spec
+  let runtimeState = await createRuntimeState(
+    stateSpec,
+    leadSessionId,
+    await resolveSpecSource(spec, ctx, config),
+    config,
+  )
   registerTeamRunForSessionCleanup(runtimeState.teamRunId)
   if (reusesCallerLeadSession && spec.leadAgentId) {
     const callerLeadSubagentType = options?.callerAgentTypeId
@@ -233,8 +245,10 @@ export async function createTeamRun(
               resource.atomic_workspace = prepared.descriptor
               cwd = prepared.cwd
               await updateMemberInRuntimeState(
-                runtimeState.teamRunId, member.name,
-                (current) => ({ ...current, atomic_workspace: prepared.descriptor }), config,
+                runtimeState.teamRunId,
+                member.name,
+                (current) => ({ ...current, atomic_workspace: prepared.descriptor }),
+                config,
               )
               if (failure) return
             } else if (member.worktreePath && !(reusedLead && options?.atomic)) {

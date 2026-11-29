@@ -29,17 +29,24 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     new AtomicError(code, { operation: "team workspace", message, sideEffectsPossible: false })
 
   async function startTeam(cwd: string, leadSessionId: string) {
-    if (!runtime.workspaceActive) throw refusal("Atomic team isolation needs a supported CLI, identity and enabled recorder.",
-      runtime.mutationRefusal ?? "unsupported_capability")
+    if (!runtime.workspaceActive)
+      throw refusal(
+        "Atomic team isolation needs a supported CLI, identity and enabled recorder.",
+        runtime.mutationRefusal ?? "unsupported_capability",
+      )
     const scope = await runtime.scope(cwd)
     if (scope.workspace !== undefined) throw refusal("Start isolated teams from the canonical checkout.")
     const owner = await runtime.recordingOwner(client, cwd)
     if (owner === "external") {
-      const error = refusal("External OpenCode recording cannot settle team sandboxes. Using legacy member directories.", "unsupported_capability")
+      const error = refusal(
+        "External OpenCode recording cannot settle team sandboxes. Using legacy member directories.",
+        "unsupported_capability",
+      )
       log("[atomic] OpenCode team workspace unavailable", { code: error.code, message: error.message })
       return { kind: "legacy" as const, code: error.code, message: error.message }
     }
-    if (owner !== "omo") throw refusal("Set up a healthy OpenCode recorder before creating isolated members.", "recording_owner_conflict")
+    if (owner !== "omo")
+      throw refusal("Set up a healthy OpenCode recorder before creating isolated members.", "recording_owner_conflict")
     const operations = await runtime.sessionOperations(leadSessionId)
     const workItem = operations.assignedIntent()
     const intents = await runtime.ready.client.intentList({ cwd })
@@ -50,11 +57,17 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     const service = await runtime.workspaceService()
     return {
       kind: "atomic" as const,
-      prepare: () => service.prepare({
-        // Atomic lifecycle begin replaces the previous run for the same owner session.
-        cwd, sourceView: scope.view, targetView: scope.view, sessionId: `${lifecycleSessionPrefix(leadSessionId)}${randomUUID()}`,
-        executor: "opencode", workItem, leaseSeconds: runtime.leaseSeconds,
-      }),
+      prepare: () =>
+        service.prepare({
+          // Atomic lifecycle begin replaces the previous run for the same owner session.
+          cwd,
+          sourceView: scope.view,
+          targetView: scope.view,
+          sessionId: `${lifecycleSessionPrefix(leadSessionId)}${randomUUID()}`,
+          executor: "opencode",
+          workItem,
+          leaseSeconds: runtime.leaseSeconds,
+        }),
     }
   }
 
@@ -63,19 +76,27 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     const current = await service.load(workspace.workspace_id)
     const child = current.owner.child
     if (child !== undefined && (child.kind !== "host-session" || child.session_path !== sessionId)) {
-      throw refusal("The previous member session needs settlement before this workspace can be reused.", "cleanup_incomplete")
+      throw refusal(
+        "The previous member session needs settlement before this workspace can be reused.",
+        "cleanup_incomplete",
+      )
     }
     return service.setChild(workspace.workspace_id, {
-      kind: "host-session", socket: ctx.serverUrl?.origin ?? "opencode", session_path: sessionId,
+      kind: "host-session",
+      socket: ctx.serverUrl?.origin ?? "opencode",
+      session_path: sessionId,
     })
   }
 
-  async function stop(id: string, member: {
-    readonly sessionId?: string
-    readonly taskId?: string
-    readonly neverLaunched?: boolean
-    readonly cancelTask?: BackgroundManager["cancelTask"]
-  }) {
+  async function stop(
+    id: string,
+    member: {
+      readonly sessionId?: string
+      readonly taskId?: string
+      readonly neverLaunched?: boolean
+      readonly cancelTask?: BackgroundManager["cancelTask"]
+    },
+  ) {
     const service = await runtime.workspaceService()
     const workspace = await service.load(id)
     if (workspace.lifecycle_ended) return
@@ -83,20 +104,30 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     const sessionId = child?.kind === "host-session" ? child.session_path : member.sessionId
     await service.stop(id, async () => {
       if (sessionId !== undefined) {
-        const cancelled = member.taskId !== undefined && await member.cancelTask?.(member.taskId, {
-          source: "team-atomic-settlement", skipNotification: true,
-        })
+        const cancelled =
+          member.taskId !== undefined &&
+          (await member.cancelTask?.(member.taskId, {
+            source: "team-atomic-settlement",
+            skipNotification: true,
+          }))
         if (!cancelled) {
           const statuses = await client.session.status({
-            query: { directory: workspace.sandbox_dir }, signal: AbortSignal.timeout(3000),
+            query: { directory: workspace.sandbox_dir },
+            signal: AbortSignal.timeout(3000),
           })
           const status = statuses.data?.[sessionId]
           const session = await client.session.get({
-            path: { id: sessionId }, query: { directory: workspace.sandbox_dir }, signal: AbortSignal.timeout(3000),
+            path: { id: sessionId },
+            query: { directory: workspace.sandbox_dir },
+            signal: AbortSignal.timeout(3000),
           })
           const directory = session.data?.directory
-          if (!statuses.data || !directory || (status !== undefined && status.type !== "idle") ||
-              (await runtime.scope(directory)).workspace?.workspace_id !== id) {
+          if (
+            !statuses.data ||
+            !directory ||
+            (status !== undefined && status.type !== "idle") ||
+            (await runtime.scope(directory)).workspace?.workspace_id !== id
+          ) {
             throw refusal("member_not_idle", "cleanup_incomplete")
           }
         }

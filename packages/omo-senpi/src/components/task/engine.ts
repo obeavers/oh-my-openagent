@@ -341,33 +341,42 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
 
   return {
     runPause,
-    ...(deps.atomicWorkspace === undefined ? {} : {
-      async shutdownAtomicWorkspaces(failedTaskIds: ReadonlySet<string>) {
-        const service = deps.atomicWorkspace?.service
-        if (service === undefined) return
-        const results = await service.shutdown(async (id) => {
-          const record = baseStore.list().records.find((task) => task.workspace?.descriptor.workspace_id === id)
-          if (record === undefined || failedTaskIds.has(record.task_id) ||
-              manager.getResidentHandle(record.task_id) !== undefined ||
-              (record.runner_kind === "host-session" && record.status === "running")) {
-            throw new Error("The Atomic workspace child has not been confirmed stopped.")
-          }
-          if (record.team_role === "member") {
-            if (record.residency_state !== "disposed" || deps.atomicWorkspace === undefined) {
-              throw new Error("Atomic member remains resumable or has no stopped-session recording receipt.")
+    ...(deps.atomicWorkspace === undefined
+      ? {}
+      : {
+          async shutdownAtomicWorkspaces(failedTaskIds: ReadonlySet<string>) {
+            const service = deps.atomicWorkspace?.service
+            if (service === undefined) return
+            const results = await service.shutdown(async (id) => {
+              const record = baseStore.list().records.find((task) => task.workspace?.descriptor.workspace_id === id)
+              if (
+                record === undefined ||
+                failedTaskIds.has(record.task_id) ||
+                manager.getResidentHandle(record.task_id) !== undefined ||
+                (record.runner_kind === "host-session" && record.status === "running")
+              ) {
+                throw new Error("The Atomic workspace child has not been confirmed stopped.")
+              }
+              if (record.team_role === "member") {
+                if (record.residency_state !== "disposed" || deps.atomicWorkspace === undefined) {
+                  throw new Error("Atomic member remains resumable or has no stopped-session recording receipt.")
+                }
+                await verifyStoppedMemberRecording(deps.atomicWorkspace, record)
+              }
+            })
+            for (const result of results) {
+              if (result.status !== "fulfilled") continue
+              const descriptor = result.value
+              const record = baseStore
+                .list()
+                .records.find((task) => task.workspace?.descriptor.workspace_id === descriptor.workspace_id)
+              if (record?.workspace !== undefined)
+                storeChain.store.mutate(record.task_id, (fresh) =>
+                  fresh.workspace === undefined ? fresh : { ...fresh, workspace: { ...fresh.workspace, descriptor } },
+                )
             }
-            await verifyStoppedMemberRecording(deps.atomicWorkspace, record)
-          }
-        })
-        for (const result of results) {
-          if (result.status !== "fulfilled") continue
-          const descriptor = result.value
-          const record = baseStore.list().records.find((task) => task.workspace?.descriptor.workspace_id === descriptor.workspace_id)
-          if (record?.workspace !== undefined) storeChain.store.mutate(record.task_id, (fresh) => fresh.workspace === undefined
-            ? fresh : { ...fresh, workspace: { ...fresh.workspace, descriptor } })
-        }
-      },
-    }),
+          },
+        }),
     admissionBarrier,
     manager,
     resolveInheritedExtensions,

@@ -67,14 +67,18 @@ export async function cleanupTeamRunResources(args: {
     }
 
     if (resource.atomic_workspace) {
-      const retained = await cleanupAtomicMemberWorkspace({
-        atomic_workspace: resource.atomic_workspace, sessionId: resource.sessionId,
-        neverLaunched: resource.taskId === undefined && resource.sessionId === undefined,
-      }, args.atomic)
+      const retained = await cleanupAtomicMemberWorkspace(
+        {
+          atomic_workspace: resource.atomic_workspace,
+          sessionId: resource.sessionId,
+          neverLaunched: resource.taskId === undefined && resource.sessionId === undefined,
+        },
+        args.atomic,
+      )
       if (retained) (cleanupReport.retainedWorkspaces ??= []).push(retained)
     } else if (resource.worktreePath) {
       try {
-        cleanupReport.removedWorktrees.push(...await removeWorktrees([resource.worktreePath]))
+        cleanupReport.removedWorktrees.push(...(await removeWorktrees([resource.worktreePath])))
       } catch (cleanupError) {
         cleanupReport.errors.push(`worktree ${resource.worktreePath}: ${normalizeError(cleanupError).message}`)
       }

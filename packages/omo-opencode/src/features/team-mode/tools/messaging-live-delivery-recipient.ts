@@ -112,7 +112,7 @@ export async function deliverLiveToRecipient(input: {
       input: {
         path: { id: recipientSessionId },
         body: buildMemberPromptBody(recipientMember, envelope),
-      query: { directory: memberWorkspaceDirectory(recipientMember) ?? directory },
+        query: { directory: memberWorkspaceDirectory(recipientMember) ?? directory },
       },
     })
     if (promptResult.status === "failed" && isAmbiguousPostDispatchPromptFailure(promptResult)) {

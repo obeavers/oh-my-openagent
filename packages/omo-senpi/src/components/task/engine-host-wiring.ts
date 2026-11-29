@@ -28,7 +28,10 @@ export interface EngineHostWiringInput {
   // shard routing registers in the agent-dir store index.
   readonly baseStore: TaskRecordStore
   readonly generations: CategoryConfigGenerations
-  readonly lifecycle: Pick<LifecycleDeps, "store" | "registry" | "kernelToolBindings" | "isolation" | "onStoreMutation" | "atomicWorkspace">
+  readonly lifecycle: Pick<
+    LifecycleDeps,
+    "store" | "registry" | "kernelToolBindings" | "isolation" | "onStoreMutation" | "atomicWorkspace"
+  >
 }
 
 export interface EngineHostWiring {
