@@ -15,6 +15,7 @@ export {
 export {
   ATOMIC_HOOK_VERBS,
   type AtomicCompatibility,
+  type AtomicFileSnapshot,
   type AtomicHookAgent,
   type AtomicHookVerb,
   type AtomicIntentKind,
@@ -22,7 +23,7 @@ export {
   type AtomicMemoryKind,
   type AtomicVersion,
 } from "./contracts"
-export { type AtomicEditedFiles, createAtomicEditedFiles } from "./edited-files"
+export { type AtomicEditedFiles, createAtomicEditedFiles, resolveAtomicEditedPaths } from "./edited-files"
 export { AtomicError, type AtomicErrorCode } from "./errors"
 export { atomicOperationInputs, atomicOperationMutates } from "./operation-input"
 export { createAtomicOperations } from "./operations"

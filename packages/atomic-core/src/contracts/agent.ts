@@ -46,5 +46,13 @@ export const AtomicLifecycleStatusSchema = z.object({
   turns: z.array(z.record(z.string(), z.unknown())),
 })
 
+export const AtomicFileSnapshotSchema = z.object({
+  scope_version: z.literal(1),
+  dirty: z.array(z.string()),
+  files: z.record(z.string(), z.string()),
+  view: z.string(),
+})
+
 export type AtomicAgentStatus = z.infer<typeof AtomicAgentStatusSchema>
 export type AtomicLifecycleStatus = z.infer<typeof AtomicLifecycleStatusSchema>
+export type AtomicFileSnapshot = z.infer<typeof AtomicFileSnapshotSchema>

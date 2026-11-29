@@ -6,7 +6,7 @@ const PATH_KEYS = ["filePath", "file_path", "path", "notebook_path"] as const
 const PATCH_HEADER = /^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm
 const DEFAULT_LIMIT = 8
 
-function candidates(input: unknown): string[] {
+function candidates(input: unknown, tool: string): string[] {
   if (typeof input !== "object" || input === null) return []
   const record: Record<string, unknown> = Object.fromEntries(Object.entries(input))
   const found: string[] = []
@@ -14,9 +14,11 @@ function candidates(input: unknown): string[] {
     const value = record[key]
     if (typeof value === "string") found.push(value)
   }
-  for (const value of Object.values(record)) {
-    if (typeof value !== "string" || !value.includes("*** ")) continue
-    for (const match of value.matchAll(PATCH_HEADER)) found.push((match[1] ?? match[2] ?? "").trim())
+  if (tool === "apply_patch" || tool === "patch") {
+    for (const value of [record.patchText, record.patch, record.input]) {
+      if (typeof value !== "string") continue
+      for (const match of value.matchAll(PATCH_HEADER)) found.push((match[1] ?? match[2] ?? "").trim())
+    }
   }
   return found
 }
@@ -46,17 +48,24 @@ function toRepositoryPath(root: string, cwd: string, candidate: string): string 
   return path.split(sep).join(posix.sep)
 }
 
+type EditCall = { readonly repository: string; readonly cwd: string; readonly tool: string; readonly input: unknown }
+
+export function resolveAtomicEditedPaths(call: EditCall): readonly string[] {
+  const tool = call.tool.toLowerCase()
+  if (!EDIT_TOOLS.has(tool)) return []
+  const cwd = canonical(resolve(call.cwd))
+  const root = checkoutRoot(canonical(resolve(call.repository)), cwd)
+  return candidates(call.input, tool).flatMap((candidate) => {
+    const path = toRepositoryPath(root, cwd, candidate)
+    return path === undefined ? [] : [path]
+  })
+}
+
 export function createAtomicEditedFiles(limit = DEFAULT_LIMIT, previous: readonly string[] = []) {
   let recent = previous.slice(0, limit)
   return {
-    note(call: { readonly repository: string; readonly cwd: string; readonly tool: string; readonly input: unknown }) {
-      if (!EDIT_TOOLS.has(call.tool.toLowerCase())) return
-      const cwd = canonical(resolve(call.cwd))
-      const root = checkoutRoot(canonical(resolve(call.repository)), cwd)
-      const paths = candidates(call.input).flatMap((candidate) => {
-        const path = toRepositoryPath(root, cwd, candidate)
-        return path === undefined ? [] : [path]
-      })
+    note(call: EditCall) {
+      const paths = resolveAtomicEditedPaths(call)
       if (paths.length === 0) return
       recent = [...new Set([...paths, ...recent])].slice(0, limit)
     },

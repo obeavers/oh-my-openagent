@@ -1,5 +1,6 @@
 import {
   type AtomicAgentStatus,
+  type AtomicFileSnapshot,
   type AtomicHookAgent,
   type AtomicHookVerb,
   type AtomicLifecycleStatus,
@@ -19,6 +20,7 @@ export type AtomicHookDispatch<A extends AtomicHookAgent> = AtomicCallOptions & 
 export type AtomicAgentOperations = {
   agentStatus(call: AtomicCallOptions): Promise<AtomicAgentStatus>
   lifecycleStatus(call: AtomicCallOptions): Promise<AtomicLifecycleStatus>
+  openCodeFileSnapshot(call: AtomicCallOptions & { readonly sessionId: string }): Promise<AtomicFileSnapshot>
   dispatchHook<A extends AtomicHookAgent>(call: AtomicHookDispatch<A>): Promise<void>
 }
 
@@ -41,6 +43,20 @@ export function createAgentOperations(run: AtomicRunner, contracts: AtomicContra
         operation: "agent lifecycle status",
         sideEffectsPossible: false,
       })
+    },
+    async openCodeFileSnapshot(call) {
+      const operation = "agent hooks opencode file-snapshot"
+      const stdout = await run(
+        {
+          operation,
+          args: ["agent", "hooks", "opencode", "file-snapshot"],
+          mutation: false,
+          capability: "explicit_files_v1_opencode",
+          stdin: JSON.stringify({ cwd: call.cwd, session_id: call.sessionId }),
+        },
+        call,
+      )
+      return parseJsonContract(contracts.fileSnapshot, stdout, { operation, sideEffectsPossible: false })
     },
     async dispatchHook(call) {
       const foreground = atomicHookRunsInForeground(call.agent, call.verb) ? ["--foreground"] : []

@@ -187,6 +187,28 @@ describe("atomic client hook dispatch", () => {
       })
     }
   }
+
+  test("#given a 0.22.1 OpenCode snapshot #when stopping with one fingerprint #then the captured map crosses the wire", async () => {
+    // given: real versioned stdout and stdin from a shared checkout.
+    const payload: Record<string, unknown> = JSON.parse(readFixture("opencode-stop-explicit-files.json"))
+    const { client, requests } = clientRouting((request) =>
+      exited(request.args[3] === "file-snapshot" ? readFixture("opencode-file-snapshot.txt") : ""),
+    )
+
+    // when
+    const snapshot = await client.openCodeFileSnapshot({ ...call, sessionId: "p44-owned" })
+    const stop = { ...payload, record_files: { "owned.txt": snapshot.files["owned.txt"] } }
+    await client.dispatchHook({ ...call, agent: "opencode", verb: "stop", payload: stop, timeoutMs: 30_000 })
+
+    // then
+    expect(snapshot.dirty).toEqual(["foreign.txt", "owned.txt"])
+    expect(requests.map(({ args }) => args)).toEqual([
+      ["agent", "hooks", "opencode", "file-snapshot"],
+      ["agent", "hooks", "opencode", "stop", "--foreground"],
+    ])
+    expect(requests[0]?.stdin).toBe(JSON.stringify({ cwd: call.cwd, session_id: "p44-owned" }))
+    expect(requests[1]?.stdin).toBe(readFixture("opencode-stop-explicit-files.json").trim())
+  })
 })
 
 describe("atomic client version gate", () => {

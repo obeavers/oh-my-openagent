@@ -1,5 +1,5 @@
 import * as z from "zod"
-import { AtomicAgentStatusSchema, AtomicLifecycleStatusSchema } from "./agent"
+import { AtomicAgentStatusSchema, AtomicFileSnapshotSchema, AtomicLifecycleStatusSchema } from "./agent"
 import { parseShortConflicts } from "./conflicts"
 import {
   AtomicQueryCodeSchema,
@@ -37,6 +37,7 @@ export type LifecycleRun = z.infer<typeof LifecycleRunSchema>
 
 const contracts022 = {
   agentStatus: AtomicAgentStatusSchema,
+  fileSnapshot: AtomicFileSnapshotSchema,
   lifecycleStatus: AtomicLifecycleStatusSchema,
   lifecycleRun: LifecycleRunSchema,
   lifecycleEnd: z.object({ ended: z.literal(true), lifecycle: LifecycleRunSchema }),
