@@ -9,6 +9,8 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
   "packages/atomic-core/src/capabilities.ts": {
     tokens: [
       "--acting-as",
+      "--allow-conflicts",
+      "--body-stdin",
       "--can",
       "--capability",
       "--candidates-only",
