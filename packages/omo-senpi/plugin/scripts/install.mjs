@@ -337,6 +337,9 @@ function isErrno(error, code) {
 // packages/omo-senpi/src/install/plugin-artifacts.ts
 var REQUIRED_PLUGIN_ARTIFACTS = [
   join4("extensions", "omo.js"),
+  join4("extensions", "omo-atomic.js"),
+  join4("extensions", "omo-atomic-broker.js"),
+  join4("extensions", "atomic", "omo-atomic", "SKILL.md"),
   join4("extensions", "omo-task.js"),
   join4("extensions", "omo-computer-use.js"),
   join4("extensions", "omo-memory-doctor.js"),
