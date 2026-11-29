@@ -19,6 +19,7 @@
     "packages/atomic-core/src/context.ts",
     "packages/atomic-core/src/contracts/agent.ts",
     "packages/atomic-core/src/contracts/cli-diagnostic.ts",
+    "packages/atomic-core/src/contracts/conflicts.ts",
     "packages/atomic-core/src/contracts/json.ts",
     "packages/atomic-core/src/contracts/query.ts",
     "packages/atomic-core/src/contracts/triage.ts",
