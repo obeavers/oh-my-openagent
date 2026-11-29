@@ -1,4 +1,4 @@
-import type { CreateAgentSessionOptions, SessionManager, ToolDefinition } from "@code-yeongyu/senpi"
+import type { CreateAgentSessionOptions, ExtensionFactory, SessionManager, ToolDefinition } from "@code-yeongyu/senpi"
 
 import { BUILTIN_AGENTS, CURATED_READONLY_AGENT_NAMES } from "../../agents/builtin"
 import type { KernelToolBindingRegistry } from "../../kernel-tools/bindings"
@@ -15,6 +15,7 @@ import { mergeChildCustomTools } from "./shared-tool-filter"
 
 export type BuildChildSessionOptionsInput = {
   readonly spec: ChildSpec
+  readonly extension?: ExtensionFactory
   // Resume only: the child's recorded transcript, used to restore typed error stubs for parent
   // kernel tools whose runtime binding did not survive (never to reconstruct authority).
   readonly revivedSessionPath?: string
@@ -141,6 +142,7 @@ export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): 
     cwd: spec.cwd,
     sessionManager,
     resourceLoader: createChildResourceLoader({
+      ...(input.extension === undefined ? {} : { extension: input.extension }),
       ...(spec.onProviderRequest === undefined ? {} : { onProviderRequest: spec.onProviderRequest }),
       cwd: spec.cwd,
       settingsManager,

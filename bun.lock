@@ -522,6 +522,7 @@
       "name": "@oh-my-opencode/senpi-task",
       "version": "0.1.0",
       "dependencies": {
+        "@oh-my-opencode/atomic-core": "workspace:*",
         "@oh-my-opencode/delegate-core": "workspace:*",
         "@oh-my-opencode/isolation-core": "workspace:*",
         "@oh-my-opencode/memory-core": "workspace:*",

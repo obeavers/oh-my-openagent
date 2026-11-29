@@ -1,0 +1,155 @@
+import type { AtomicWorkspaceDescriptor, AtomicWorkspaceService } from "@oh-my-opencode/atomic-core"
+import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
+import type { ExtensionFactory } from "@code-yeongyu/senpi"
+import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
+import { log } from "@oh-my-opencode/utils"
+import type { ManagedChildHandle } from "../manager/child-handle"
+import { createIsolationWiring, type IsolationWiringPorts } from "../manager/isolation-wiring"
+import type { ManagerStartSpec } from "../manager/types"
+import { isSpawnSpecV1, type TaskRecord } from "../state"
+import type { AtomicTaskWorkspace } from "./workspace-spec"
+import { atomicAllocationOwner } from "./workspace-lifecycle-owner"
+
+export async function verifyStoppedMemberRecording(
+  atomic: AtomicTaskWorkspacePort,
+  record: TaskRecord,
+): Promise<void> {
+  const id = record.workspace?.descriptor.workspace_id
+  if (id === undefined || atomic.verifyMemberRecording === undefined) {
+    throw new Error("Atomic member settlement requires a recording receipt verifier.")
+  }
+  const current = await atomic.service.load(id)
+  if (current.lifecycle_ended) return
+  const child = current.owner.child
+  if (child === undefined) throw new Error("Atomic workspace member has no stamped child owner.")
+  if (child.kind === "process" && await processOwnerProbe.pidAlive(child.pid, null) !== "dead") {
+    throw new Error("Atomic workspace member process has not been confirmed stopped.")
+  }
+  await atomic.verifyMemberRecording(current, record.child_session_id, async (recorderPid) => {
+    if (child.kind === "process" && recorderPid !== child.pid && await processOwnerProbe.pidAlive(recorderPid, null) !== "dead") {
+      throw new Error("Atomic workspace member recorder process has not been confirmed stopped.")
+    }
+  })
+}
+
+export type AtomicTaskWorkspacePort = {
+  readonly service: AtomicWorkspaceService
+  readonly settings: OmoAtomicSettings["isolation"]
+  readonly resolveSource: (cwd: string, sessionId: string) => Promise<{ readonly cwd: string; readonly intent: string }>
+  readonly recorder: (descriptor: AtomicWorkspaceDescriptor) => ExtensionFactory
+  readonly verifyMemberRecording?: (
+    descriptor: AtomicWorkspaceDescriptor, childSessionId: string | undefined, verifyRecorderStopped: (pid: number) => Promise<void>,
+  ) => Promise<unknown>
+}
+
+type WorkspacePorts = IsolationWiringPorts & {
+  readonly atomic?: AtomicTaskWorkspacePort
+}
+
+export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
+  const legacy = createIsolationWiring(ports)
+  const atomic = ports.atomic
+  const stamps = new Map<string, Promise<void>>()
+  let warnedLegacyMerge = false
+
+  function save(recordId: string, descriptor: AtomicWorkspaceDescriptor): void {
+    ports.store.mutate(recordId, (record) => record.workspace?.descriptor.workspace_id === descriptor.workspace_id
+      ? { ...record, workspace: { ...record.workspace, descriptor } }
+      : record)
+  }
+
+  function shouldUseAtomic(spec: ManagerStartSpec) {
+    if (atomic?.settings.enabled !== true) return false
+    if (spec.team_role === "member") return atomic.settings.teams && spec.atomicTeamWorkspace === true
+    return atomic.settings.tasks && legacy.isolates(spec)
+  }
+
+  return {
+    isolates: (spec: ManagerStartSpec) => shouldUseAtomic(spec) || legacy.isolates(spec),
+    async prepare(spec: ManagerStartSpec, taskId: string) {
+      if (atomic === undefined || !shouldUseAtomic(spec)) {
+        const prepared = await legacy.prepare(spec, taskId)
+        return prepared.ok ? { ...prepared, provider: "legacy" as const, cwd: prepared.handle.mergedDir } : prepared
+      }
+      const cwd = spec.cwd ?? ports.cwd
+      try {
+        if (!warnedLegacyMerge && spec.team_role !== "member" &&
+            (spec.merge !== undefined || ports.config.isolation.merge !== "patch" || ports.config.isolation.commits !== "generic")) {
+          warnedLegacyMerge = true
+          log("Atomic workspaces ignore legacy task isolation merge and commits settings")
+        }
+        const source = await atomic.resolveSource(cwd, spec.parent_session_id)
+        const { cwd: childCwd, descriptor } = await atomic.service.prepare({
+          cwd: source.cwd, sessionId: atomicAllocationOwner(spec.parent_session_id),
+          executor: "pi", workItem: source.intent, leaseSeconds: atomic.settings.lease_seconds,
+        })
+        const workspace: AtomicTaskWorkspace = {
+          provider: "atomic", descriptor,
+          apply: spec.apply ?? ports.config.isolation.apply,
+          promotion: spec.team_role === "member" ? "manual" : atomic.settings.promotion,
+        }
+        return { ok: true as const, provider: "atomic" as const, cwd: childCwd, workspace }
+      } catch (error) {
+        if (!(error instanceof Error)) throw error
+        return { ok: false as const, reason: error.message }
+      }
+    },
+    bind: legacy.bind,
+    async discard(taskId: string, workspace?: AtomicTaskWorkspace) {
+      if (workspace === undefined) return legacy.discard(taskId)
+      if (atomic === undefined) return
+      const id = workspace.descriptor.workspace_id
+      await atomic.service.stop(id, async () => undefined)
+      await atomic.service.cleanup(id)
+    },
+    stamp(taskId: string, handle: ManagedChildHandle) {
+      const workspace = ports.store.load(taskId)?.workspace
+      if (workspace === undefined) return legacy.stamp(taskId, handle)
+      if (atomic === undefined) return Promise.resolve()
+      const child = handle.hostSession !== undefined
+        ? { kind: "host-session" as const, socket: handle.hostSession.socket, session_path: handle.hostSession.sessionPath }
+        : handle.pid === undefined ? undefined : { kind: "process" as const, pid: handle.pid }
+      if (child === undefined) return Promise.resolve()
+      const operation = atomic.service.setChild(workspace.descriptor.workspace_id, child).then(
+        (descriptor) => save(taskId, descriptor),
+        (error: unknown) => log("Atomic task child owner stamp failed", { taskId, error: String(error) }),
+      ).finally(() => { if (stamps.get(taskId) === operation) stamps.delete(taskId) })
+      stamps.set(taskId, operation)
+      return operation
+    },
+    async settle(taskId: string, success: boolean, stopChild: () => Promise<void>, teamEnding = false) {
+      const record = ports.store.load(taskId)
+      const workspace = record?.workspace
+      if (workspace === undefined) return legacy.settle(taskId, success)
+      if (atomic === undefined || (record?.team_role === "member" && !teamEnding)) return
+      const id = workspace.descriptor.workspace_id
+      await stamps.get(taskId)
+      const descriptor = await atomic.service.stop(id, async () => {
+        await stopChild()
+        if (record?.team_role === "member") await verifyStoppedMemberRecording(atomic, record)
+      })
+      save(taskId, descriptor)
+      if (success && workspace.apply && workspace.promotion === "on_success") {
+        const promotion = await atomic.service.promote(id)
+        save(taskId, promotion.descriptor)
+      }
+    },
+    async recover(record: TaskRecord): Promise<TaskRecord | undefined> {
+      const workspace = record.workspace
+      if (workspace === undefined) return record
+      if (atomic === undefined || record.spawn_spec === undefined || !isSpawnSpecV1(record.spawn_spec)) return undefined
+      const { descriptor } = workspace
+      const sessionId = descriptor.session_id === record.parent_session_id
+        ? atomicAllocationOwner(record.parent_session_id, descriptor.workspace_id.slice("atomic-".length))
+        : descriptor.session_id
+      const result = await atomic.service.adopt(descriptor.workspace_id, {
+        owner: { host: { pid: ports.hostPid } }, sessionId, executor: descriptor.executor,
+      })
+      save(record.task_id, result.descriptor)
+      if (result.kind === "settle_only") return undefined
+      return { ...record, workspace: { ...workspace, descriptor: result.descriptor }, spawn_spec: {
+        ...record.spawn_spec, cwd: result.cwd,
+      } }
+    },
+  }
+}

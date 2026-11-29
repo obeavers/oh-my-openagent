@@ -11,8 +11,8 @@ import type { WorkspaceStore } from "./workspace-store"
 
 export type AtomicWorkspaceRequest = {
   readonly cwd: string
-  readonly sourceView: string
-  readonly targetView: string
+  readonly sourceView?: string
+  readonly targetView?: string
   readonly sessionId: string
   readonly executor: AtomicWorkspaceDescriptor["executor"]
   /** The lead's already-started intent. Creation never authors or updates it. */
@@ -32,7 +32,8 @@ export async function allocateWorkspace(context: {
     throw workspaceError("unsafe_path", "allocate", "The source cwd must be inside the canonical repository and distinct from HOME.")
   }
   const source = await client.status({ cwd })
-  if (await realpath(source.repository_root) !== repository || source.view !== request.sourceView) {
+  const sourceView = request.sourceView ?? source.view
+  if (await realpath(source.repository_root) !== repository || source.view !== sourceView) {
     throw workspaceError("ownership_mismatch", "allocate", "The source working copy does not match its assigned view.")
   }
   if (!source.clean || source.entries.length !== 0) {
@@ -40,7 +41,8 @@ export async function allocateWorkspace(context: {
       `Atomic source has ${source.entries.length} unrecorded entries. Adopt intended files with atomic add then atomic record, or atomic git import for history.`)
   }
   const views = await client.viewList({ cwd: repository })
-  if (views.current_view !== request.targetView || !views.views.some((view) => view.name === request.targetView)) {
+  const targetView = request.targetView ?? sourceView
+  if (views.current_view !== targetView || !views.views.some((view) => view.name === targetView)) {
     throw workspaceError("ownership_mismatch", "allocate", "The canonical working copy is not on the assigned target view.")
   }
   const intents = await client.intentList({ cwd: repository })
@@ -50,8 +52,8 @@ export async function allocateWorkspace(context: {
   const id = `atomic-${digest(JSON.stringify([repository, request.sessionId, request.workItem, randomBytes(16).toString("hex")])).slice(0, 32)}`
   const { base_dir, sandbox_dir } = store.paths(id)
   let descriptor = await store.save({
-    schema_version: 1, provider: "atomic", workspace_id: id, view: id, source_view: request.sourceView,
-    target_view: request.targetView, repository_root: repository, base_dir, sandbox_dir,
+    schema_version: 1, provider: "atomic", workspace_id: id, view: id, source_view: sourceView,
+    target_view: targetView, repository_root: repository, base_dir, sandbox_dir,
     relative_cwd: relative(repository, cwd), owner: { host: { pid: process.pid } },
     phase: "allocating", operation_id: randomUUID(), base_state: source.state,
     session_id: request.sessionId, executor: request.executor, work_item: request.workItem,
@@ -63,7 +65,7 @@ export async function allocateWorkspace(context: {
   await directory(store.roots.sandboxes)
   await mkdir(base_dir, { mode: 0o700 })
   descriptor = await store.save({ ...descriptor, owner_marker_hash: await markWorkspace(descriptor) })
-  await client[workspaceCommands].sandboxCreate({ cwd: repository, view: id, source: request.sourceView, destination: sandbox_dir })
+  await client[workspaceCommands].sandboxCreate({ cwd: repository, view: id, source: sourceView, destination: sandbox_dir })
   const status = await verifiedSandbox(client, descriptor)
   const executionCwd = sandboxCwd(sandbox_dir, descriptor.relative_cwd)
   if (!await directory(executionCwd) || !status.clean || status.entries.length !== 0 || status.state !== source.state) {

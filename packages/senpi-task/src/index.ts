@@ -57,6 +57,9 @@ export {
 } from "./state"
 export { createIsolationRuntime, isolationBackends } from "./isolation"
 export type { IsolationRuntime, OwnerProbe } from "./isolation"
+export type { AtomicTaskWorkspacePort } from "./isolation/workspace-runtime"
+export { verifyStoppedMemberRecording } from "./isolation/workspace-runtime"
+export { ownsAtomicTaskWorkspace } from "./isolation/workspace-lifecycle-owner"
 export type {
   BackgroundMode,
   IsolationBackendKind,

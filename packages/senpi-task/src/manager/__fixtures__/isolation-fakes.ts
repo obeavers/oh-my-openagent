@@ -119,6 +119,7 @@ export function makeIsolationManager(options: {
   readonly config?: OmoTaskSettings
   readonly planner?: ChildPlanner
   readonly isolation?: IsolationRuntime
+  readonly atomicWorkspace?: import("../../isolation/workspace-runtime").AtomicTaskWorkspacePort
   readonly cwd?: string
   readonly store?: TaskRecordStore
 }) {
@@ -132,6 +133,7 @@ export function makeIsolationManager(options: {
     config: options.config ?? isolationSettings(),
     cwd: options.cwd ?? fixture.repoRoot,
     isolation,
+    ...(options.atomicWorkspace === undefined ? {} : { atomicWorkspace: options.atomicWorkspace }),
   })
   return { manager, store, isolation }
 }

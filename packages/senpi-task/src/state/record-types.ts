@@ -14,6 +14,7 @@ import type {
   TaskStatus,
 } from "./types"
 import type { TaskRunStats } from "./run-stats-types"
+import type { AtomicTaskWorkspace } from "../isolation/workspace-spec"
 
 /** An interrupt the parent did not request: the host replaced the child's session mid-turn. */
 export type TaskInterruptCause = "session_replaced"
@@ -141,6 +142,7 @@ export type TaskRecord = TaskRecordInput &
     readonly last_effect_id?: string
     readonly uncertain_inputs?: readonly import("../runners/input-effects").IdentifiedInput[]
     readonly isolation?: IsolationRecord
+    readonly workspace?: AtomicTaskWorkspace
     readonly task_id: string
     readonly status: TaskStatus
     readonly residency_state: ResidencyState

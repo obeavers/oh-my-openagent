@@ -59,7 +59,11 @@ export async function createTeam(
 
   const now = deps.now ?? Date.now
   const config = toTeamCoreConfig(deps.taskSettings, teamStorageBaseDir(deps.stateDir))
-  const runtimeState = await createRuntimeState(spec, deps.leadSessionId, toTeamCoreSpecSource(source), config)
+  const isolate = spec.members.some((member) => member.worktreePath !== undefined)
+    && await deps.manager.atomicTeamIsolation?.(deps.leadSessionId) === true
+  const runtimeSpec = isolate ? { ...spec, members: spec.members.map(({ worktreePath: _path, ...member }) => member) } : spec
+  if (isolate) log("Ignoring configured team worktree paths for Atomic isolation", { team: spec.name })
+  const runtimeState = await createRuntimeState(runtimeSpec, deps.leadSessionId, toTeamCoreSpecSource(source), config)
   const teamRunId = runtimeState.teamRunId
   await ensureTeamRuntimeDirs(
     deps.stateDir,
@@ -77,6 +81,14 @@ export async function createTeam(
     maxParallel: deps.taskSettings.team.max_parallel_members,
     deadlineAt: now() + deps.taskSettings.team.max_wall_clock_minutes * MS_PER_MINUTE,
     now,
+    ...(isolate ? {
+      async recordAtomicWorkspace(name, descriptor) {
+        await transitionRuntimeState(teamRunId, (state) => ({
+          ...state, members: state.members.map((member) => member.name === name
+            ? { ...member, atomic_workspace: descriptor } : member),
+        }), config)
+      },
+    } : {}),
     ...(deps.memberExtension !== undefined
       ? {
           memberExtension: {
@@ -138,6 +150,7 @@ function toCreatedMemberInfos(
     return [
       {
         name: member.name,
+        ...(stateMember?.atomic_workspace === undefined ? {} : { workspaceId: stateMember.atomic_workspace.workspace_id }),
         taskId: outcome.taskId,
         status: stateMember?.status ?? outcome.status,
         role:
@@ -185,6 +198,7 @@ async function rollbackFailedCreate(
   for (const member of result.spawned.values()) {
     const outcome = await deps.manager.cancelTask(member.taskId, `team ${teamRunId} create rollback`)
     if (outcome.kind !== "cancelled") {
+      await deps.manager.endTeamWorkspace?.(member.taskId)
       log("senpi-task team create rollback cancel skipped", { teamRunId, taskId: member.taskId, outcome: outcome.kind })
     }
   }
@@ -252,6 +266,12 @@ async function cancelMemberTasks(teamRunId: string, runtimeDir: string, deps: De
   const cancelled: string[] = []
   for (const [memberName, taskId] of Object.entries(map)) {
     if (deps.manager.get(taskId)?.name !== memberTaskName(teamRunId, memberName)) continue
+    if (deps.manager.get(taskId)?.workspace !== undefined) {
+      const outcome = await deps.manager.cancelTask(taskId, `delete team ${teamRunId}`)
+      if (outcome.kind === "cancelled") cancelled.push(taskId)
+      else await deps.manager.endTeamWorkspace?.(taskId)
+      continue
+    }
     const outcome = await deps.manager.cancelTask(taskId, `delete team ${teamRunId}`)
     if (outcome.kind === "cancelled") {
       cancelled.push(taskId)

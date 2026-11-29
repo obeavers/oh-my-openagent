@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "@code-yeongyu/senpi"
+import type { ExtensionFactory, ToolDefinition } from "@code-yeongyu/senpi"
 import type { OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
 import {
   InProcessRunner,
@@ -33,6 +33,7 @@ import type { TaskHostRouting } from "./shard-routing"
 export const TASK_CHILD_UI_ONLY_TOOL_NAMES: readonly string[] = ["request_user_input", "ask_user_question"]
 
 export interface RunnerBuildContext {
+  readonly extensionFor?: (taskId: string) => ExtensionFactory | undefined
   readonly runtime: TaskRuntimeContext
   readonly sharedParentTools: () => readonly ToolDefinition[]
   readonly settings: OmoTaskSettings
@@ -82,6 +83,7 @@ function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
     depthPolicy: { maxDepth: Math.max(build.settings.max_depth + 1, 1) },
     ...(build.kernelToolBindings === undefined ? {} : { kernelToolBindings: build.kernelToolBindings }),
     ...(build.dialogForwarder === undefined ? {} : { dialogs: build.dialogForwarder }),
+    ...(build.extensionFor === undefined ? {} : { extensionFor: build.extensionFor }),
   })
   const context = createParentRegistrySessionContext(
     () => build.runtime.modelRegistry(),

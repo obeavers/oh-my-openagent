@@ -23,6 +23,7 @@ export async function sweepWorkspace(context: {
   const retain = (reason: string): AtomicCleanupResult => ({ kind: "retained", workspaceId, reason })
   try {
     const descriptor = await store.load(workspaceId)
+    if (descriptor.pending_adoption !== undefined) return retain("adoption_not_finalized")
     if (descriptor.phase === "cleaned") return { kind: "cleaned", descriptor }
     if (descriptor.phase === "indeterminate" || descriptor.phase === "promoting" || descriptor.phase === "reviewing") {
       return retain("unresolved_promotion")

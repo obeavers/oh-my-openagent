@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import ready from "./__fixtures__/0.22.1/workspace-ready.json"
@@ -27,7 +27,7 @@ export async function workspaceFixture() {
   const branches = new Map([[target.name, target]])
   const faults = {
     dirty: false, badMarker: false, owner: "alive" as "alive" | "dead" | "unknown",
-    failCreate: false, failBegin: false, failDelete: false, insert: "ok",
+    failCreate: false, failBegin: false, failDelete: false, failRenew: false, insert: "ok",
     verdict: "ready", finalVerdict: "ready", orphan: false, leaseExpired: false,
   }
   let reviews = 0
@@ -69,7 +69,7 @@ export async function workspaceFixture() {
       if (faults.failCreate) return failure("create interrupted")
       const dir = flag("dest") ?? ""
       const member = { dir, name: last, hashes: [...target.hashes] }
-      await mkdir(dir)
+      await cp(target.dir, dir, { recursive: true })
       await writeFile(join(dir, ".atomic-sandbox"), JSON.stringify({ canonical: faults.badMarker ? home : repository, view: last }))
       branches.set(last, member)
       return output("")
@@ -88,7 +88,7 @@ export async function workspaceFixture() {
           return output(created.run)
         }
         case "renew":
-          return member?.run === undefined ? failure("expired") : output(member.run)
+          return faults.failRenew || member?.run === undefined ? failure("renew interrupted") : output(member.run)
         case "end": {
           if (member?.run === undefined) return failure("missing lifecycle")
           const run = member.run
@@ -141,7 +141,7 @@ export async function workspaceFixture() {
     ownerProbe: { pidAlive: () => faults.owner },
   })
   return {
-    temp, home, repository, faults, service, branches, insertCount: () => inserts,
+    temp, home, repository, intent, faults, service, client, branches, insertCount: () => inserts,
     ids: () => [...branches.keys()].filter((name) => name !== "dev"),
     prepare: (sessionId = "lead") => service.prepare({
       cwd: repository, sourceView: "dev", targetView: "dev", sessionId, executor: "pi", workItem: intent, leaseSeconds: 3600,
