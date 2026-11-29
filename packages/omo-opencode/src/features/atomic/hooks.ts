@@ -60,15 +60,22 @@ export function createOpenCodeAtomicHooks(options: {
   const deleted = new Set<string>()
   const initializing = new Set<Promise<unknown>>()
   let closed = false
-  const enrich =
-    runtime.settings.enrich.enabled && runtime.mutationRefusal === undefined
-      ? createAtomicEnrichScheduler({
-          client: runtime.ready.client,
-          cwd: runtime.checkoutRoot,
-          debounceMs: runtime.settings.enrich.debounce_ms,
-          warn: (code) => log("[atomic] query enrich skipped", { code }),
-        })
-      : undefined
+  const enrichEnabled = runtime.settings.enrich.enabled && runtime.mutationRefusal === undefined
+  // A sandbox session records into its own checkout, so enrichment reads that checkout too.
+  const enrichers = new Map<string, ReturnType<typeof createAtomicEnrichScheduler>>()
+  function enrichFor(checkout: string) {
+    let scheduler = enrichers.get(checkout)
+    if (scheduler === undefined) {
+      scheduler = createAtomicEnrichScheduler({
+        client: runtime.ready.client,
+        cwd: checkout,
+        debounceMs: runtime.settings.enrich.debounce_ms,
+        warn: (code) => log("[atomic] query enrich skipped", { code }),
+      })
+      enrichers.set(checkout, scheduler)
+    }
+    return scheduler
+  }
   const recording =
     options.recordingEnabled && runtime.ready.identity === "present" ? runtime.backend.recording : undefined
   const context =
@@ -141,7 +148,7 @@ export function createOpenCodeAtomicHooks(options: {
                 return lane === undefined
                   ? undefined
                   : {
-                      session,
+                      session: lane.session,
                       enqueue: lane.enqueue,
                       explicitFiles: false,
                       settleDeletedTask: () => lane.settleDeletedTask(),
@@ -218,12 +225,12 @@ export function createOpenCodeAtomicHooks(options: {
             code: error instanceof AtomicError ? error.code : "unexpected_error",
           }),
         )
-      if (verb === "stop" && enrich !== undefined && recording !== undefined) {
+      if (verb === "stop" && enrichEnabled && recording !== undefined) {
         // Enrichment reads the changes a stop recorded, so it is scheduled once the port acknowledged that stop.
         settleEnrich = admitted
           .then(() => atomicRecordingSettled(recording, bound.session, bound.session.timeoutMs))
           .then((settled) => {
-            if (settled) enrich.recorded(bound.session.sessionId)
+            if (settled) enrichFor(bound.session.checkout).recorded(bound.session.sessionId)
           })
       }
       return admitted
@@ -414,7 +421,7 @@ export function createOpenCodeAtomicHooks(options: {
     disposing ??= (async () => {
       await Promise.allSettled(initializing)
       for (const id of sessions.keys()) closeWorkspaceRecording(id)
-      await enrich?.flush()
+      await Promise.all([...enrichers.values()].map((scheduler) => scheduler.flush()))
       await runtime.backend.close({ timeoutMs: 5000 })
     })().catch((error: unknown) =>
       log("[atomic] OpenCode recording shutdown failed", {
