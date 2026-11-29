@@ -136,11 +136,15 @@ function ownedWorkspace(baseDir: string) {
     async startTeam() {
       return {
         kind: "atomic",
+        createRun: async (id) => `omo-run-${id}`,
         async prepare() {
           await mkdir(tree, { recursive: true })
           return { cwd: tree, descriptor }
         },
       }
+    },
+    async settleCompleted() {
+      return descriptor
     },
     async attach(item) {
       return item

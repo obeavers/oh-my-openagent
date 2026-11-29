@@ -1,3 +1,4 @@
+import type { TeamAtomicWorkspaces } from "../../features/team-mode/team-runtime/atomic-member-workspace"
 import type { TeamModeConfig } from "../../config/schema/team-mode"
 import { findResolvedMemberSession } from "../../features/team-mode/member-session-resolution"
 import { loadRuntimeState, transitionRuntimeState } from "../../features/team-mode/team-state-store/store"
@@ -28,18 +29,26 @@ async function transitionMemberStatus(
   config: TeamModeConfig,
   sessionID: string,
   eventLabel: string,
+  atomic?: TeamAtomicWorkspaces,
 ): Promise<void> {
   const runtimeState = await loadRuntimeState(runtimeMember.teamRunId, config)
   const currentEntry = runtimeState.members.find((member) => member.name === runtimeMember.memberName)
   if (currentEntry === undefined) return
   if (!allowedSources.has(currentEntry.status)) return
 
+  const workspace =
+    nextStatus === "completed" && currentEntry.atomic_workspace?.run_id
+      ? await atomic?.settleCompleted(currentEntry.atomic_workspace.workspace_id, sessionID)
+      : undefined
+  if (nextStatus === "completed" && currentEntry.atomic_workspace?.run_id && !workspace) return
   await transitionRuntimeState(
     runtimeState.teamRunId,
     (currentRuntimeState) => ({
       ...currentRuntimeState,
       members: currentRuntimeState.members.map((member) =>
-        member.name === runtimeMember.memberName ? { ...member, status: nextStatus } : member,
+        member.name === runtimeMember.memberName
+          ? { ...member, status: nextStatus, ...(workspace ? { atomic_workspace: workspace } : {}) }
+          : member,
       ),
     }),
     config,
@@ -56,7 +65,7 @@ async function transitionMemberStatus(
   })
 }
 
-export function createTeamMemberStatusHandler(config: TeamModeConfig): HookImpl {
+export function createTeamMemberStatusHandler(config: TeamModeConfig, atomic?: TeamAtomicWorkspaces): HookImpl {
   return async ({ event }: HookInput): Promise<void> => {
     if (event.type === "session.idle") {
       const sessionID = getSessionIDFromIdleEvent(event.properties)
@@ -88,6 +97,7 @@ export function createTeamMemberStatusHandler(config: TeamModeConfig): HookImpl 
           config,
           sessionID,
           "completed",
+          atomic,
         )
       } catch (error) {
         log("team member status handler failed on session.deleted", {
