@@ -111,7 +111,12 @@ export async function createOpenCodeAtomicRuntime(
   }
   const { client } = ready
   const home = homedir()
-  const binding = await resolveAtomicWorkspaceForCwd({ home, cwd, client })
+  const binding = await resolveAtomicWorkspaceForCwd({
+    home,
+    cwd,
+    sandboxRoot: settings.isolation.sandbox_root,
+    client,
+  })
   if (binding.kind === "not_registered" && binding.sandbox) {
     await backend.close({ timeoutMs: 0 })
     return undefined
@@ -158,7 +163,12 @@ export async function createOpenCodeAtomicRuntime(
     }))
 
   async function scope(directory: string, signal?: AbortSignal) {
-    const resolved = await resolveAtomicWorkspaceForCwd({ home, cwd: directory, client })
+    const resolved = await resolveAtomicWorkspaceForCwd({
+      home,
+      cwd: directory,
+      sandboxRoot: settings.isolation.sandbox_root,
+      client,
+    })
     if (resolved.kind === "registered" && resolved.descriptor.repository_root === repositoryRoot) {
       return {
         cwd: directory,

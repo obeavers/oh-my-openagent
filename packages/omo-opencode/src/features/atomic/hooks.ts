@@ -36,6 +36,7 @@ type Session = {
         readonly session: AtomicRecordingSession
         readonly enqueue: (event: AtomicRecordingEvent) => Promise<unknown>
         readonly explicitFiles: boolean
+        readonly parentSessionId?: string
         readonly settleDeletedTask?: () => Promise<void>
       }
     | undefined
@@ -43,6 +44,7 @@ type Session = {
   readonly seen: Set<string>
   readonly tools: Map<string, string>
   readonly edited: AtomicEditedFiles
+  queue: Promise<unknown>
   turn?: Turn
 }
 
@@ -109,23 +111,7 @@ export function createOpenCodeAtomicHooks(options: {
                   code: owner === "conflict" ? "recording_owner_conflict" : "recording_owner_unknown",
                 })
               if (owner !== "omo") return undefined
-              const parent = (await info)?.parentID
-              if (!scope.workspace && parent && runtime.settings.isolation?.enabled) {
-                await runtime.ready.client.dispatchHook({
-                  cwd,
-                  agent: "opencode",
-                  verb: "session-start",
-                  timeoutMs: runtime.settings.recording.timeout_ms,
-                  payload: {
-                    cwd,
-                    session_id: sessionId,
-                    parent_session_id: parent,
-                    source: "startup",
-                    timestamp: new Date().toISOString(),
-                  },
-                })
-                return undefined
-              }
+              const parent = !scope.workspace ? (await info)?.parentID : undefined
               const repository = runtime.ready.repositoryRoot
               const session: AtomicRecordingSession = {
                 agent: "opencode",
@@ -173,6 +159,7 @@ export function createOpenCodeAtomicHooks(options: {
               return {
                 session,
                 explicitFiles: explicitFiles === true,
+                ...(parent ? { parentSessionId: parent } : {}),
                 enqueue: (event: AtomicRecordingEvent) => recording.record(session, event),
               }
             })
@@ -189,6 +176,7 @@ export function createOpenCodeAtomicHooks(options: {
       seen: new Set(),
       tools: new Map(),
       edited: createAtomicEditedFiles(),
+      queue: Promise.resolve(),
     }
     sessions.set(sessionId, session)
     enqueue(session, "session-start", { source: "startup" })
@@ -203,9 +191,13 @@ export function createOpenCodeAtomicHooks(options: {
   ) {
     if (session.recording === undefined) return
     const timestamp = new Date().toISOString()
-    const recordFiles = verb === "stop" ? session.turn?.files.manifest() : undefined
-    const admission = session.recording.then((bound) => {
+    const files = verb === "stop" ? session.turn?.files : undefined
+    let settleEnrich: Promise<void> | undefined
+    const queued = (session.queue = session.queue.then(async () => {
+      const bound = await session.recording
       if (bound === undefined) return
+      if (files !== undefined && bound.explicitFiles) await files.flushPending()
+      const recordFiles = files !== undefined && bound.explicitFiles ? files.manifest() : undefined
       const admitted = bound
         .enqueue({
           ...ids,
@@ -216,7 +208,8 @@ export function createOpenCodeAtomicHooks(options: {
             cwd: bound.session.cwd,
             timestamp,
             ...payload,
-            ...(bound.explicitFiles && recordFiles !== undefined ? { record_files: recordFiles } : {}),
+            ...(verb === "session-start" && bound.parentSessionId ? { parent_session_id: bound.parentSessionId } : {}),
+            ...(recordFiles !== undefined ? { record_files: recordFiles } : {}),
           },
         })
         .catch((error: unknown) =>
@@ -225,14 +218,17 @@ export function createOpenCodeAtomicHooks(options: {
             code: error instanceof AtomicError ? error.code : "unexpected_error",
           }),
         )
-      if (verb !== "stop" || enrich === undefined || recording === undefined) return
-      // Enrichment reads the changes a stop recorded, so it is scheduled once the port acknowledged that stop.
+      if (verb === "stop" && enrich !== undefined && recording !== undefined) {
+        // Enrichment reads the changes a stop recorded, so it is scheduled once the port acknowledged that stop.
+        settleEnrich = admitted
+          .then(() => atomicRecordingSettled(recording, bound.session, bound.session.timeoutMs))
+          .then((settled) => {
+            if (settled) enrich.recorded(bound.session.sessionId)
+          })
+      }
       return admitted
-        .then(() => atomicRecordingSettled(recording, bound.session, bound.session.timeoutMs))
-        .then((settled) => {
-          if (settled) enrich.recorded(bound.session.sessionId)
-        })
-    })
+    }))
+    const admission = queued.then(() => settleEnrich)
     initializing.add(admission)
     void admission.then(
       () => initializing.delete(admission),
