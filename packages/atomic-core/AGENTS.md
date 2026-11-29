@@ -20,7 +20,10 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 | `process.ts` | The injectable spawn port and its Node implementation: `shell: false`, `windowsHide`, concurrent stdout/stderr draining with a 2 MiB per-stream cap, SIGTERM then SIGKILL after 1 s on timeout, abort or overflow, resolution only after `close` |
 | `errors.ts` | `AtomicError` and the closed code list; retryability is false whenever side effects may have happened |
 | `contracts/` | zod contracts for every wrapped JSON output, the stderr diagnostic forms, text parsers, version gate, hook verb tables |
-| `client-runner.ts` | The single argv executor: outcome-to-error mapping, version gate for mutations, repository-relative path guard |
+| `client-runner.ts` | Version gate for mutations and repository-relative path guard |
+| `transport.ts` | Single command execution port; the default CLI transport maps bounded process outcomes to typed errors |
+| `recording-port.ts`, `recording-local.ts`, `recording-guard.ts` | Durable admission and flush contracts, direct host and repository mutation guard |
+| `repository-locator.ts`, `environment.ts` | Marker walk and explicit child environment |
 | `client*.ts` | Typed command groups (vcs, query, vault, intent, agent) assembled by `createAtomicClient` |
 | `executable.ts` | Executable resolution: `binary_path`, else PATH without empty, relative or repository-internal segments |
 | `probe.ts` | `probeAtomic`: `disabled`, `unauthorized`, `ready` or `unavailable` with a typed error |

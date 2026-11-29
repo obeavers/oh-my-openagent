@@ -1,0 +1,13 @@
+# atomic-broker
+
+The broker is an authenticated, same-user local daemon for one canonical Atomic repository and identity environment. Its client is not registered with any adapter yet. All filesystem and socket access follows the user-scoped enable check.
+
+| Directory | Responsibility |
+|---|---|
+| `src/client` | Direct or broker connection, command transport, admission and spool |
+| `src/protocol` | Request and reply contracts, error translation and endpoint identity |
+| `src/server` | Daemon ownership, caches, dispatch exclusion, durable journal, recovery and shutdown |
+
+Hold the repository dispatch slot, repository mutation lock, then checkout gate. Never retry a written mutation after a disconnected socket. Do not replay a known uncertain failure. Reconcile orphaned in-flight entries against the session and lifecycle before another dispatch. Repair is diagnostic only.
+
+Verify: `bun test packages/atomic-broker packages/atomic-core packages/daemon-core`.
