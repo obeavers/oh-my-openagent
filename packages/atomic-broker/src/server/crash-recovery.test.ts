@@ -2,7 +2,7 @@ import { test, expect } from "bun:test"
 import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import { createServer, type Socket } from "node:net"
-import { mkdtempSync, realpathSync, writeFileSync, readFileSync, mkdirSync, rmSync, watch } from "node:fs"
+import { mkdtempSync, realpathSync, writeFileSync, readFileSync, mkdirSync, rmSync, readdirSync, watch } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { createAtomicRecordingGuard, type AtomicRecordingEvent } from "@oh-my-opencode/atomic-core"
@@ -215,3 +215,96 @@ for (const row of ["A", "B", "C", "D", "E", "F", "G", "H"])
       rmSync(root, { recursive: true, force: true })
     }
   })
+test("given corrupt, empty, and deleted-sandbox inbox files when the daemon starts then bad files are quarantined and valid events still recover", async () => {
+  const root = realpathSync(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "bi-"))),
+    home = join(root, "h"),
+    repo = join(root, "r"),
+    binaryPath = join(root, "atomic")
+  mkdirSync(home)
+  mkdirSync(join(repo, ".atomic"), { recursive: true })
+  writeFileSync(
+    binaryPath,
+    `#!/bin/sh\nexec "${process.execPath}" "${fixture}/fake-atomic.mjs" "$@"\n`,
+    { mode: 0o700 },
+  )
+  writeFileSync(join(repo, "case.json"), JSON.stringify({ row: "H", verb: "stop", sessionId }))
+  const environment = {
+    HOME: home,
+    PATH: process.env.PATH ?? "",
+    TMPDIR: root,
+    OMO_ATOMIC_BROKER_DIR: join(root, "b"),
+  }
+  const paths = await brokerPaths({ repository: repo, binaryPath, environment })
+  mkdirSync(paths.inbox, { recursive: true, mode: 0o700 })
+  writeFileSync(join(paths.inbox, "corrupt.ndjson"), "{not-json\n")
+  writeFileSync(join(paths.inbox, "empty.ndjson"), "   \n")
+  writeFileSync(
+    join(paths.inbox, "stale-sandbox.ndjson"),
+    `${JSON.stringify({
+      seq: 0,
+      eventId: "stale-1",
+      session: {
+        sessionId: "deleted-sandbox",
+        generation: 1,
+        agent: "opencode",
+        repository: repo,
+        cwd: join(root, "missing-sandbox-tree"),
+        checkout: join(root, "missing-sandbox-tree"),
+        owner: "omo",
+        timeoutMs: 5000,
+      },
+      event: { agent: "opencode", verb: "session-start", payload: { session_id: "deleted-sandbox", cwd: repo } },
+    })}\n`,
+  )
+  writeFileSync(
+    join(paths.inbox, "valid.ndjson"),
+    `${JSON.stringify({
+      seq: 0,
+      eventId: "valid-1",
+      session: {
+        sessionId,
+        generation: 1,
+        agent: "opencode",
+        repository: repo,
+        cwd: repo,
+        checkout: repo,
+        owner: "omo",
+        timeoutMs: 5000,
+      },
+      event: { agent: "opencode", verb: "session-start", payload: { session_id: sessionId, cwd: repo } },
+    })}\n`,
+  )
+  const daemon = spawn(process.execPath, [join(fixture, "daemon-child.ts"), repo, binaryPath], {
+    env: environment,
+    stdio: ["ignore", "ignore", "inherit", "ipc"],
+  })
+  const conn = createBrokerConnection(paths, async () => {})
+  try {
+    const started = once(daemon, "message", { signal: AbortSignal.timeout(10000) })
+    await Promise.race([
+      started,
+      once(daemon, "exit").then(([c]) => {
+        throw new Error(`Broker exited ${c} before ready`)
+      }),
+    ])
+    const receipt = Receipt.parse(
+      await conn.request("atomic/record.flush", { sessionId, generation: 1, timeoutMs: 10000 }, { timeoutMs: 12000 }),
+    )
+    expect(receipt.pending).toBe(0)
+    expect(Health.parse(await conn.request("atomic/health", { sessionId })).healthy).toBe(true)
+    expect(readdirSync(paths.inbox).filter((name) => name.endsWith(".ndjson"))).toEqual([])
+    expect(readdirSync(join(paths.inbox, "quarantine")).sort()).toEqual([
+      "corrupt.ndjson",
+      "empty.ndjson",
+      "stale-sandbox.ndjson",
+    ])
+  } finally {
+    conn.close()
+    if (daemon.exitCode === null && daemon.signalCode === null) {
+      const end = once(daemon, "exit", { signal: AbortSignal.timeout(5000) })
+      daemon.kill("SIGTERM")
+      await end
+    }
+    rmSync(root, { recursive: true, force: true })
+  }
+})
