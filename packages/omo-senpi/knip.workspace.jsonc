@@ -242,8 +242,6 @@
         "scripts/qa/task-e2e-process.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/task-e2e-scenarios.mjs",
-        // imported only by scripts/qa/task-e2e.mjs, which is ignored here, so knip never reaches it
-        "scripts/qa/task-e2e-wake-parent.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/task-fallback-notification.mjs",
@@ -538,8 +536,8 @@
     "packages/omo-senpi/scripts/qa/resume-e2e-runtime.mjs": ["parseEvents"],
     // pre-existing at origin dev 4686e425b5: unused export(s) HOST_ROUTING_ENV_NAMES, SESSION_IDENTITY_ENV_NAMES, sandboxAgentDirEnv
     "packages/omo-senpi/scripts/qa/sandbox-child-env.mjs": ["HOST_ROUTING_ENV_NAMES", "SESSION_IDENTITY_ENV_NAMES", "sandboxAgentDirEnv"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) SHARED_SENPI_LOG, findBatchFanout, findTaskIds, findWakeNotification, findRevived, findTranscript, findInlineFinal, findCategoryListingError, jsonlSignature, jsonlSignatures and 2 more
-    "packages/omo-senpi/scripts/qa/task-e2e-analysis.mjs": ["SHARED_SENPI_LOG", "isCompletedTaskWake", "findBatchFanout", "findTaskIds", "findWakeNotification", "findRevived", "findTranscript", "findInlineFinal", "findCategoryListingError", "jsonlSignature", "jsonlSignatures", "matchesOrderedSubsequence", "MAIN_FLOW_EXPECTED_SEQUENCE"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) findTaskIds, jsonlSignature
+    "packages/omo-senpi/scripts/qa/task-e2e-analysis.mjs": ["findTaskIds", "jsonlSignature"],
     // pre-existing at origin dev 4686e425b5: unused export(s) generationHostPid, zombieChildCount
     "packages/omo-senpi/scripts/qa/task-host-e2e-daemon-state.mjs": ["generationHostPid", "zombieChildCount"],
     // pre-existing at origin dev 4686e425b5: unused export(s) STATE_DEADLINE_MS
@@ -572,8 +570,6 @@
     "packages/omo-senpi/scripts/qa/task-resume-e2e-mock-provider.ts": ["FINISHED_CHILD_TOKEN", "CANCEL_CHILD_TOKEN", "LRU_CHILD_TOKEN", "TTL_CHILD_TOKEN", "default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) FINISHED_CHILD_TOKEN, RESUME_OMO_CONFIG
     "packages/omo-senpi/scripts/qa/task-resume-e2e-scenarios.mjs": ["FINISHED_CHILD_TOKEN", "RESUME_OMO_CONFIG"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) runTaskResumeScenarios
-    "packages/omo-senpi/scripts/qa/task-resume-e2e.mjs": ["runTaskResumeScenarios"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CREDENTIAL_FILES, digestCredentialFiles, childSessionJsonlExists, analyzeRpcRouting, analyzeSpawn, eventsMentionSteerAck, statusSnapshots, recordRpcChildPids
     "packages/omo-senpi/scripts/qa/task-rpc-e2e-helpers.mjs": ["CREDENTIAL_FILES", "digestCredentialFiles", "childSessionJsonlExists", "analyzeRpcRouting", "analyzeSpawn", "eventsMentionSteerAck", "statusSnapshots", "recordRpcChildPids"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runOne
