@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, rmSync, watch } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -124,26 +125,31 @@ describe("spawnAtomicProcess", () => {
   test("#given a child ignoring SIGTERM #when aborted #then termination escalates to SIGKILL before resolving", async () => {
     // given
     const dir = makeTempDir("atomic-core-abort-")
-    const pidFile = join(dir, "pid")
+    // The child announces readiness through a FIFO, so the abort follows the exact moment its handler exists.
+    const ready = join(dir, "ready")
+    execFileSync("mkfifo", [ready])
     const termFile = join(dir, "term")
     const source = [
       `process.on("SIGTERM",()=>require("fs").writeFileSync(${JSON.stringify(termFile)},"term"))`,
-      `require("fs").writeFileSync(${JSON.stringify(pidFile)},String(process.pid))`,
+      `require("fs").writeFileSync(${JSON.stringify(ready)},String(process.pid))`,
       "setInterval(()=>{},1000)",
     ].join(";")
     const controller = new AbortController()
-    const watcher = watch(dir, (_event, name) => {
-      if (name === "pid") controller.abort()
+    let pid = ""
+    const reader = createReadStream(ready, { encoding: "utf8" })
+    reader.on("data", (chunk: string | Buffer) => {
+      pid += chunk.toString()
+      controller.abort()
     })
 
     // when
     const outcome = await spawnAtomicProcess(script(source, { signal: controller.signal }))
-    watcher.close()
+    reader.destroy()
 
     // then
     expect(outcome).toEqual({ kind: "cancelled" })
     expect(readFileSync(termFile, "utf8")).toBe("term")
-    expect(isAlive(Number(readFileSync(pidFile, "utf8")))).toBe(false)
+    expect(isAlive(Number(pid))).toBe(false)
   })
 
   test("#given an already aborted signal #when called #then nothing is spawned", async () => {
