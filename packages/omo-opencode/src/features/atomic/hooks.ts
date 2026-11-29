@@ -448,6 +448,7 @@ export function createOpenCodeAtomicHooks(options: {
     compactionPacket,
     dispose,
     rewind,
+    directoryFor: async (sessionId: string) => getSession(sessionId)?.directory,
   }
 }
 

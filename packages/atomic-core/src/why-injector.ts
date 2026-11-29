@@ -103,9 +103,11 @@ export function createAtomicWhyInjector(options: {
       const seen = sessions.get(call.sessionId) ?? new Set<string>()
       sessions.set(call.sessionId, seen)
       const fresh = paths.filter((path) => !seen.has(path))
-      for (const path of fresh) seen.add(path)
       if (fresh.length === 0) return undefined
-      return withinAtomicWhyBudget(
+      // Reserve the paths so a concurrent edit does not refetch them; a failed or timed-out fetch releases them.
+      for (const path of fresh) seen.add(path)
+      const loaded = new Set<string>()
+      const cards = await withinAtomicWhyBudget(
         options.timeoutMs,
         async (signal) => {
           const cards: string[] = []
@@ -117,6 +119,8 @@ export function createAtomicWhyInjector(options: {
               editText: atomicWhyEditText(call.input),
               vaultBudget: options.vaultBudget,
             })
+            if (signal.aborted) break
+            loaded.add(path)
             if (card !== undefined) cards.push(card)
           }
           return cards.length === 0 ? undefined : cards.join("\n\n")
@@ -127,6 +131,8 @@ export function createAtomicWhyInjector(options: {
           options.warn(code)
         },
       )
+      for (const path of fresh) if (!loaded.has(path)) seen.delete(path)
+      return cards
     },
     forget: (sessionId: string) => {
       sessions.delete(sessionId)
