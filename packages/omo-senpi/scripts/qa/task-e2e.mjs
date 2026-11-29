@@ -56,7 +56,7 @@ function findOnPath(bin) {
 
 function seedScenario(script, { withMarker } = {}) {
   const sandbox = createSandbox()
-  seedSandbox(sandbox)
+  seedSandbox(sandbox, { daemonMockProvider: mockProviderEntry })
   const sessionDir = join(sandbox.root, "sessions")
   mkdirSync(sessionDir, { recursive: true })
   const omoDir = join(sandbox.cwd, ".omo")

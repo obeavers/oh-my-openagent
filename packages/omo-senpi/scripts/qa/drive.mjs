@@ -1,7 +1,16 @@
 #!/usr/bin/env node
 // allow: SIZE_OK - this live driver keeps its before/run/after isolation evidence lifecycle in one auditable flow.
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { createRequire } from "node:module"
 import { homedir, tmpdir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
@@ -57,7 +66,10 @@ export function createSandbox() {
   }
 }
 
-export function seedSandbox({ cwd, agentDir, xdgConfigHome, xdgDataHome, xdgCacheHome, homeDir, canonicalCwd }) {
+export function seedSandbox(
+  { cwd, agentDir, xdgConfigHome, xdgDataHome, xdgCacheHome, homeDir, canonicalCwd },
+  { daemonMockProvider } = {},
+) {
   mkdirp(cwd)
   mkdirp(agentDir)
   if (homeDir !== undefined) mkdirp(homeDir)
@@ -66,9 +78,19 @@ export function seedSandbox({ cwd, agentDir, xdgConfigHome, xdgDataHome, xdgCach
   if (xdgConfigHome !== undefined) mkdirp(xdgConfigHome)
   if (xdgDataHome !== undefined) mkdirp(xdgDataHome)
   if (xdgCacheHome !== undefined) mkdirp(xdgCacheHome)
+  let packagePath = pluginRoot
+  if (daemonMockProvider !== undefined) {
+    // The daemon does not inherit the parent's CLI extensions.
+    packagePath = join(agentDir, "qa-plugin")
+    cpSync(pluginRoot, packagePath, { recursive: true })
+    const specPath = join(packagePath, "daemon-launch-spec.json")
+    const spec = JSON.parse(readFileSync(specPath, "utf8"))
+    spec.core.extensions.push(daemonMockProvider)
+    writeFileSync(specPath, `${JSON.stringify(spec, null, 2)}\n`)
+  }
   const settings = {
     defaultProjectTrust: "ask",
-    packages: [pluginRoot],
+    packages: [packagePath],
   }
   writeFileSync(join(agentDir, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`)
   writeFileSync(join(agentDir, "trust.json"), `${JSON.stringify({ [canonicalCwd]: true }, null, 2)}\n`)

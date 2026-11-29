@@ -12,7 +12,6 @@ import {
   findTaskByName,
   pollUntil,
   recordFileExists,
-  seedResumeProject,
   sessionIdFromEvents,
   taskEventText,
   taskStateDir,
@@ -23,11 +22,10 @@ import {
   cancelRun1Script,
   killRun1Script,
   lruRun1Script,
-  resumeOmoConfig,
   resumeProbeScript,
   ttlRun1Script,
 } from "./task-resume-e2e-scenarios.mjs"
-import { startRun, verdict, witnessRevived, writeLaneLog } from "./task-resume-e2e.mjs"
+import { seedTaskResumeProject, startRun, verdict, witnessRevived, writeLaneLog } from "./task-resume-e2e.mjs"
 
 const POLL_MS = 60_000
 
@@ -41,7 +39,7 @@ export async function runTaskResumeFailureScenarios(ctx) {
 async function runCancelLane(ctx) {
   const sandbox = createSandbox()
   ctx.sandboxes.push(sandbox)
-  seedResumeProject(sandbox, resumeOmoConfig())
+  seedTaskResumeProject(sandbox)
   const sentinel1 = join(sandbox.root, "cancel-release-1")
   const run1 = startRun(ctx, sandbox, cancelRun1Script(sentinel1))
   const seeded = await pollUntil(
@@ -82,7 +80,7 @@ async function runCancelLane(ctx) {
 async function runKillLane(ctx) {
   const sandbox = createSandbox()
   ctx.sandboxes.push(sandbox)
-  seedResumeProject(sandbox, resumeOmoConfig())
+  seedTaskResumeProject(sandbox)
   const sentinel1 = join(sandbox.root, "kill-release-1")
   const run1 = startRun(ctx, sandbox, killRun1Script(sentinel1))
   const seeded = await pollUntil(
@@ -130,7 +128,7 @@ async function runKillLane(ctx) {
 async function runLruLane(ctx) {
   const sandbox = createSandbox()
   ctx.sandboxes.push(sandbox)
-  seedResumeProject(sandbox, resumeOmoConfig({ residency_max_children: 1 }))
+  seedTaskResumeProject(sandbox, { residency_max_children: 1 })
   const sentinel1 = join(sandbox.root, "lru-release-1")
   const run1 = startRun(ctx, sandbox, lruRun1Script(sandbox, sentinel1))
   const seeded = await pollUntil(
@@ -170,7 +168,7 @@ async function runLruLane(ctx) {
 async function runTtlLane(ctx) {
   const sandbox = createSandbox()
   ctx.sandboxes.push(sandbox)
-  seedResumeProject(sandbox, resumeOmoConfig({ ttl_ms: 1 }))
+  seedTaskResumeProject(sandbox, { ttl_ms: 1 })
   const sentinel1 = join(sandbox.root, "ttl-release-1")
   const run1 = startRun(ctx, sandbox, ttlRun1Script(sandbox, sentinel1))
   const seeded = await pollUntil(
