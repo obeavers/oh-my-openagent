@@ -102,7 +102,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
       return { descriptor: item, stoppedSource: await stoppedSourceProjection(client, item, status) }
     })
     if (descriptor.lifecycle_ended) return descriptor
-    await endWorkspaceLifecycle(client, descriptor)
+    const lifecycleReceipt = await endWorkspaceLifecycle(client, descriptor)
     return locked(async () => {
       const current = await store.load(id)
       if ((await workspaceLifecycle(client, current)) !== undefined) {
@@ -117,6 +117,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
         ...current,
         phase: "stopped",
         lifecycle_ended: true,
+        lifecycle_receipt: lifecycleReceipt,
         owner: { host: current.owner.host },
         stopped_source: stoppedSource,
       } as const

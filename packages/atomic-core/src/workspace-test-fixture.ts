@@ -184,7 +184,8 @@ export async function workspaceFixture() {
           if (member?.run === undefined) return failure("missing lifecycle")
           const run = member.run
           delete member.run
-          return output({ ended: true, lifecycle: run })
+          const hashes = member.hashes.filter((hash) => hash !== base)
+          return output({ ended: true, lifecycle: run, sessions: [], change_hashes: hashes, views: [member.name] })
         }
         case "status": {
           const lifecycles = [...branches.values()].flatMap((item) => (item.run === undefined ? [] : [item.run]))

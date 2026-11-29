@@ -2,7 +2,7 @@ import * as z from "zod"
 import type { AtomicCallOptions, AtomicRunner } from "./client-runner"
 import { parseJsonContract } from "./contracts"
 import { parseShortConflicts } from "./contracts/conflicts"
-import { atomicHash } from "./workspace-descriptor"
+import { atomicHash, LifecycleReceiptSchema } from "./workspace-descriptor"
 import { workspaceError } from "./workspace-paths"
 
 export const workspaceCommands = Symbol("Atomic workspace commands")
@@ -12,13 +12,13 @@ export const LifecycleRunSchema = z.object({
   owner_agent: z.string(),
   owner_session_id: z.string(),
   executor_agent: z.string().nullable(),
-  work_item_id: z.string().nullable(),
+  work_item_id: z.string().nullish(),
   view: z.string().nullable(),
   workdir: z.string(),
   expires_at: z.number(),
 })
 export type LifecycleRun = z.infer<typeof LifecycleRunSchema>
-const LifecycleEndSchema = z.object({ ended: z.literal(true), lifecycle: LifecycleRunSchema })
+const LifecycleEndSchema = LifecycleReceiptSchema.extend({ ended: z.literal(true), lifecycle: LifecycleRunSchema })
 
 type View = AtomicCallOptions & { readonly view: string }
 type Transfer = View & { readonly target: string }
@@ -86,7 +86,7 @@ export function createWorkspaceCommands(run: AtomicRunner) {
     async lifecycleEnd(call: Omit<Lease, "ttlSeconds">) {
       const operation = "agent lifecycle end"
       const stdout = await mutate(call, operation, ["agent", "lifecycle", "end", "--json", `--run-id=${call.run}`])
-      return parseJsonContract(LifecycleEndSchema, stdout, { operation, sideEffectsPossible: true }).lifecycle
+      return parseJsonContract(LifecycleEndSchema, stdout, { operation, sideEffectsPossible: true })
     },
     async insertPreview(call: Transfer) {
       return read(call, "insert preview", ["insert", "preview", `--to-view=${call.target}`, "--", call.view])

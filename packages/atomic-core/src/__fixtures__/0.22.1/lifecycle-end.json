@@ -1,0 +1,45 @@
+{
+  "ended": true,
+  "lifecycle": {
+    "run_id": "ef16deed-a0b8-420b-bca5-0e5b2ff67491",
+    "owner_agent": "omo",
+    "owner_session_id": "receipt-owner",
+    "executor_agent": "pi",
+    "view": "receipt-child",
+    "workdir": "/private/var/folders/g1/8492sgnd1bvgv0mdjfblysv00000gn/T/tmp.LPxKDazuo9/repos/receipt-receipt-child",
+    "created_at": 1795930424,
+    "updated_at": 1795930424,
+    "expires_at": 1796016824
+  },
+  "sessions": [
+    {
+      "session_id": "receipt-second",
+      "agent_name": "pi",
+      "view": "receipt-child",
+      "turn_count": 1,
+      "status": "ended",
+      "change_hashes": [
+        "JXODFLAGAIPA7WTZZCWHBFWQGJ4737K4D2JGITO7PVULKJGR3WHQ"
+      ]
+    },
+    {
+      "session_id": "receipt-first",
+      "agent_name": "pi",
+      "view": "receipt-child",
+      "turn_count": 2,
+      "status": "ended",
+      "change_hashes": [
+        "SSO2WQFWAPAHDSH4BVSPMSZTNPHE4NTSQDXTIIQIE4UZYVMB4ZNA",
+        "PC75GPPBKCCM7C6NMF3JAS5IZCOFDVPCHJIRV2QIQASF32ZKS75Q"
+      ]
+    }
+  ],
+  "change_hashes": [
+    "JXODFLAGAIPA7WTZZCWHBFWQGJ4737K4D2JGITO7PVULKJGR3WHQ",
+    "SSO2WQFWAPAHDSH4BVSPMSZTNPHE4NTSQDXTIIQIE4UZYVMB4ZNA",
+    "PC75GPPBKCCM7C6NMF3JAS5IZCOFDVPCHJIRV2QIQASF32ZKS75Q"
+  ],
+  "views": [
+    "receipt-child"
+  ]
+}
