@@ -39,6 +39,10 @@ const READ_CASES: readonly ReadCase[] = [
   { name: "triage review", fixture: "triage-review-json.txt", argv: ["triage", "review", "--json", "--into=dev", "--", "feature"], invoke: (c) => c.triageReview({ ...call, view: "feature", into: "dev" }) },
   { name: "query search", fixture: "query-search-json.txt", argv: ["query", "search", "--json", "--limit=5", "--", "greet"], invoke: (c) => c.querySearch({ ...call, query: "greet", limit: 5 }) },
   { name: "query code", fixture: "query-code-json.txt", argv: ["query", "code", "--json", "--max-results=5", "--", "greet"], invoke: (c) => c.queryCode({ ...call, pattern: "greet", limit: 5 }) },
+  { name: "filtered query code", fixture: "query-code-json.txt", argv: ["query", "code", "--json", "--path-filter=src/*", "--file-type=ts", "--case-insensitive", "--", "-greet"], invoke: (c) => c.queryCode({ ...call, pattern: "-greet", pathFilter: "src/*", fileType: "ts", caseInsensitive: true }) },
+  { name: "triage candidates", fixture: "triage-candidates-json.txt", argv: ["triage", "candidates", "--json", "--into=dev", "--", "fixture-feature"], invoke: (c) => c.triageCandidates({ ...call, view: "fixture-feature", into: "dev" }) },
+  { name: "memory list", fixture: "memory-list-json.txt", argv: ["memory", "list", "--json", "--limit=20"], invoke: (c) => c.memoryList({ ...call, limit: 20 }) },
+  { name: "memory show", fixture: "memory-show-json.txt", argv: ["memory", "show", "--json", "--", "01m8ftn3zh35e1evsx9qj5jkzm"], invoke: (c) => c.memoryShow({ ...call, id: "01m8ftn3zh35e1evsx9qj5jkzm" }) },
   { name: "query entities", fixture: "query-entities-json.txt", argv: ["query", "entities", "--json", "--", "src/greet.ts"], invoke: (c) => c.queryEntities({ ...call, filePath: "src/greet.ts" }) },
   { name: "query neighbors", fixture: "query-neighbors-json.txt", argv: ["query", "neighbors", "--json", "--depth=2", "--", "urn:x"], invoke: (c) => c.queryNeighbors({ ...call, nodeId: "urn:x", depth: 2 }) },
   { name: "vault context", fixture: "vault-context-json.txt", argv: ["vault", "context", "--json", "--files=src/a b.ts", "--limit=3", "--", "greet"], invoke: (c) => c.vaultContext({ ...call, query: ["greet"], files: ["src/a b.ts"], limit: 3 }) },
@@ -64,6 +68,45 @@ describe("atomic client read contracts (0.22.1 fixtures)", () => {
       expect(requests.map((request) => request.args)).toEqual([readCase.argv])
     })
   }
+})
+
+describe("atomic memory verification", () => {
+  test("#given a verified signature #when verified #then the memory and author are returned", async () => {
+    // given
+    const { client, requests } = clientReplaying(exited(readFixture("memory-verify.txt")))
+
+    // when
+    const verification = await client.memoryVerify({ ...call, id: "01m8ftn3zh35e1evsx9qj5jkzm" })
+
+    // then
+    expect(verification).toEqual({
+      id: "01m8ftn3zh35e1evsx9qj5jkzm",
+      author: "did:atomic:FIXTUREAUTHORAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    })
+    expect(requests.map((request) => request.args)).toEqual([["memory", "verify", "--", "01m8ftn3zh35e1evsx9qj5jkzm"]])
+  })
+
+  test("#given an unknown memory #when verified #then it fails as command_failed without side effects", async () => {
+    // given
+    const { client } = clientReplaying(exited("", 1, readFixture("memory-not-found.stderr.txt")))
+
+    // when
+    const error = await rejection(client.memoryVerify({ ...call, id: "missing" }))
+
+    // then
+    expect([error.code, error.sideEffectsPossible]).toEqual(["command_failed", false])
+  })
+
+  test("#given exit 0 without the verified line #when verified #then the response is invalid", async () => {
+    // given
+    const { client } = clientReplaying(exited("Verification skipped\n"))
+
+    // when
+    const error = await rejection(client.memoryVerify({ ...call, id: "01m8ftn3zh35e1evsx9qj5jkzm" }))
+
+    // then
+    expect(error.code).toBe("invalid_response")
+  })
 })
 
 describe("atomic client failure mapping", () => {

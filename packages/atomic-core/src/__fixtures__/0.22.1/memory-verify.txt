@@ -1,0 +1,2 @@
+Verified memory: 01m8ftn3zh35e1evsx9qj5jkzm
+  author: did:atomic:FIXTUREAUTHORAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA

@@ -7,6 +7,7 @@ const text = z.string().refine((value) => value.trim() !== "" && !value.includes
 const listLimit = z.number().int().min(1).max(100).default(20)
 const urn = z.string().regex(/^urn:[^\s,\0]+$/i)
 const intentId = { intent_id: text }
+const viewName = text.refine((value) => !value.startsWith("-"))
 
 export const atomicOperationInputs = {
   atomic_vcs: z.discriminatedUnion("operation", [
@@ -14,9 +15,14 @@ export const atomicOperationInputs = {
     z.strictObject({ operation: z.literal("diff") }),
     z.strictObject({ operation: z.literal("log"), limit: listLimit }),
     z.strictObject({ operation: z.literal("change"), change_hash: text }),
+    z.strictObject({ operation: z.literal("candidates"), view: viewName.optional(), into: viewName.optional() }),
   ]),
   atomic_query: z.discriminatedUnion("operation", [
-    z.strictObject({ operation: z.enum(["search", "code"]), query: text, limit: listLimit }),
+    z.strictObject({ operation: z.literal("search"), query: text, limit: listLimit }),
+    z.strictObject({
+      operation: z.literal("code"), query: text, limit: listLimit,
+      path_filter: text.optional(), file_type: z.string().regex(/^\w[\w+-]{0,31}$/).optional(), case_insensitive: z.boolean().optional(),
+    }),
     z.strictObject({ operation: z.literal("entities"), file_path: text, limit: listLimit }),
     z.strictObject({ operation: z.literal("neighbors"), node_id: text, limit: listLimit }),
   ]),
@@ -33,13 +39,33 @@ export const atomicOperationInputs = {
     z.strictObject({ operation: z.literal("list") }),
     z.strictObject({ operation: z.enum(["show", "validate", "attest", "start", "submit_review"]), ...intentId }),
   ]),
-  atomic_memory: z.strictObject({
-    kind: z.enum(ATOMIC_MEMORY_KINDS),
-    text,
-    derived_from: z.array(urn).optional(),
-    about: z.array(urn).optional(),
-  }),
+  atomic_memory: z.union([
+    z.strictObject({
+      operation: z.literal("new").optional(),
+      kind: z.enum(ATOMIC_MEMORY_KINDS),
+      text,
+      derived_from: z.array(urn).optional(),
+      about: z.array(urn).optional(),
+    }),
+    z.strictObject({ operation: z.literal("list"), limit: listLimit }),
+    z.strictObject({ operation: z.literal("show"), memory_id: text }),
+    z.strictObject({ operation: z.literal("verify"), memory_id: text }),
+  ]),
 } as const
+
+const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
+  atomic_intent: ["list", "show", "validate"],
+  atomic_memory: ["list", "show", "verify"],
+}
+
+/** Whether a semantic tool call can change the repository or vault. Unknown shapes count as mutations. */
+export function atomicOperationMutates(tool: string, input: unknown): boolean {
+  if (tool === "atomic_sync") return true
+  const reads = READ_OPERATIONS[tool]
+  if (reads === undefined) return false
+  const operation = typeof input === "object" && input !== null && "operation" in input ? input.operation : undefined
+  return typeof operation !== "string" || !reads.includes(operation)
+}
 
 export function parseAtomicOperationInput<T>(tool: string, schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input)
