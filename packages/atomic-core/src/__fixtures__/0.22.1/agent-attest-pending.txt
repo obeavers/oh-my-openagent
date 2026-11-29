@@ -1,0 +1,6 @@
+Pending work: tiny-cliff-8ae7 → dev
+
+AI-authored: 50% (1 of 2 authored changes)
+Human-authored: 1 change
+AI sources: OpenAI 1
+Tools: Pi 1

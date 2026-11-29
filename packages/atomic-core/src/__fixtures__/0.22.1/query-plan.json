@@ -1,0 +1,147 @@
+{
+  "nodes": [
+    {
+      "id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/create-hooks.ts",
+      "types": [
+        "https://atomic.dev/ns/workflow#File"
+      ],
+      "label": "create-hooks.ts",
+      "source": "vcs",
+      "metadata": {
+        "path": "packages/omo-opencode/src/create-hooks.ts"
+      }
+    },
+    {
+      "id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/plugin/hooks/create-continuation-hooks.ts",
+      "types": [
+        "https://atomic.dev/ns/workflow#File"
+      ],
+      "label": "create-continuation-hooks.ts",
+      "source": "vcs",
+      "metadata": {
+        "path": "packages/omo-opencode/src/plugin/hooks/create-continuation-hooks.ts"
+      }
+    },
+    {
+      "id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/plugin/hooks/create-skill-hooks.ts",
+      "types": [
+        "https://atomic.dev/ns/workflow#File"
+      ],
+      "label": "create-skill-hooks.ts",
+      "source": "vcs",
+      "metadata": {
+        "path": "packages/omo-opencode/src/plugin/hooks/create-skill-hooks.ts"
+      }
+    },
+    {
+      "id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:view:dev",
+      "types": [
+        "https://atomic.dev/ns/workflow#View"
+      ],
+      "label": "dev",
+      "source": "vcs",
+      "metadata": {
+        "name": "dev",
+        "scope": "Shared"
+      }
+    },
+    {
+      "id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/testing/create-plugin-module.ts",
+      "types": [
+        "https://atomic.dev/ns/workflow#File"
+      ],
+      "label": "create-plugin-module.ts",
+      "source": "vcs",
+      "metadata": {
+        "path": "packages/omo-opencode/src/testing/create-plugin-module.ts"
+      }
+    },
+    {
+      "id": "urn:atomic:change:blake3-256:T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA",
+      "types": [
+        "https://atomic.dev/ns/workflow#Change"
+      ],
+      "label": "T57R3JZK3MHY",
+      "summary": "G10 scoped OMO source snapshot",
+      "source": "vcs",
+      "metadata": {
+        "ai_usage_record_version": 1,
+        "ai_usage_records": [],
+        "ai_usage_state": "not_recorded",
+        "created_at": "2026-11-29T05:20:04.974277+00:00",
+        "hash": "T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA",
+        "object_availability": "available",
+        "projection_completeness": "projected"
+      }
+    },
+    {
+      "id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:identity:G10%20Synthetic",
+      "types": [
+        "https://atomic.dev/ns/workflow#Identity"
+      ],
+      "label": "G10 Synthetic",
+      "source": "vcs"
+    },
+    {
+      "id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/plugin/hooks/create-core-hooks.ts",
+      "types": [
+        "https://atomic.dev/ns/workflow#File"
+      ],
+      "label": "create-core-hooks.ts",
+      "source": "vcs",
+      "metadata": {
+        "path": "packages/omo-opencode/src/plugin/hooks/create-core-hooks.ts"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from_id": "urn:atomic:change:blake3-256:T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA",
+      "to_id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/create-hooks.ts",
+      "kind": "https://atomic.dev/ns/workflow#modifiesFile"
+    },
+    {
+      "from_id": "urn:atomic:change:blake3-256:T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA",
+      "to_id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/plugin/hooks/create-continuation-hooks.ts",
+      "kind": "https://atomic.dev/ns/workflow#modifiesFile"
+    },
+    {
+      "from_id": "urn:atomic:change:blake3-256:T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA",
+      "to_id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/plugin/hooks/create-core-hooks.ts",
+      "kind": "https://atomic.dev/ns/workflow#modifiesFile"
+    },
+    {
+      "from_id": "urn:atomic:change:blake3-256:T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA",
+      "to_id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/plugin/hooks/create-skill-hooks.ts",
+      "kind": "https://atomic.dev/ns/workflow#modifiesFile"
+    },
+    {
+      "from_id": "urn:atomic:change:blake3-256:T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA",
+      "to_id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/testing/create-plugin-module.ts",
+      "kind": "https://atomic.dev/ns/workflow#modifiesFile"
+    },
+    {
+      "from_id": "urn:atomic:change:blake3-256:T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA",
+      "to_id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:identity:G10%20Synthetic",
+      "kind": "https://atomic.dev/ns/workflow#authoredBy"
+    },
+    {
+      "from_id": "urn:atomic:change:blake3-256:T57R3JZK3MHYCFEH2KZRCU2SN2MDK6SQSZVOAS4WSPWRLXEWWRQA",
+      "to_id": "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:view:dev",
+      "kind": "https://atomic.dev/ns/workflow#directlyOnView"
+    }
+  ],
+  "step_stats": [
+    {
+      "step_type": "kg_search",
+      "result_count": 1,
+      "elapsed_ms": 6
+    },
+    {
+      "step_type": "kg_neighbors",
+      "result_count": 8,
+      "elapsed_ms": 0
+    }
+  ],
+  "elapsed_ms": 7
+}

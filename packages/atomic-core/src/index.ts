@@ -22,7 +22,7 @@ export {
   type AtomicMemoryKind,
   type AtomicVersion,
 } from "./contracts"
-export { type AtomicEditedFiles, createAtomicEditedFiles } from "./edited-files"
+export { type AtomicEditedFiles, atomicEditPaths, createAtomicEditedFiles } from "./edited-files"
 export { AtomicError, type AtomicErrorCode } from "./errors"
 export { atomicOperationInputs, atomicOperationMutates } from "./operation-input"
 export { createAtomicOperations } from "./operations"
@@ -49,3 +49,4 @@ export { AtomicWorkspaceDescriptorSchema, type AtomicWorkspaceDescriptor } from 
 export type { AtomicCleanupResult } from "./workspace-sweep"
 export { resolveAtomicWorkspaceCheckout } from "./workspace-owner"
 export { resolveAtomicWorkspaceForCwd } from "./workspace-resolve"
+export { createAtomicWhyInjector, loadAtomicWhyCard, withinAtomicWhyBudget } from "./why-injector"

@@ -1,5 +1,6 @@
 import * as z from "zod"
 
+import { AtomicQueryDepthSchema, AtomicQueryPlanInputSchema } from "./contracts/query"
 import { ATOMIC_INTENT_KINDS, ATOMIC_MEMORY_KINDS } from "./contracts/vault"
 import { AtomicError } from "./errors"
 
@@ -24,8 +25,19 @@ export const atomicOperationInputs = {
       path_filter: text.optional(), file_type: z.string().regex(/^\w[\w+-]{0,31}$/).optional(), case_insensitive: z.boolean().optional(),
     }),
     z.strictObject({ operation: z.literal("entities"), file_path: text, limit: listLimit }),
-    z.strictObject({ operation: z.literal("neighbors"), node_id: text, limit: listLimit }),
+    z.strictObject({
+      operation: z.literal("neighbors"), node_id: text, limit: listLimit,
+      depth: AtomicQueryDepthSchema.optional(), predicate: text.optional(),
+    }),
+    z.strictObject({ operation: z.literal("callers"), symbol: text, depth: z.literal(1).optional(), limit: listLimit }),
+    z.strictObject({ operation: z.literal("plan"), plan: AtomicQueryPlanInputSchema }),
   ]),
+  atomic_session: z.discriminatedUnion("operation", [
+    z.strictObject({ operation: z.literal("show"), session_id: text.optional() }),
+    z.strictObject({ operation: z.literal("status") }),
+    z.strictObject({ operation: z.literal("attest_summary"), view: viewName.optional(), pending: viewName.optional() }),
+  ]),
+  atomic_why: z.strictObject({ path: text, line: z.number().int().positive().optional(), symbol: text.optional() }),
   atomic_context: z.strictObject({
     query: text.optional(),
     intent_id: text.optional(),
@@ -54,6 +66,8 @@ export const atomicOperationInputs = {
 } as const
 
 const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
+  atomic_query: ["search", "code", "entities", "neighbors", "callers", "plan"],
+  atomic_session: ["show", "status", "attest_summary"],
   atomic_intent: ["list", "show", "validate"],
   atomic_memory: ["list", "show", "verify"],
 }
@@ -61,6 +75,7 @@ const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
 /** Whether a semantic tool call can change the repository or vault. Unknown shapes count as mutations. */
 export function atomicOperationMutates(tool: string, input: unknown): boolean {
   if (tool === "atomic_sync") return true
+  if (tool === "atomic_why") return false
   const reads = READ_OPERATIONS[tool]
   if (reads === undefined) return false
   const operation = typeof input === "object" && input !== null && "operation" in input ? input.operation : undefined

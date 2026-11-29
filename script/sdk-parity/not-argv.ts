@@ -6,6 +6,14 @@
 type NotArgv = { readonly tokens: readonly string[]; readonly reason: string }
 
 export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
+  "packages/atomic-core/src/client-agent.ts": {
+    tokens: ["--no-color", "--summary"],
+    reason: "flags of the Atomic attestation child process",
+  },
+  "packages/atomic-core/src/client-vcs.ts": {
+    tokens: ["--no-color"],
+    reason: "a flag of the Atomic blame child process",
+  },
   "packages/device-service-core/src/local-api/validate-command.ts": {
     tokens: ["alias", "device"],
     reason: "the local API's command target fields",
