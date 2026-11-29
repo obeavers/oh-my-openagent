@@ -47,9 +47,24 @@ investigations; those skills are not required.
 - If there is no assigned intent, look for existing work with `list` before
   creating one. Use `start` to associate an intent with this session. Edit its
   files with normal file-editing tools.
-- Use `submit_review` only when the checklist is complete. It syncs the vault,
-  validates, attests, validates again, and moves the intent to `needs-review`.
-  It does not mark the intent done or grant review approval.
+- Use `author` to create and validate a typed draft. Supply `title`, `kind`,
+  `why`, `criteria` (strings), `tasks` (`text`, one-based `criteria` indices,
+  repository-relative `files`), `refs` (`to` URN and `edge`), and `informed_by`
+  memory URNs. Use empty arrays when a list does not apply. Validation returns
+  Atomic's SHACL findings, including missing proof on an unsigned draft.
+- Use `submit_review` when the checklist is complete. It syncs and validates
+  the work. If it returns a signing command, show that command to the human
+  author and retry after they run it. Only valid work moves to `needs-review`.
+- For promotion review, use `review` with `review` set to the work intent's
+  `urn:atomic:intent:<ULID>` and `reviewer` set to the name of a different
+  human Atomic identity. Set `view` and `into` if not in the source view.
+  It returns the walkthrough, a headless HTML report, and blocker codes.
+  If a signer is missing, show the suggested `[git.trust]` line to the human.
+  Keep existing signers and never edit trust settings on their behalf.
+- `new` with `review` (not `kind`) scaffolds a linked review draft. The human
+  reviewer should inspect the changes and fill in verified findings. Only
+  the reviewer path (`review` or `done`) prepares the command to complete and
+  sign that draft. Show the command to the human reviewer; do not run it.
 
 ## Use vault context as reference
 

@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test"
+import { rm } from "node:fs/promises"
+import { dirname } from "node:path"
 
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
 import { createAtomicClient } from "./client"
@@ -139,19 +141,30 @@ test("concurrent intent creation assigns exactly one intent and context reuses i
   expect(requests.at(-1)?.args).toContain(`--intent=${intentId}`)
 })
 
-test("submitting a review allows pinned signature omissions and only advances after attestation and validation", async () => {
+test("submitting unsigned work returns a human command without signing or changing its status", async () => {
+  // given
+  const { execute, requests } = setup(({ args }) => {
+    if (args[1] === "sync") return exited("")
+    if (args[1] === "show") return exited(readFixture("intent-show.json"))
+    if (args[1] === "validate") return exited(readFixture("intent-validate-nonconforming.txt"))
+    return exited("unexpected operation", 4)
+  })
+  // when
+  const result = await execute("atomic_intent", { operation: "submit_review", intent_id: intentId })
+  // then
+  expect(result).toEqual({ kind: "human_assisted", command: `cd -- /checkout && atomic intent attest -- ${intentId}` })
+  expect(requests.map(({ args }) => args[1])).toEqual(["sync", "validate", "show"])
+})
+
+test("submitting signed, conforming work advances it without reattesting", async () => {
   // given a replay whose intent status changes only when the requested status reaches the CLI
-  let attested = false
   let status = "backlog"
   const { execute, requests } = setup(({ args }) => {
     switch (args[1]) {
       case "sync":
         return exited("")
       case "validate":
-        return exited(readFixture(attested ? "intent-validate-conforming.txt" : "intent-validate-nonconforming.txt"))
-      case "attest":
-        attested = true
-        return exited(readFixture("intent-attest.txt"))
+        return exited(readFixture("intent-validate-conforming.txt"))
       case "update":
         status = args[2]?.split("=")[1] ?? status
         return exited("")
@@ -165,7 +178,171 @@ test("submitting a review allows pinned signature omissions and only advances af
   const intent = await execute("atomic_intent", { operation: "submit_review", intent_id: intentId })
   // then
   expect(intent).toMatchObject({ id: intentId, status: "needs-review" })
-  expect(requests.map(({ args }) => args[1])).toEqual(["sync", "validate", "attest", "validate", "update", "list"])
+  expect(requests.map(({ args }) => args[1])).toEqual(["sync", "validate", "update", "list"])
+})
+
+test("author submits canonical directives on stdin and preserves Atomic's SHACL messages", async () => {
+  // given
+  const diagnostic =
+    "[IntentShape] urn:atomic:intent:01M8JW60TKHWNP6FM30NEKS99P (proof): intent must carry a Data Integrity proof"
+  const { execute, requests } = setup(({ args, stdin }) => {
+    switch (args[1]) {
+      case "new":
+        return exited(readFixture("intent-new.txt"))
+      case "list":
+        return exited(readFixture("intent-list-json.txt"))
+      case "show":
+        return exited(readFixture("intent-show.json"))
+      case "update":
+        return args.includes("--body-stdin") && stdin ? exited("") : exited("", 2)
+      case "validate":
+        return exited(`conforms: no (1 violation(s))\n  ✗ ${diagnostic}\n`)
+      default:
+        return exited("", 2)
+    }
+  })
+  // when
+  const response = await execute("atomic_intent", {
+    operation: "author",
+    title: "Typed fixture",
+    kind: "feature",
+    why: "Track authored content.",
+    criteria: ["The fixture can be checked."],
+    tasks: [{ text: "Create the fixture.", criteria: [1], files: ["fixture.txt"] }],
+    refs: [{ to: "urn:atomic:intent:01M8HYX745ZTATT0M5KZE1NXTB", edge: "motivates" }],
+    informed_by: ["urn:atomic:memory:source"],
+  })
+  // then
+  expect(response).toMatchObject({
+    intent: { id: intentId },
+    validation: { conforms: false, violations: [diagnostic] },
+  })
+  expect(requests.find(({ args }) => args[1] === "update")).toMatchObject({
+    args: ["intent", "update", "--body-stdin", "--informed-by=urn:atomic:memory:source", "--", intentId],
+    stdin: [
+      ":::why\nTrack authored content.\n:::",
+      ":::acceptance-criterion{#01M8JW60TKHWNP6FM30NEKS99P-ac-1 status=unmet}\nThe fixture can be checked.\n:::",
+      ":::task{#01M8JW60TKHWNP6FM30NEKS99P-1 status=open criteria=01M8JW60TKHWNP6FM30NEKS99P-ac-1}\nCreate the fixture.\n::file-ref{path=fixture.txt}\n:::",
+      ":::ref{to=urn:atomic:intent:01M8HYX745ZTATT0M5KZE1NXTB edge=motivates}\n:::\n",
+    ].join("\n\n"),
+  })
+})
+
+test("new with a review target scaffolds a linked draft without assigning it to the worker", async () => {
+  // given
+  const review = "urn:atomic:intent:01M8JW60TKHWNP6FM30NEKS99P"
+  const { execute, assignedIntent } = setup(({ args }) => {
+    if (args[1] === "new" && args.includes(`--review=${review}`)) return exited(readFixture("intent-new.txt"))
+    if (args[1] === "list") return exited(readFixture("intent-list-json.txt").replace('"feature"', '"review"'))
+    return exited("", 2)
+  })
+  // when
+  const result = await execute("atomic_intent", { operation: "new", title: "Review fixture", review })
+  // then
+  expect(result).toMatchObject({ kind: "review" })
+  expect(assignedIntent()).toBeUndefined()
+})
+
+test("done refuses work that is not a linked review draft", async () => {
+  // given
+  const { execute, requests } = setup(() => exited(readFixture("intent-show.json")))
+  // when / then
+  await expect(
+    execute("atomic_intent", { operation: "done", intent_id: intentId, reviewer: "Reviewer" }),
+  ).rejects.toMatchObject({ code: "review_blocked", sideEffectsPossible: false })
+  expect(requests.map(({ args }) => args[1])).toEqual(["show"])
+})
+
+test("done refuses the work author as reviewer even when the draft has a reviews edge", async () => {
+  // given
+  const author = JSON.parse(readFixture("intent-show.json"))
+  const { execute, requests } = setup(({ args }) => {
+    if (args[0] === "identity")
+      return exited(
+        JSON.stringify({ name: "Author", type: "user", is_expired: false, id: author.attributedTo.slice(11) }),
+      )
+    if (args.at(-1) === intentId)
+      return exited(
+        JSON.stringify({
+          "@id": "urn:atomic:intent:01M8HYX745ZTATT0M5KZE1NXTB",
+          "@type": "Intent",
+          status: "backlog",
+          kind: "review",
+          dependsOn: [{ edge: "reviews", to: author["@id"] }],
+        }),
+      )
+    return exited(readFixture("intent-show.json"))
+  })
+  // when / then
+  await expect(
+    execute("atomic_intent", { operation: "done", intent_id: intentId, reviewer: "Author" }),
+  ).rejects.toMatchObject({ code: "review_blocked", sideEffectsPossible: false })
+  expect(requests.map(({ args }) => args[1])).toEqual(["show", "show", "show"])
+})
+
+test("human-assisted triage returns the independent review command and missing owner trust without signing", async () => {
+  // given
+  const review = "urn:atomic:intent:01M8JW60TKHWNP6FM30NEKS99P"
+  const owner = "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA"
+  const reviewer = "QA Reviewer's identity"
+  const { execute, requests } = setup(({ args }) => {
+    if (args.includes("--html")) return exited("")
+    if (args.includes("--walkthrough")) {
+      const report = JSON.parse(readFixture("triage-review-json.txt"))
+      return exited(
+        JSON.stringify({
+          ...report,
+          findings: [
+            {
+              code: "UNREVIEWED_CHANGE",
+              severity: "block",
+              focus: review,
+              message: "Independent review needed.",
+              remedy: "Review.",
+            },
+            {
+              code: "PUBLICATION_GATE",
+              severity: "block",
+              focus: "turn",
+              message: `attestation ABC (session fixture) signer '${owner}' is unknown (not configured) under the configured trust policy`,
+              remedy: "Configure trust.",
+            },
+          ],
+        }),
+      )
+    }
+    if (args[0] === "identity")
+      return exited(
+        JSON.stringify({
+          type: "user",
+          name: reviewer,
+          is_expired: false,
+          id: "OYWNU2NQNUGMJN2YS2AIMXV7IP3UEQ7C7KC6T5TFIVXOEJ3GJ3JQ",
+        }),
+      )
+    if (args[1] === "show") return exited(readFixture("intent-show.json"))
+    if (args[1] === "new" && args.includes(`--review=${review}`)) return exited(readFixture("intent-new.txt"))
+    if (args[1] === "list") return exited(readFixture("intent-list-json.txt").replace('"feature"', '"review"'))
+    return exited("", 2)
+  })
+  // when
+  const result = await execute("atomic_intent", { operation: "review", review, reviewer })
+  // then
+  try {
+    expect(result).toMatchObject({
+      kind: "human_assisted",
+      blockerCodes: ["UNREVIEWED_CHANGE", "PUBLICATION_GATE"],
+      configLine: `signers = ["${owner}"]`,
+      missingTrustedSigners: [owner],
+      draft: { id: intentId },
+      command: `cd -- /checkout && atomic vault sync && atomic intent update --status=done -- ${intentId} && atomic intent attest '--identity=QA Reviewer'\\''s identity' -- ${intentId}`,
+    })
+    expect(requests.map(({ args }) => args[1])).toEqual(["review", "review", "show", "show", "new", "list"])
+  } finally {
+    if (result && typeof result === "object" && "html" in result && typeof result.html === "string") {
+      await rm(dirname(result.html), { recursive: true, force: true })
+    }
+  }
 })
 
 test("submitting a review stops before attestation on an unrelated violation", async () => {
@@ -294,6 +471,9 @@ test.each([
   ["atomic_memory", { operation: "verify", memory_id: "m" }, false],
   ["atomic_intent", { operation: "show", intent_id: "i" }, false],
   ["atomic_intent", { operation: "attest", intent_id: "i" }, true],
+  ["atomic_intent", { operation: "author" }, true],
+  ["atomic_intent", { operation: "review" }, true],
+  ["atomic_intent", { operation: "done" }, true],
   ["atomic_intent", { title: "no operation" }, true],
   ["atomic_sync", {}, true],
   ["atomic_vcs", { operation: "candidates" }, false],

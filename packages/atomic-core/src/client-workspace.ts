@@ -41,7 +41,7 @@ export function createWorkspaceCommands(
           operation: "update run file references",
           args: ["intent", "update", "--body-stdin", "--force", "--", call.id],
           mutation: true,
-          capability: "intent_update_body",
+          capability: "intent_update_body_force",
           stdin: call.body,
           timeoutMs: 30000,
         },

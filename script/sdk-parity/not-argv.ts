@@ -19,6 +19,7 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
       "--expires",
       "--format",
       "--from",
+      "--informed-by",
       "--intent",
       "--out",
       "--profile",
@@ -52,6 +53,10 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
   "packages/atomic-core/src/contracts/agent.ts": {
     tokens: ["codex", "opencode", "pi"],
     reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/intent-author.ts": {
+    tokens: ["id"],
+    reason: "the ID field of an Atomic intent update, not omo's argv",
   },
   "packages/atomic-core/src/operations.ts": {
     tokens: ["id"],

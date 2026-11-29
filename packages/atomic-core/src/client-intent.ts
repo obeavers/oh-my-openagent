@@ -43,9 +43,16 @@ export type AtomicIntentOperations = {
   intentList(call: AtomicCallOptions): Promise<readonly AtomicIntentSummary[]>
   intentShow(call: AtomicCallOptions & { readonly id: string }): Promise<AtomicIntentDocument>
   intentNew(
-    call: AtomicCallOptions & { readonly title: string; readonly kind?: AtomicIntentKind },
+    call: AtomicCallOptions & { readonly title: string } & (
+        | { readonly kind?: AtomicIntentKind; readonly review?: never }
+        | { readonly kind?: never; readonly review: string }
+      ),
   ): Promise<AtomicIntentSummary>
   intentValidate(call: AtomicCallOptions & { readonly id: string }): Promise<AtomicConformance>
+  reviewerIdentity(call: AtomicCallOptions & { readonly reviewer: string }): Promise<{ id: string; name: string }>
+  intentUpdateBody(
+    call: AtomicCallOptions & { readonly id: string; readonly body: string; readonly informedBy: readonly string[] },
+  ): Promise<void>
   intentAttest(call: AtomicCallOptions & { readonly id: string }): Promise<AtomicConformance>
   intentUpdateStatus(call: AtomicCallOptions & AtomicIntentStatusChange): Promise<AtomicIntentSummary>
 }
@@ -103,7 +110,8 @@ export function createIntentOperations(run: AtomicRunner, contracts: AtomicContr
       })
     },
     async intentNew(call) {
-      const kind = call.kind === undefined ? [] : [`--kind=${call.kind}`]
+      const kind =
+        call.review !== undefined ? [`--review=${call.review}`] : call.kind === undefined ? [] : [`--kind=${call.kind}`]
       const args = ["intent", "new", ...kind, "--", call.title]
       const stdout = await run(
         {
@@ -127,6 +135,41 @@ export function createIntentOperations(run: AtomicRunner, contracts: AtomicContr
         run,
         contracts,
         { operation: "intent validate", args: ["intent", "validate", "--", call.id], mutation: false },
+        call,
+      )
+    },
+    async reviewerIdentity(call) {
+      const operation = "identity show"
+      const stdout = await run(
+        {
+          operation,
+          args: ["identity", "show", "--format=json", "--", call.reviewer],
+          mutation: false,
+        },
+        call,
+      )
+      return parseJsonContract(
+        z.object({
+          id: z.string().regex(/^[A-Z2-7]{52}$/),
+          name: z.string().refine((name) => name.length > 0 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)),
+          type: z.literal("user"),
+          is_expired: z.literal(false),
+        }),
+        stdout,
+        { operation, sideEffectsPossible: false },
+      )
+    },
+    async intentUpdateBody(call) {
+      const informedBy = call.informedBy.length === 0 ? [] : [`--informed-by=${call.informedBy.join(",")}`]
+      await run(
+        {
+          operation: "intent update",
+          args: ["intent", "update", "--body-stdin", ...informedBy, "--", call.id],
+          mutation: true,
+          capability: "intent_update_body",
+          timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS,
+          stdin: call.body,
+        },
         call,
       )
     },
