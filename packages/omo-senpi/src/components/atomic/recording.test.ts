@@ -5,11 +5,10 @@ import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
 import {
   createAtomicClient,
-  createAtomicContextService,
+  createLocalRecordingPort,
   openAtomicRecordingJournal,
   type AtomicSpawnOutcome,
 } from "@oh-my-opencode/atomic-core"
-import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { atomicRecordingOwner, registerPiRecording } from "./recording"
 
@@ -72,14 +71,21 @@ test.each([
     const pi = new FakeExtensionAPI()
     pi.cwd = cwd
     const noOp = () => undefined
-    const recorder = registerPiRecording(pi, {
+    const port = createLocalRecordingPort({
       client,
-      context: createAtomicContextService({ client, policy: OmoAtomicSettingsSchema.parse({}).context, warn: noOp }),
+      repository: cwd,
+      journal,
+      acquireLock: async () => noOp,
+      invalidateContext: noOp,
+      warn: noOp,
+    })
+    const recorder = registerPiRecording(pi, {
+      port,
+      close: port.close,
       logger: { info: noOp, warn: noOp, error: noOp },
       checkout: cwd,
       repository: cwd,
       timeoutMs: 10_000,
-      journal,
       resolveOwner: () => "omo",
     })
     const surface = {

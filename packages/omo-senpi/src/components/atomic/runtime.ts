@@ -1,21 +1,23 @@
+import { connectAtomicBackend } from "@oh-my-opencode/atomic-broker"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { fileURLToPath } from "node:url"
 import {
   AtomicError,
   atomicRecordingJournalPath,
+  atomicEnvironment,
   checkAtomicRecordingHealth,
-  createAtomicContextService,
+  inspectAtomicRecordingJournal,
+  openAtomicRecordingJournal,
   createAtomicEditedFiles,
   createAtomicOperations,
   createIntentKickoff,
   intentKickoffReceipts,
-  createAtomicWorkspaceService,
   OMO_ATOMIC_SKILL_PATH,
-  openAtomicRecordingJournal,
-  probeAtomic,
   resolveAtomicWorkspaceCheckout,
+  locateRegisteredAtomicWorkspace,
   spawnAtomicProcess,
   type AtomicContextReference,
   type AtomicWorkspaceOptions,
@@ -24,7 +26,6 @@ import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
 import { readSessionAncestry } from "@oh-my-opencode/senpi-task"
-import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { registerHostPlanCreation } from "../ulw-loop/host-create"
 import { composeAtomicPrompt } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
@@ -34,21 +35,6 @@ import { registerAtomicWorkspaces } from "./workspaces"
 import { registerSenpiWhyInjector } from "./why-injector"
 import { workspaceRecordingReceipt } from "./workspace-recording-receipt"
 
-const ENV_KEYS = [
-  "HOME",
-  "USERPROFILE",
-  "PATH",
-  "Path",
-  "LANG",
-  "LC_ALL",
-  "TMPDIR",
-  "TEMP",
-  "TMP",
-  "XDG_CONFIG_HOME",
-  "XDG_DATA_HOME",
-  "XDG_CACHE_HOME",
-  "XDG_STATE_HOME",
-] as const
 const SKILL_NAME = "omo-atomic"
 const packagedSkill = fileURLToPath(new URL("./atomic/omo-atomic/SKILL.md", import.meta.url))
 
@@ -58,23 +44,44 @@ export async function registerAtomicRuntime(
   binding: { readonly cwd: string; readonly settings: OmoAtomicSettings },
 ): Promise<void> {
   const { cwd, settings } = binding
-  const environment: Record<string, string> = {}
-  for (const key of ENV_KEYS) {
-    const value = process.env[key]
-    if (value !== undefined) environment[key] = value
-  }
-  const ready = await probeAtomic({
+  const environment = atomicEnvironment(process.env)
+  const daemon = import.meta.url.endsWith(".ts")
+    ? import.meta.resolve("@oh-my-opencode/atomic-broker/cli")
+    : new URL("./omo-atomic-broker.js", import.meta.url)
+  const connection = await connectAtomicBackend({
+    brokerDirectory: process.env.OMO_ATOMIC_BROKER_DIR,
+    localJournal: () =>
+      openAtomicRecordingJournal(
+        atomicRecordingJournalPath("pi"),
+        join(resolveAgentHome({ env: process.env }), "atomic-recording"),
+      ),
+    daemon: { executable: process.execPath, args: [fileURLToPath(daemon), "daemon"] },
     cwd,
     policy: { settings, authorized: true },
     environment,
     platform: process.platform,
     spawn: spawnAtomicProcess,
+  }).catch((error: unknown) => {
+    ctx.logger.warn("Atomic adapter connection unavailable", {
+      code: error instanceof AtomicError ? error.code : "broker_unavailable",
+    })
+    return undefined
   })
+  if (!connection) return
+  const backend = connection
+  const ready = backend.probe
   if (ready.kind !== "ready") {
+    await backend.close({ timeoutMs: 0 })
     if (ready.kind === "unavailable") ctx.logger.warn("Atomic adapter unavailable", { code: ready.error.code })
     return
   }
   const { client, repositoryRoot } = ready
+  const checkoutBinding = await locateRegisteredAtomicWorkspace({ home: homedir(), cwd })
+  if (checkoutBinding.kind === "not_registered" && checkoutBinding.sandbox) {
+    await backend.close({ timeoutMs: 0 })
+    return
+  }
+  const childCheckout = checkoutBinding.kind === "registered" ? checkoutBinding.descriptor.sandbox_dir : undefined
   registerSenpiWhyInjector(pi, {
     client,
     cwd,
@@ -83,11 +90,9 @@ export async function registerAtomicRuntime(
     vaultBudget: settings.context.enabled ? Math.min(1500, settings.context.budget_chars) : 0,
     warn: (code) => ctx.logger.warn("Atomic Why reference skipped", { code }),
   })
-  const service = createAtomicContextService({
-    client,
-    policy: settings.context,
-    warn: ({ code }) => ctx.logger.warn("Atomic vault context unavailable", { code }),
-  })
+  const service = backend.context(settings.context, ({ code }) =>
+    ctx.logger.warn("Atomic vault context unavailable", { code }),
+  )
   const sessions = new Map<string, ReturnType<typeof createAtomicOperations>>()
   const preview = new Map<string, { readonly expiresAt: number; readonly value: AtomicContextReference }>()
   const context = {
@@ -122,8 +127,8 @@ export async function registerAtomicRuntime(
     if (surface === undefined || surface.cwd !== cwd) {
       throw new AtomicError("ownership_mismatch", { operation: "session binding", sideEffectsPossible: false })
     }
-    const status = await client.status({ cwd, signal })
-    if (status.repository_root !== repositoryRoot) {
+    const status = await backend.scope(cwd, signal)
+    if (status.repository !== repositoryRoot && status.repository !== childCheckout) {
       throw new AtomicError("ownership_mismatch", { operation: "repository binding", sideEffectsPossible: false })
     }
     let operations = sessions.get(surface.id)
@@ -134,7 +139,7 @@ export async function registerAtomicRuntime(
     }
     return {
       operations,
-      scope: { cwd, repository: repositoryRoot, view: status.view, needsReindex: status.needs_reindex },
+      scope: { cwd, repository: repositoryRoot, view: status.view, needsReindex: status.needsReindex },
     }
   }
 
@@ -201,39 +206,37 @@ export async function registerAtomicRuntime(
     return skill.kind === "contributed" ? { skillPaths: [skill.path] } : undefined
   })
 
-  if (settings.recording.enabled && ready.capabilities.recording && ready.identity === "present") {
+  if (backend.recording && ready.identity === "present") {
     let owner: ReturnType<typeof atomicRecordingOwner> | undefined
     const resolveOwner = (surface: NonNullable<ReturnType<typeof readAtomicSession>>) => {
       owner = atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions)
       return owner
     }
     const home = homedir()
-    const childWorkspace = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
+    const childWorkspace = await resolveAtomicWorkspaceCheckout({
+      home,
+      client,
+      checkout: childCheckout ?? repositoryRoot,
+    })
     const canonical = childWorkspace?.repository_root
     const repository = canonical ?? repositoryRoot
-    const journal = await openAtomicRecordingJournal(
-      atomicRecordingJournalPath("pi"),
-      join(resolveAgentHome({ env: process.env }), "atomic-recording"),
-    )
-    let recorder: ReturnType<typeof registerPiRecording> | undefined
     const serviceOptions: AtomicWorkspaceOptions = {
       authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
       home,
       recorderHealthy: async ({ sessionId, cwd, workspaceId }) => {
         if (owner !== "omo" && owner !== "external") return false
-        const healthy =
-          recorder === undefined || workspaceId !== undefined
-            ? await checkAtomicRecordingHealth(client, { agent: "pi", sessionId, cwd, view: workspaceId })
-            : await recorder.isHealthy(sessionId, cwd)
+        if (
+          owner === "external" &&
+          !(await checkAtomicRecordingHealth(client, { cwd, sessionId, agent: "pi", view: workspaceId }))
+        )
+          return false
         return (
-          healthy &&
-          !journal
-            .entries(repository)
-            .some((entry) =>
-              workspaceId === undefined
-                ? entry.session.sessionId === sessionId && entry.state === "in_flight" && !entry.dispatchingHere
-                : entry.session.checkout === cwd,
-            )
+          (await backend.health(workspaceId === undefined ? sessionId : undefined)).healthy &&
+          !(await inspectAtomicRecordingJournal(atomicRecordingJournalPath("pi"), repository)).some((entry) =>
+            workspaceId === undefined
+              ? entry.session.sessionId === sessionId && entry.state === "in_flight" && !entry.dispatchingHere
+              : entry.session.checkout === cwd,
+          )
         )
       },
       invalidateContext: context.invalidate,
@@ -243,31 +246,30 @@ export async function registerAtomicRuntime(
       canonical === undefined
         ? await registerAtomicWorkspaces(pi, ctx, {
             cwd,
-            context,
+            port: backend.recording,
             settings: settings.isolation,
             service: serviceOptions,
             timeoutMs: settings.recording.timeout_ms,
-            journal,
             resolveOwner: (surface) =>
               atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions),
           })
         : undefined
     if (workspace !== undefined) ctx.atomicWorkspace = workspace
-    const lockService = workspace?.service ?? (await createAtomicWorkspaceService(serviceOptions))
-    recorder = registerPiRecording(pi, {
-      client,
-      context,
-      checkout: repositoryRoot,
+    const recorder = registerPiRecording(pi, {
+      port: backend.recording,
+      close: backend.close,
+      checkout: childCheckout ?? repositoryRoot,
       repository,
-      journal,
       timeoutMs: settings.recording.timeout_ms,
       logger: ctx.logger,
       resolveOwner,
-      acquireLock: lockService.acquireRecordingLock,
+      lifecycleRunId: childWorkspace?.lifecycle_run_id,
       ...(canonical === undefined ? {} : { awaitShutdown: true }),
       ...(childWorkspace === undefined ? {} : { receipt: workspaceRecordingReceipt(client, childWorkspace) }),
     })
     ctx.finishAtomicShutdown = recorder.finish
+  } else {
+    pi.on("session_shutdown", () => backend.close({ timeoutMs: 250 }))
   }
 
   const warned = new Set<string>()
