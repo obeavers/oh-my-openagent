@@ -19,6 +19,8 @@ async function physical(path: string): Promise<string> {
 export async function brokerPaths(input: {
   repository: string
   binaryPath?: string
+  sandboxRoot?: string
+  profile?: string
   environment: Readonly<Record<string, string>>
 }) {
   const env = input.environment,
@@ -38,7 +40,15 @@ export async function brokerPaths(input: {
     (k) => env[k] ?? null,
   )
   const key = createHash("sha256")
-    .update(JSON.stringify([repository, identity, input.binaryPath ?? ""]))
+    .update(
+      JSON.stringify([
+        repository,
+        identity,
+        input.binaryPath ?? "",
+        ...(input.sandboxRoot !== undefined ? ["sandboxRoot", input.sandboxRoot] : []),
+        ...(input.profile !== undefined ? ["profile", input.profile] : []),
+      ]),
+    )
     .digest("hex")
     .slice(0, 16)
   const dir = join(canonical, key)
@@ -46,6 +56,7 @@ export async function brokerPaths(input: {
     ...daemonEndpointPaths({ dir, basename: "broker", pipePrefix: "omo-atomic-broker" }),
     home,
     repository,
+    sandboxRoot: input.sandboxRoot,
     key,
     journal: join(dir, "journal.ndjson"),
     inbox: join(dir, "inbox"),

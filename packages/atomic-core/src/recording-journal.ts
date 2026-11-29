@@ -57,8 +57,12 @@ function decode(row: unknown) {
   return { id, ...pending, dispatchingHere: owner === process.pid }
 }
 
-export function atomicRecordingJournalPath(agent: "opencode" | "pi") {
-  const root = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "oh-my-openagent", "atomic")
+export function atomicRecordingJournalPath(
+  agent: "opencode" | "pi",
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+) {
+  const home = environment.HOME ?? environment.USERPROFILE ?? homedir()
+  const root = join(environment.XDG_STATE_HOME || join(home, ".local", "state"), "oh-my-openagent", "atomic")
   return join(root, "recording", agent === "opencode" ? "opencode.sqlite" : "senpi.sqlite")
 }
 

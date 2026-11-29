@@ -55,11 +55,26 @@ export type AtomicBackend = {
   health: (sessionId?: string) => Promise<AtomicRecorderHealth>
   close: (budget: { timeoutMs: number }) => Promise<void>
 }
+const DAEMON_CONFIG_ENV_KEYS = ["OMO_CONFIG_HOME", "OMO_CONFIG_PATH", "OMO_PROFILE", "CODEX_HOME"] as const
 type Options = AtomicProbeOptions & {
   brokerDirectory?: string
+  profile?: string
+  daemonEnvironment?: Readonly<Record<string, string | undefined>>
   localJournal?: () => Promise<AtomicRecordingJournal & { close(): void }>
   daemon: { executable: string; args: readonly string[] }
   readyTimeoutMs?: number
+}
+function mergeDaemonEnvironment(
+  base: Readonly<Record<string, string>>,
+  source?: Readonly<Record<string, string | undefined>>,
+) {
+  if (!source) return base
+  const env: Record<string, string> = { ...base }
+  for (const key of DAEMON_CONFIG_ENV_KEYS) {
+    const value = source[key]
+    if (value !== undefined) env[key] = value
+  }
+  return env
 }
 async function direct(o: Options): Promise<AtomicBackend> {
   const probe = await probeAtomic(o),
@@ -72,7 +87,8 @@ async function direct(o: Options): Promise<AtomicBackend> {
   let recording: ReturnType<typeof createLocalRecordingPort> | undefined
   const contexts = new Set<AtomicContextService>()
   if (probe.kind === "ready" && probe.capabilities.recording && o.policy.settings.recording.enabled) {
-    const repository = probe.repositoryRoot
+    const loc = await locateAtomicRepository(o.cwd).catch(() => undefined)
+    const repository = loc?.repository ?? probe.repositoryRoot
     const { recordingLock } = await createAtomicRecordingGuard({
       client: probe.client,
       repository,
@@ -133,10 +149,12 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
     return direct(o)
   const loc = await locateAtomicRepository(o.cwd)
   if (!loc) return direct(o)
+  const sandboxRoot = o.policy.settings.isolation.sandbox_root
   if (loc.checkout !== loc.repository) {
     const registration = await locateRegisteredAtomicWorkspace({
       home: atomicHome(o.environment),
       cwd: o.cwd,
+      sandboxRoot,
     })
     if (
       registration.kind !== "registered" ||
@@ -151,11 +169,14 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
     paths = await brokerPaths({
       repository: loc.repository,
       binaryPath,
+      sandboxRoot,
+      profile: o.profile,
       environment: o.brokerDirectory ? { ...o.environment, OMO_ATOMIC_BROKER_DIR: o.brokerDirectory } : o.environment,
     })
   const environment = atomicEnvironment(o.environment)
   const brokerDirectory = o.brokerDirectory ?? o.environment.OMO_ATOMIC_BROKER_DIR
   if (brokerDirectory) environment.OMO_ATOMIC_BROKER_DIR = brokerDirectory
+  const daemonEnv = mergeDaemonEnvironment(environment, o.daemonEnvironment)
   const ensure = () =>
     ensureDaemonRunning(
       paths,
@@ -171,9 +192,13 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
               ...o.daemon.args,
               `--repository=${loc.repository}`,
               ...(binaryPath ? [`--binary-path=${binaryPath}`] : []),
+              ...(sandboxRoot ? [`--sandbox-root=${sandboxRoot}`] : []),
+              ...(o.profile && !o.daemon.args.some((arg) => arg.startsWith("--profile="))
+                ? [`--profile=${o.profile}`]
+                : []),
               ...(requested === "cli" ? [] : [`--transport=${requested}`]),
             ],
-            env: environment,
+            env: daemonEnv,
             logPath: paths.log,
           })
         },
@@ -182,7 +207,7 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
     )
   let connection = createBrokerConnection(paths, ensure)
   try {
-    let ping = Ping.parse(await connection.request("omo/ping", {}))
+    let ping = Ping.parse(await connection.request("omo/ping", {}, { signal: o.signal }))
     if (ping.broker.repository !== loc.repository)
       throw new AtomicError("ownership_mismatch", { operation: "broker ping", sideEffectsPossible: false })
     if (VERSION < ping.broker.protocol.min) {
@@ -190,7 +215,7 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
       return direct(o)
     }
     if (VERSION > ping.broker.protocol.max || (ping.broker.transport?.requested ?? "cli") !== requested) {
-      await connection.request("omo/retire", {})
+      await connection.request("omo/retire", {}, { signal: o.signal })
       connection.close()
       const deadline = Date.now() + (o.readyTimeoutMs ?? 5000)
       while (await probeDaemon(paths, VERSION, 250, o.signal)) {
@@ -198,7 +223,7 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
         await delay(50, undefined, { signal: o.signal })
       }
       connection = createBrokerConnection(paths, ensure)
-      ping = Ping.parse(await connection.request("omo/ping", {}))
+      ping = Ping.parse(await connection.request("omo/ping", {}, { signal: o.signal }))
       if (
         ping.broker.repository !== loc.repository ||
         VERSION < ping.broker.protocol.min ||
@@ -224,7 +249,7 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
       connection,
       service === undefined ? createCliTransport(binding) : createReactorTransport(binding, service),
     )
-    const probe = await brokerProbe(connection, o.cwd, { transport, environment, spawn: o.spawn })
+    const probe = await brokerProbe(connection, o.cwd, { transport, environment, spawn: o.spawn }, o.signal)
     const recording =
       probe.kind === "ready" && probe.capabilities.recording && o.policy.settings.recording.enabled
         ? createBrokerRecordingPort(connection, paths.inbox)

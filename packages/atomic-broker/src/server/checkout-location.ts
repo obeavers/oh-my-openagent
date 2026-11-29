@@ -13,7 +13,11 @@ export async function checkoutLocation(paths: BrokerPaths, path: string) {
   const loc = await locateAtomicRepository(cwd)
   if (!loc || loc.repository !== paths.repository) throw mismatch()
   if (loc.checkout !== paths.repository && !(await ownsRunCheckout({ ...paths, checkout: loc.checkout }))) {
-    const registered = await locateRegisteredAtomicWorkspace({ home: paths.home, cwd })
+    const registered = await locateRegisteredAtomicWorkspace({
+      home: paths.home,
+      cwd,
+      sandboxRoot: paths.sandboxRoot,
+    })
     if (
       registered.kind !== "registered" ||
       registered.descriptor.repository_root !== paths.repository ||

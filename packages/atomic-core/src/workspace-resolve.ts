@@ -9,7 +9,15 @@ import { resolveAtomicExecutable } from "./executable"
 import { spawnAtomicProcess } from "./process"
 import { AtomicWorkspaceDescriptorSchema, workspaceId } from "./workspace-descriptor"
 import { verifiedSandbox, workspaceOwner } from "./workspace-owner"
-import { absent, contains, digest, directory, matchesSandboxLayout, sandboxCwd } from "./workspace-paths"
+import {
+  absent,
+  contains,
+  digest,
+  directory,
+  matchesSandboxLayout,
+  sandboxCwd,
+  sandboxParent,
+} from "./workspace-paths"
 import { readWorkspaceFile } from "./workspace-store"
 
 async function markedCheckout(cwd: string): Promise<string | undefined> {
@@ -40,7 +48,11 @@ async function defaultClient(home: string, cwd: string) {
 }
 
 /** Resolve only registered workspaces. A sandbox-looking miss must not bind as an independent checkout. */
-export async function locateRegisteredAtomicWorkspace(input: { readonly home: string; readonly cwd: string }) {
+export async function locateRegisteredAtomicWorkspace(input: {
+  readonly home: string
+  readonly cwd: string
+  readonly sandboxRoot?: string
+}) {
   let sandbox = true
   const notRegistered = () => ({ kind: "not_registered" as const, sandbox })
   try {
@@ -51,6 +63,7 @@ export async function locateRegisteredAtomicWorkspace(input: { readonly home: st
     if (!sandboxDir) {
       sandbox =
         contains(join(atomic, "wt"), cwd) ||
+        (input.sandboxRoot !== undefined && contains(resolve(input.sandboxRoot), cwd)) ||
         (cwd !== resolve(input.cwd) && (await markedCheckout(resolve(input.cwd))) !== undefined)
       return notRegistered()
     }
@@ -62,10 +75,12 @@ export async function locateRegisteredAtomicWorkspace(input: { readonly home: st
     await directory(sandboxDir)
     const marker = AtomicSandboxMarker.parse(JSON.parse(await readWorkspaceFile(join(sandboxDir, ".atomic-sandbox"))))
     const repository = await realpath(marker.canonical)
+    const expectedWorktrees = await sandboxParent(home, repository, input.sandboxRoot)
     if (
       marker.view !== id ||
       marker.canonical !== repository ||
       digest(repository) !== key ||
+      worktrees !== expectedWorktrees ||
       repository === home ||
       contains(repository, atomic) ||
       contains(atomic, repository)
@@ -105,6 +120,7 @@ export async function locateRegisteredAtomicWorkspace(input: { readonly home: st
 export async function resolveAtomicWorkspaceForCwd(input: {
   readonly home: string
   readonly cwd: string
+  readonly sandboxRoot?: string
   readonly client?: AtomicClient
 }) {
   const result = await locateRegisteredAtomicWorkspace(input)

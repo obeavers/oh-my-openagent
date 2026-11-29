@@ -36,7 +36,12 @@ function paths(store: Pick<WorkspaceStore, "roots">, id: string) {
   const base = join(store.roots.sandboxes, view)
   return { view, base, cwd: join(base, "tree"), file: join(base, "run.json") }
 }
-export async function ownsRunCheckout(input: { home: string; repository: string; checkout: string }) {
+export async function ownsRunCheckout(input: {
+  home: string
+  repository: string
+  checkout: string
+  sandboxRoot?: string
+}) {
   const name = basename(dirname(input.checkout))
   if (!/^omo-run-[a-zA-Z0-9_-]{1,128}$/.test(name)) return false
   const id = name.slice("omo-run-".length)

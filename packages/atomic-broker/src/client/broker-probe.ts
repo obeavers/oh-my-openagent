@@ -6,9 +6,10 @@ export async function brokerProbe(
   connection: BrokerConnection,
   cwd: string,
   backend: AtomicProbeBackend,
+  signal?: AbortSignal,
 ): Promise<AtomicProbe> {
-  const result = Probe.parse(await connection.request("atomic/probe", { cwd }))
+  const result = Probe.parse(await connection.request("atomic/probe", { cwd }, { signal }))
   if (result.kind === "unavailable") return { kind: "unavailable", error: decodeError(result.error) }
-  const scope = Scope.parse(await connection.request("atomic/scope", { cwd }))
+  const scope = Scope.parse(await connection.request("atomic/scope", { cwd }, { signal }))
   return readyProbeFromSnapshot(result.snapshot, scope.view, backend)
 }

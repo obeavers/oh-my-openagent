@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
 import { createAtomicClient } from "./client"
 import { createAtomicRecordingCoordinator } from "./recording"
-import { openAtomicRecordingJournal } from "./recording-journal"
+import { atomicRecordingJournalPath, openAtomicRecordingJournal } from "./recording-journal"
 import type { AtomicRecordingSession } from "./recording-session"
 
 test("restart never replays an uncertain head and replays its followers in order after resolution", async () => {
@@ -76,4 +76,13 @@ test("restart never replays an uncertain head and replays its followers in order
   } finally {
     await rm(cwd, { recursive: true, force: true })
   }
+})
+
+test("atomicRecordingJournalPath derives state path from supplied environment rather than global process.env", () => {
+  expect(atomicRecordingJournalPath("opencode", { HOME: "/tmp/custom-home" })).toBe(
+    "/tmp/custom-home/.local/state/oh-my-openagent/atomic/recording/opencode.sqlite",
+  )
+  expect(atomicRecordingJournalPath("pi", { HOME: "/tmp/h", XDG_STATE_HOME: "/tmp/xdg-state" })).toBe(
+    "/tmp/xdg-state/oh-my-openagent/atomic/recording/senpi.sqlite",
+  )
 })

@@ -38,6 +38,8 @@ import { mayExitIdle } from "./idle-exit"
 export async function runBrokerDaemon(input: {
   repository: string
   binaryPath?: string
+  sandboxRoot?: string
+  profile?: string
   transport?: OmoAtomicBrokerTransport
   environment: Readonly<Record<string, string>>
 }) {
@@ -164,7 +166,7 @@ export async function runBrokerDaemon(input: {
         throw new AtomicError("ownership_mismatch", { operation: "journal fence", sideEffectsPossible: false })
     }
     journal = await openJournal(paths.journal, owner, fence)
-    recording = await createRecordingHost(paths, client, journal, gate, scope.invalidate)
+    recording = await createRecordingHost(paths, client, journal, gate, scope.invalidate, environment)
     merge = createMergeQueue({
       client,
       journal,
