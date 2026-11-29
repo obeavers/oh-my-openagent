@@ -1531,6 +1531,7 @@
     "packages/omo-senpi/src/components/remote/session-detail.ts",
     "packages/omo-senpi/src/components/remote/sessions.ts",
     "packages/omo-senpi/src/components/remote/this-device-row.ts",
+    "packages/omo-senpi/src/components/remote/tui/command-runtime.ts",
     "packages/omo-senpi/src/components/remote/tui/command.ts",
     "packages/omo-senpi/src/components/remote/tui/index.ts",
     "packages/omo-senpi/src/components/remote/tui/run-omo.ts",

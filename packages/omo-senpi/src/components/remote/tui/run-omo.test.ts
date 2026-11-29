@@ -93,7 +93,7 @@ describe("omoRunner", () => {
   })
 
   // Guard G4b (design v8-core r2 B5): only the /remote command may start omo processes through this helper.
-  it("#given the package sources #when their imports are read #then only command.ts imports the spawn helper", () => {
+  it("#given the package sources #when their imports are read #then only the command runtime imports the spawn helper", () => {
     // given
     const src = join(dirname(fileURLToPath(import.meta.url)), "../../..")
     const files = (dir: string): string[] =>
@@ -104,11 +104,13 @@ describe("omoRunner", () => {
       })
 
     // when
-    const importers = files(src).filter((path) => /from\s+["'][^"']*\/run-omo["']/.test(readFileSync(path, "utf8")))
+    const importers = files(src).filter((path) =>
+      /import\s+(?!type\b)[^"';]+?\bfrom\s+["'][^"']*\/run-omo["']/.test(readFileSync(path, "utf8")),
+    )
 
     // then
     expect(importers.map((path) => relative(src, path).split(sep).join("/"))).toEqual([
-      "components/remote/tui/command.ts",
+      "components/remote/tui/command-runtime.ts",
     ])
   })
 })
