@@ -38,7 +38,7 @@ import { registerAtomicGitBridgeTool } from "./git-bridge-tool"
 import { createAtomicDistillation, registerAtomicDistillation } from "./distill"
 import { registerIntentProjection } from "./intent-projection"
 import { createAtomicPromptHandler } from "./prompt"
-import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
+import { ATOMIC_QUIT_DRAIN_MS, atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { registerAtomicRewindCommand } from "./rewind-command"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicCompaction } from "./compaction"
@@ -392,7 +392,7 @@ export async function registerAtomicRuntime(
       try {
         await enrich?.flush()
       } finally {
-        await backend.close({ timeoutMs: 250 })
+        await backend.close({ timeoutMs: ATOMIC_QUIT_DRAIN_MS })
       }
     })
   }

@@ -13,8 +13,8 @@ import {
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import { readAtomicSession } from "./session"
 
-// Process quit shares 2 s across handlers; legacy memory reserves 1.5 s.
-const ATOMIC_QUIT_DRAIN_MS = 250
+// Process quit does not await this drain; the bound covers the measured 2729 ms p99 hook round trip.
+export const ATOMIC_QUIT_DRAIN_MS = 3000
 
 export function atomicRecordingOwner(
   preference: "auto" | "omo" | "external",

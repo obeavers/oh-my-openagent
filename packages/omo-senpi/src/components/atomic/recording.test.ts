@@ -37,7 +37,7 @@ describe("Atomic recording ownership in Senpi", () => {
 test.each([
   { kind: "session switch", reason: "resume", closed: false, budget: 3500 },
   { kind: "explicit session close", reason: "quit", closed: true, budget: 3500 },
-  { kind: "process quit", reason: "quit", closed: false, budget: 250 },
+  { kind: "process quit", reason: "quit", closed: false, budget: 3000 },
 ] as const)("Atomic $kind applies its own drain budget", async ({ reason, closed, budget }) => {
   const cwd = mkdtempSync(join(tmpdir(), "atomic-drain-test-"))
   onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
@@ -135,11 +135,10 @@ test("registerPiRecording runs beforeClose before close on session_shutdown", as
   const order: string[] = []
   const recorder = registerPiRecording(pi, {
     port: {
-      record: async () => {},
+      record: async () => "queued" as const,
       flush: async () => ({
         started: true,
         pending: 0,
-        failure: false,
         blocked: false,
         ended: true,
         turnOpen: false,
