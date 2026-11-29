@@ -103,6 +103,13 @@ const tools = {
   },
 } as const
 
+function submittedIntentId(tool: string, input: unknown, assigned: string | undefined): string | undefined {
+  if (tool !== "atomic_intent" || typeof input !== "object" || input === null) return undefined
+  const { operation, intent_id } = input as { operation?: unknown; intent_id?: unknown }
+  if (operation !== "submit_review") return undefined
+  return typeof intent_id === "string" ? intent_id : assigned
+}
+
 export function registerAtomicTools(
   pi: SenpiExtensionAPI,
   session: {
@@ -115,6 +122,8 @@ export function registerAtomicTools(
       readonly operations: ReturnType<typeof createAtomicOperations>
     }>
     readonly saveAssignment: (intentId: string) => void
+    /** Fires after `atomic_intent submit_review` succeeded, with the intent that left the session's hands. */
+    readonly onIntentSubmitted?: (intentId: string, eventCtx: unknown) => Promise<void> | void
   },
 ): void {
   for (const [name, tool] of Object.entries(tools)) {
@@ -135,6 +144,8 @@ export function registerAtomicTools(
           const result = await operations.execute({ tool: name, input, scope, signal })
           const assigned = operations.assignedIntent()
           if (assigned !== undefined && assigned !== previous) session.saveAssignment(assigned)
+          const submitted = submittedIntentId(name, input, assigned)
+          if (submitted !== undefined) await session.onIntentSubmitted?.(submitted, eventCtx)
           return { content: [{ type: "text", text: JSON.stringify(result ?? null) }], details: result }
         } catch (error) {
           if (!(error instanceof AtomicError)) throw error

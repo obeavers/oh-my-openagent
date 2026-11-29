@@ -216,6 +216,18 @@ export interface ComponentContext {
   logger: ComponentLogger
   /** Latched by the Atomic component only after verifying the session's repository. */
   atomicDisplacement?: OmoAtomicSettings["displacement"]
+  /** True when the Atomic vault replaces project-store recall while personal memory stays in memory-core. */
+  atomicProjectRecall?: boolean
+  /** The bound store's notes offered to Atomic distillation; private trees are reported there, never moved. */
+  atomicProjectMemory?: (
+    sessionId: string,
+  ) => Promise<readonly import("@oh-my-opencode/atomic-core").DistillationCandidate[]>
+  /** Note paths whose current revision lives in the Atomic vault; memory recall never injects them again. */
+  atomicDistilledPaths?: () => Promise<ReadonlySet<string>>
+  /** Resolves a bound intent into its checklist projection; set only by an active Atomic runtime. */
+  atomicIntentProjection?: (
+    intentId: string,
+  ) => Promise<import("@oh-my-opencode/atomic-core").IntentProjection | undefined>
   kickoffIntent?: (sessionId: string, title: string) => Promise<string | undefined>
   atomicWorkspace?: import("@oh-my-opencode/senpi-task").AtomicTaskWorkspacePort
   finishAtomicShutdown?: () => Promise<void> | undefined

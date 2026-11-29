@@ -8,6 +8,7 @@ import {
   checkAtomicRecordingHealth,
   createAtomicContextService,
   createAtomicEditedFiles,
+  createAtomicEnrichScheduler,
   createAtomicOperations,
   createIntentKickoff,
   intentKickoffReceipts,
@@ -25,6 +26,8 @@ import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
 import { readSessionAncestry } from "@oh-my-opencode/senpi-task"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { registerHostPlanCreation } from "../ulw-loop/host-create"
+import { createAtomicDistillation, registerAtomicDistillation } from "./distill"
+import { registerIntentProjection } from "./intent-projection"
 import { createAtomicPromptHandler } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
@@ -180,18 +183,56 @@ export async function registerAtomicRuntime(
     }
     registerHostPlanCreation(pi, cwd, ctx.kickoffIntent)
   }
+  const mutationRefusal = !ready.capabilities.mutations
+    ? process.platform === "win32"
+      ? "unsupported_platform"
+      : "version_unsupported"
+    : ready.identity === "missing"
+      ? "identity_missing"
+      : undefined
+  const distillation =
+    mutationRefusal === undefined
+      ? createAtomicDistillation(ctx, {
+          client,
+          cwd,
+          repository: repositoryRoot,
+          env: process.env,
+          assignedIntent: (sessionId) => sessions.get(sessionId)?.assignedIntent(),
+        })
+      : undefined
   registerAtomicTools(pi, {
     resolve,
-    mutationRefusal: !ready.capabilities.mutations
-      ? process.platform === "win32"
-        ? "unsupported_platform"
-        : "version_unsupported"
-      : ready.identity === "missing"
-        ? "identity_missing"
-        : undefined,
+    mutationRefusal,
     saveAssignment: (intentId) => pi.appendEntry?.(atomicAssignmentEntry, intentId),
+    ...(distillation === undefined
+      ? {}
+      : {
+          onIntentSubmitted: (intentId, eventCtx) => {
+            const surface = readAtomicSession(eventCtx)
+            return surface === undefined ? undefined : distillation.onIntentSubmitted(intentId, surface.id)
+          },
+        }),
   })
-  if (ready.capabilities.mutations && ready.identity === "present") ctx.atomicDisplacement = settings.displacement
+  if (distillation !== undefined) registerAtomicDistillation(pi, ctx, distillation, cwd)
+  registerIntentProjection(pi, ctx, { client, cwd })
+  if (settings.memory_scope === "project_only") {
+    ctx.atomicProjectRecall = settings.context.enabled && settings.displacement.memory_recall
+  }
+  if (mutationRefusal === undefined) {
+    ctx.atomicDisplacement =
+      settings.memory_scope === "all"
+        ? settings.displacement
+        : { ...settings.displacement, memory_recall: false, memory_tool: false }
+  }
+  const enrich =
+    settings.enrich.enabled && mutationRefusal === undefined
+      ? createAtomicEnrichScheduler({
+          client,
+          cwd,
+          debounceMs: settings.enrich.debounce_ms,
+          warn: (code) => ctx.logger.warn("Atomic query enrich skipped", { code }),
+        })
+      : undefined
   const path = existsSync(packagedSkill) ? packagedSkill : OMO_ATOMIC_SKILL_PATH
   pi.on("resources_discover", () => {
     const skill = resolveContributedSkill({ cwd, pi, name: SKILL_NAME, env: process.env, path: () => path })
@@ -263,6 +304,7 @@ export async function registerAtomicRuntime(
       acquireLock: lockService.acquireRecordingLock,
       ...(canonical === undefined ? {} : { awaitShutdown: true }),
       ...(childWorkspace === undefined ? {} : { receipt: workspaceRecordingReceipt(client, childWorkspace) }),
+      ...(enrich === undefined ? {} : { onStopRecorded: (sessionId: string) => enrich.recorded(sessionId) }),
     })
     ctx.finishAtomicShutdown = recorder.finish
   }
@@ -309,5 +351,6 @@ export async function registerAtomicRuntime(
     context.forgetSession(surface.id)
     sessions.delete(surface.id)
     edited.delete(surface.id)
+    return enrich?.flush()
   })
 }

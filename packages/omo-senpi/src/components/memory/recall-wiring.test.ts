@@ -42,6 +42,7 @@ interface WiringInput {
   readonly env?: Record<string, string | undefined>
   readonly logs?: Array<{ message: string; details?: unknown }>
   readonly ledgerFor?: (context: MemoryIdentityContext) => RecallLedgerType
+  readonly displacedPaths?: () => Promise<ReadonlySet<string>>
 }
 
 function wiringFor(input: WiringInput) {
@@ -55,6 +56,7 @@ function wiringFor(input: WiringInput) {
     createRepo: () => input.repo,
     env: input.env ?? {},
     ...(input.ledgerFor === undefined ? {} : { ledgerFor: input.ledgerFor }),
+    ...(input.displacedPaths === undefined ? {} : { displacedPaths: input.displacedPaths }),
     ...(input.logs === undefined
       ? {}
       : {
@@ -388,6 +390,20 @@ describe("createMemoryRecallWiring collectCandidates", () => {
 
     // then
     expect(collected).toBeUndefined()
+  }, 30_000)
+
+  test("#given a note whose revision the Atomic vault now injects #when candidates are collected #then recall skips it and keeps the rest", async () => {
+    // given
+    const { repo, context } = await fixture(tempDirs, [
+      { relativePath: DRAINS_PATH, content: `---\ndescription: ${DRAINS_DESCRIPTION}\n---\n${DRAINS_BODY}` },
+    ])
+    const wiring = wiringFor({ repo, identity: context, displacedPaths: async () => new Set([ROLLOUTS_PATH]) })
+
+    // when
+    const collected = await wiring.collectCandidates(eventContext([userEntry("m1", KUBERNETES_PROMPT)]))
+
+    // then
+    expect(collected?.candidates.map((candidate) => candidate.path)).toEqual([DRAINS_PATH])
   }, 30_000)
 
   test("#given memory-owned hidden entries carrying the only match #when candidates are collected #then they are excluded from the query window", async () => {

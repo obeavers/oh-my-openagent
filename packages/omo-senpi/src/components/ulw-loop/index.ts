@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs"
 
+import type { IntentProjection } from "@oh-my-opencode/atomic-core"
+
 import { readAgentEndOutcome } from "../ulw-execute-continuation/agent-end-eligibility"
 import { findContinuableBoulderWork } from "../ulw-execute-continuation/boulder-eligibility"
 import { BUNSHIN_TS_CELL_HINT } from "../../extension/sdk-root-provisioning"
@@ -46,6 +48,8 @@ interface ActiveStatus {
   // true only when the read positively showed there is no plan (no scoped goals.json, or ULW_LOOP_PLAN_MISSING). A
   // failed or unparseable read leaves both `plan` and this unset: unknown, which run completion must not count.
   noPlan?: boolean
+  // The Atomic intent the plan is bound to, projected from the vault; absent without an active Atomic runtime.
+  intent?: IntentProjection
 }
 
 type ReadStatus = NonNullable<UlwLoopComponentOptions["readStatus"]>
@@ -109,7 +113,7 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         if (status === null || !status.active) return { action: "continue" }
         return {
           action: "transform",
-          text: `${payload.text}\n\n${STEERING_REMINDER}`,
+          text: `${payload.text}\n\n${STEERING_REMINDER}${intentReminder(status.intent)}`,
           ...(Array.isArray(payload.images) ? { images: payload.images } : {}),
         }
       })
@@ -280,7 +284,36 @@ async function readActiveStatus(
     return { raw: result.stdout, active: false }
   }
 
-  return { raw: result.stdout, active: statusHasActiveIncompleteRun(parsed), plan: planSnapshot(parsed) }
+  const intent = await projectBoundIntent(parsed, ctx)
+  return {
+    // The intent revision joins the progress fingerprint: a criterion met in the vault is progress too.
+    raw:
+      intent === undefined ? result.stdout : `${result.stdout}\n<!-- intent ${intent.intentId}@${intent.revision} -->`,
+    active: statusHasActiveIncompleteRun(parsed),
+    plan: planSnapshot(parsed),
+    ...(intent === undefined ? {} : { intent }),
+  }
+}
+
+// A plan bound to an Atomic intent shows the intent's criteria and tasks, read from the vault,
+// beside the plan it projects; the plan file itself is never a second copy of them.
+async function projectBoundIntent(parsed: unknown, ctx: ComponentContext): Promise<IntentProjection | undefined> {
+  if (ctx.atomicIntentProjection === undefined || !isRecord(parsed) || !isRecord(parsed["plan"])) return undefined
+  const intentId = parsed["plan"]["intent_id"]
+  return typeof intentId === "string" ? ctx.atomicIntentProjection(intentId) : undefined
+}
+
+function intentReminder(intent: IntentProjection | undefined): string {
+  if (intent === undefined) return ""
+  const { checklist } = intent
+  const next = checklist.nextTaskLabel === null ? "" : ` Next: ${checklist.nextTaskLabel}.`
+  return [
+    "",
+    "<omo-senpi-atomic-intent>",
+    `This plan projects Atomic intent ${intent.intentId} (revision ${intent.revision}, status ${intent.status}): ${checklist.completed}/${checklist.total} tracked items done.${next}`,
+    `The intent is the source of truth for criteria and tasks; read it with atomic_intent show and update it there, never by editing the plan's projection block.`,
+    "</omo-senpi-atomic-intent>",
+  ].join("\n")
 }
 
 function planSnapshot(value: unknown): PlanSnapshot | undefined {

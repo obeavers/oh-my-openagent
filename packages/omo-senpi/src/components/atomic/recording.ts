@@ -99,6 +99,7 @@ export function registerPiRecording(
     readonly acquireLock?: AtomicRecordingLock
     readonly awaitShutdown?: boolean
     readonly receipt?: ReturnType<typeof workspaceRecordingReceipt>
+    readonly onStopRecorded?: (sessionId: string) => void
   },
 ) {
   const outerLock = recordingLock(options.logger)
@@ -128,6 +129,9 @@ export function registerPiRecording(
       options.logger.warn("Atomic recording failed", {
         code: error instanceof AtomicError ? error.code : "unexpected_error",
       }),
+    ...(options.onStopRecorded === undefined
+      ? {}
+      : { onStopRecorded: (recorded: { readonly sessionId: string }) => options.onStopRecorded?.(recorded.sessionId) }),
   })
   let session: AtomicRecordingSession | undefined
   let turnId: string | undefined

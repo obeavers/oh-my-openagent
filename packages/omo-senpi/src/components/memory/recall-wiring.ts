@@ -80,6 +80,8 @@ export interface MemoryRecallWiringOptions {
   readonly projectCorpora?: (sessionId: string) => Promise<readonly ProjectRecallCorpus[]>
   /** The readable file behind a qualified project note path; a note the transcript names there is not recalled again. */
   readonly projectSource?: (sessionId: string, path: string) => string | undefined
+  /** Own notes whose current revision another store (the Atomic vault) injects this turn; recall skips them. */
+  readonly displacedPaths?: () => Promise<ReadonlySet<string>> | undefined
   readonly ledgerFor?: (context: MemoryIdentityContext) => RecallLedger
   readonly pendingFor?: (context: MemoryIdentityContext) => PendingNudgesPort
   readonly drainQueued?: (sessionId: string, context: MemoryIdentityContext) => RecallNudge[]
@@ -195,6 +197,7 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
     })
     for (const path of projectSourceMentions?.excludedPaths(session.id, session.entries, projectDocuments) ?? [])
       excludePaths.add(path)
+    for (const path of (await options.displacedPaths?.()) ?? []) excludePaths.add(path)
 
     const ledger = ledgerFor(context)
     const surfaced = await ledger.surfacedPaths(session.id)

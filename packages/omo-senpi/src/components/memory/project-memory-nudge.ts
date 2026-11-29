@@ -10,6 +10,8 @@ import {
   type RecallDocument,
 } from "@oh-my-opencode/memory-core"
 
+import type { DistillationCandidate } from "@oh-my-opencode/atomic-core"
+
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
@@ -54,6 +56,8 @@ export interface ProjectMemoryScope {
   touchedMostRecentFirst(sessionId: string): readonly ProjectIdentity[]
   recallCorpora(sessionId: string): Promise<readonly ProjectRecallCorpus[]>
   sourceFor(sessionId: string, path: string): string | undefined
+  /** Every note of the session's bound store; the distiller itself keeps private trees out of the vault. */
+  distillationCandidates(sessionId: string): Promise<readonly DistillationCandidate[]>
 }
 
 export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): ProjectMemoryScope {
@@ -129,6 +133,13 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
     if (scope.corpora?.key !== key)
       scope.corpora = { key, list: list.map(({ revision: _revision, ...corpus }) => corpus) }
     return scope.corpora.list
+  }
+
+  async function distillationCandidates(sessionId: string): Promise<readonly DistillationCandidate[]> {
+    const context = options.resolveContext(sessionId)
+    if (context === undefined) return []
+    const repo = new GitMemoryRepo({ dir: context.identityPaths.repo, agentId: context.identity })
+    return (await options.corpusCache.load(repo)).documents.map((note) => ({ path: note.path, text: note.body }))
   }
 
   function sourceFor(sessionId: string, path: string): string | undefined {
@@ -216,6 +227,7 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
     touchedMostRecentFirst: (sessionId) => sessions.get(sessionId)?.touched ?? [],
     recallCorpora,
     sourceFor,
+    distillationCandidates,
   }
 }
 
