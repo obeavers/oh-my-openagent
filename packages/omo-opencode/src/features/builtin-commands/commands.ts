@@ -8,10 +8,13 @@ import { ULW_EXECUTE_TEMPLATE } from "./templates/ulw-execute"
 import { HANDOFF_TEMPLATE } from "./templates/handoff"
 import { REMOVE_AI_SLOPS_TEMPLATE, REMOVE_AI_SLOPS_TEAM_MODE_ADDENDUM } from "./templates/remove-ai-slops"
 import { HYPERPLAN_TEMPLATE } from "./templates/hyperplan"
+import { REWIND_TEMPLATE } from "./templates/rewind"
 
 interface LoadBuiltinCommandsOptions {
   useRegisteredAgents?: boolean
   teamModeEnabled?: boolean
+  /** `/rewind` exists only while the Atomic runtime is active. */
+  atomicEnabled?: boolean
 }
 
 function resolveUlwExecuteAgent(options?: LoadBuiltinCommandsOptions): "atlas" | "sisyphus" {
@@ -115,6 +118,12 @@ ${HYPERPLAN_TEMPLATE}
 </command-instruction>`,
       argumentHint: "[planning-request]",
     },
+    rewind: {
+      description: "(builtin) Undo this session's last Atomic operation and restore its files",
+      template: `<command-instruction>
+${REWIND_TEMPLATE}
+</command-instruction>`,
+    },
   }
 }
 
@@ -127,6 +136,7 @@ export function loadBuiltinCommands(
   const commands: BuiltinCommands = {}
 
   for (const [name, definition] of Object.entries(builtinCommandDefinitions)) {
+    if (name === "rewind" && options?.atomicEnabled !== true) continue
     if (!disabled.has(name as BuiltinCommandName)) {
       const { argumentHint: _argumentHint, ...openCodeCompatible } = definition
       commands[name] = { ...openCodeCompatible, name } as CommandDefinition

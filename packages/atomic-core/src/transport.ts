@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises"
 import type { AtomicCapability } from "./capabilities"
 import { parseAtomicCliDiagnostic } from "./contracts"
 import { AtomicError } from "./errors"
@@ -39,12 +40,20 @@ export type AtomicTransport = {
   readonly kind: AtomicTransportKind
   execute(command: AtomicTransportCommand, call: AtomicCallOptions): Promise<string>
 }
+// Exit 3 is Atomic's general refusal code (an unknown view, a non-reversible operation, a held lock).
+const NOT_REPOSITORY = /Not in an Atomic repository/
+// Atomic opens its store exclusively, so a command that overlaps another one (a recorder hook, a second tool)
+// is refused before it does any work: exit 3 for reads, exit 128 with atomic:REPOSITORY for writes. That
+// refusal is safe to retry for reads and mutations alike.
+const STORE_BUSY = /Database already open|held by another process; retry the operation/
+const STORE_BUSY_RETRY_MS = 3000
+
 function stdoutOrThrow(outcome: AtomicSpawnOutcome, command: AtomicTransportCommand): string {
   const context = { operation: command.operation, sideEffectsPossible: command.mutation }
   switch (outcome.kind) {
     case "exited": {
       const diagnostic = parseAtomicCliDiagnostic(outcome.stderr)
-      if (outcome.exitCode === 3) {
+      if (outcome.exitCode === 3 && NOT_REPOSITORY.test(outcome.stderr)) {
         throw new AtomicError("not_repository", { ...context, sideEffectsPossible: false, diagnostic: outcome.stderr })
       }
       const reportExit =
@@ -87,18 +96,31 @@ export function createCliTransport(options: AtomicProcessBinding): AtomicTranspo
   return {
     kind: "cli",
     async execute(command, call) {
-      const outcome = await options.spawn({
-        executable: options.executable,
-        args: command.args,
-        cwd: call.cwd,
-        environment: options.environment,
-        stdin: command.stdin,
-        timeoutMs: command.timeoutMs ?? ATOMIC_READ_TIMEOUT_MS,
-        signal: call.signal,
-        onSpawn: call.onSpawn,
-        outputLimitBytes: command.outputLimitBytes ?? ATOMIC_OUTPUT_LIMIT_BYTES,
-      })
-      return stdoutOrThrow(outcome, command)
+      const deadline = performance.now() + STORE_BUSY_RETRY_MS
+      for (let backoffMs = 25; ; backoffMs = Math.min(backoffMs * 2, 200)) {
+        const outcome = await options.spawn({
+          executable: options.executable,
+          args: command.args,
+          cwd: call.cwd,
+          environment: options.environment,
+          stdin: command.stdin,
+          timeoutMs: command.timeoutMs ?? ATOMIC_READ_TIMEOUT_MS,
+          signal: call.signal,
+          onSpawn: call.onSpawn,
+          outputLimitBytes: command.outputLimitBytes ?? ATOMIC_OUTPUT_LIMIT_BYTES,
+        })
+        if (outcome.kind !== "exited" || outcome.exitCode === 0 || !STORE_BUSY.test(outcome.stderr)) {
+          return stdoutOrThrow(outcome, command)
+        }
+        if (call.signal?.aborted || performance.now() + backoffMs >= deadline) {
+          throw new AtomicError("lock_timeout", {
+            operation: command.operation,
+            sideEffectsPossible: false,
+            diagnostic: outcome.stderr,
+          })
+        }
+        await delay(backoffMs)
+      }
     },
   }
 }

@@ -87,6 +87,28 @@ returned memory ID instead of creating a duplicate. Use `atomic_memory` with
 `operation: "list"` to see existing memories, `show` to read one, and `verify`
 to check its signature before relying on it.
 
+## Rewind, batch rewrites and stacks
+
+`atomic_op` reads the operation journal with `log` and `show`. `undo`
+reverts this session's last recorded change and puts its files back. `restore`
+takes an `op_id` and returns the repository and working copy to the state after
+that operation; use it to go back more than one step or to bring an undone
+change back. Both refuse when the target is not this session's own, when an
+operation from another actor sits above it, or when tracked files hold
+unrecorded edits. A refusal names the foreign operation. Report it; do not work
+around it with the Atomic CLI.
+
+In OpenCode and Senpi, an `lsp_rename` or an applying ast-grep rewrite is
+bracketed by a pre-op marker. A batch that fails has its files restored at
+once. A batch that succeeds can be reverted in one step with `atomic_op undo`,
+before or after the turn is recorded. `/rewind` runs the same guarded undo.
+
+`atomic_vcs` with `operation: "view_split"` previews a pull request stack for
+a view (the current view unless `view` is given): one draft per own change,
+oldest first, with the later changes each draft would carry and the drafts it
+stands on. It is a dry run and creates no view. Publishing is a separate,
+approved step.
+
 ## Recording and recovery
 
 One recorder owns each session. Do not run `atomic add` or `atomic record` to

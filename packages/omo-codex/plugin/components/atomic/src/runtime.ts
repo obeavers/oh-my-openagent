@@ -1,17 +1,18 @@
 import { existsSync } from "node:fs"
 import { realpath } from "node:fs/promises"
-import { isAbsolute } from "node:path"
+import { isAbsolute, join } from "node:path"
 import {
   AtomicError,
   buildAtomicCompactionPacket,
   formatAtomicContextReference,
   createAtomicEditedFiles,
   createAtomicOperations,
+  openAtomicOpLedger,
 } from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
 import { serializeAtomicCompaction, serializeAtomicPointer } from "./hook-output"
 import { codexRecordingState, type CodexBackendInvocation } from "./runtime-probe"
-import { digest, type SessionState, withSession, writePrivate } from "./runtime-state"
+import { codexAtomicStateRoot, digest, type SessionState, withSession, writePrivate } from "./runtime-state"
 import { runCodexWhyInjector } from "./why-injector"
 
 type Policy = ResolvedOmoAtomicPolicy
@@ -190,6 +191,10 @@ export async function executeAtomicTool(input: {
       client: probe.client,
       context,
       sessionId: input.sessionId,
+      opLedger: openAtomicOpLedger(join(codexAtomicStateRoot(), "ops"), {
+        repository: scope.repository,
+        sessionId: input.sessionId,
+      }),
       ...(state.intent === undefined ? {} : { assignedIntentId: state.intent }),
     })
     const result = await operations.execute({ tool: input.tool, input: input.args, scope })

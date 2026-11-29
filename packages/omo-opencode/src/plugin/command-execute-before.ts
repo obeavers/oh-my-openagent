@@ -49,6 +49,8 @@ export function createCommandExecuteBeforeHandler(args: {
   mcpManager?: SkillMcpManager
   notify?: (message: string) => void
   atomicOverride?: (sessionId: string, args: string) => Promise<string>
+  /** Present only while Atomic is active; runs the guarded undo and returns its JSON result. */
+  rewind?: (sessionID: string) => Promise<string>
 }): (input: CommandExecuteBeforeInput, output: CommandExecuteBeforeOutput) => Promise<void> {
   const { directory, hooks } = args
 
@@ -70,6 +72,11 @@ export function createCommandExecuteBeforeHandler(args: {
 
     const normalizedCommand = input.command.toLowerCase()
     const sessionID = input.sessionID
+    if (normalizedCommand === "rewind" && sessionID && args.rewind) {
+      const result = await args.rewind(sessionID)
+      output.parts.push({ type: "text", text: `<atomic-rewind>\n${result}\n</atomic-rewind>`, synthetic: true })
+      return
+    }
     if (normalizedCommand === "stop-continuation" && sessionID) {
       stopContinuation({ directory, hooks, sessionID })
     }

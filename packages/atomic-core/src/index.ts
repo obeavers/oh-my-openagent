@@ -55,6 +55,8 @@ export {
 } from "./intent-projection"
 export type { AtomicMemoryStatus } from "./memory-lifecycle"
 export { AtomicError, type AtomicErrorCode } from "./errors"
+export { type AtomicOpLedger, openAtomicOpLedger } from "./op-ledger"
+export { type AtomicBatchKind, atomicBatchRewriteKind } from "./op-transaction"
 export { runAtomicGitBridge } from "./git-bridge"
 export { type AtomicGitDisplacement, createGitDisplacementGate } from "./git-displacement"
 export {

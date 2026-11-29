@@ -1,0 +1,98 @@
+{
+  "id": "V5ARFDV3K3KDCEXH6JKAVN4JUM3TGEZ3L5DDYM3XGWC3LWH7Z3MQ",
+  "encoding_version": 2,
+  "parents": [
+    "GQBZ5WQUDL3ACV3V7PHBXRTEGV47JW2BOUMWHVHOYD4AKTOHML5A"
+  ],
+  "kind": "record",
+  "relation": null,
+  "scope": {
+    "kind": "working_copy",
+    "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+  },
+  "actor": {
+    "kind": "system",
+    "name": "repository-record"
+  },
+  "timestamp_ms": 1795949272078,
+  "timestamp_utc": "2026-11-29T10:47:52.078Z",
+  "verification": "verified",
+  "before": {
+    "view": {
+      "name": "sandy-voice-798d",
+      "state": "64SYLCTDGCLHDTWRJ3ZYD37YK3EZYVVEEICXZE3PU7SUX2JRBQJA",
+      "set_id": null
+    },
+    "working_copy": {
+      "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1",
+      "location_fingerprint": "AGZUIJDBMNO7ZBBDLTXFSO33YCTHKV6WWULSF3YRHMIAX4JDWH7Q",
+      "desired_view": 2,
+      "desired_state": "64SYLCTDGCLHDTWRJ3ZYD37YK3EZYVVEEICXZE3PU7SUX2JRBQJA",
+      "materialized_state": null,
+      "materialized_manifest": null
+    },
+    "git": null
+  },
+  "delta": {
+    "after": {
+      "view": {
+        "name": "sandy-voice-798d",
+        "state": "RIUOZZAWA3ZLC6TNL6QFVQ5CCR6DIIXOHOUBOII7EBFLINWZFPQA",
+        "set_id": null
+      },
+      "working_copy": {
+        "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1",
+        "location_fingerprint": "AGZUIJDBMNO7ZBBDLTXFSO33YCTHKV6WWULSF3YRHMIAX4JDWH7Q",
+        "desired_view": 2,
+        "desired_state": "RIUOZZAWA3ZLC6TNL6QFVQ5CCR6DIIXOHOUBOII7EBFLINWZFPQA",
+        "materialized_state": null,
+        "materialized_manifest": null
+      },
+      "git": null
+    },
+    "metadata": [
+      {
+        "target": {
+          "kind": "view_change",
+          "view": "sandy-voice-798d",
+          "change": "ODJ2PSI4OHUWZASB5GWY3EX6UB7RUHGPGWYRDE42OUFNKPI4WUYA"
+        },
+        "expected_old": {
+          "kind": "absent"
+        },
+        "expected_new": {
+          "kind": "sequence",
+          "sequence": 2
+        }
+      }
+    ],
+    "effects": []
+  },
+  "git_observed": [],
+  "evidence": [
+    "ODJ2PSI4OHUWZASB5GWY3EX6UB7RUHGPGWYRDE42OUFNKPI4WUYA"
+  ],
+  "loss_notes": [],
+  "receipts": [
+    {
+      "id": "GMAO62YPGAXSF2FTEQ4RSOPYAQV3XKVBSSSWUXBFX5GIU2A35MTA",
+      "operation": "V5ARFDV3K3KDCEXH6JKAVN4JUM3TGEZ3L5DDYM3XGWC3LWH7Z3MQ",
+      "effect_ordinal": null,
+      "attempt": 0,
+      "kind": "verified",
+      "observed_old": null,
+      "observed_new": null,
+      "timestamp_ms": 1795949272078,
+      "timestamp_utc": "2026-11-29T10:47:52.078Z"
+    }
+  ],
+  "head_scopes": [
+    {
+      "kind": "repository"
+    },
+    {
+      "kind": "working_copy",
+      "id": "01M8KEP4X0GVGCG7FQ6MXFJ2E1"
+    }
+  ]
+}

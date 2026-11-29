@@ -442,6 +442,39 @@ describe("atomic client failure mapping", () => {
     expect(error.retryable).toBe(false)
   })
 
+  test("#given another Atomic process holds the store once #when a read runs #then it is retried and succeeds", async () => {
+    // given
+    let attempts = 0
+    const replay = createReplaySpawn(() =>
+      attempts++ === 0 ? exited("", 3, readFixture("store-busy.stderr.txt")) : exited(readFixture("status-json.txt")),
+    )
+    const client = createAtomicClient({
+      executable: "/opt/atomic/bin/atomic",
+      spawn: replay.spawn,
+      environment: {},
+      version: SUPPORTED,
+    })
+
+    // when
+    const status = await client.status(call)
+
+    // then
+    expect(status.schema_version).toBe(1)
+    expect(replay.requests).toHaveLength(2)
+  })
+
+  test("#given a store that stays busy and a cancelled call #when a mutation runs #then it is lock_timeout with no side effects", async () => {
+    // given
+    const { client, requests } = clientReplaying(exited("", 3, readFixture("store-busy.stderr.txt")))
+
+    // when
+    const error = await rejection(client.opUndo({ ...call, id: "ABCD", signal: AbortSignal.abort() }))
+
+    // then
+    expect([error.code, error.sideEffectsPossible, error.retryable]).toEqual(["lock_timeout", false, true])
+    expect(requests).toHaveLength(1)
+  })
+
   test("#given truncated JSON #when status runs #then it is invalid_response", async () => {
     // given
     const fixture = readFixture("status-json.txt")

@@ -56,7 +56,8 @@ The report covers the authorization source, binary path and version, repository 
 
 | Surface | OpenCode | Senpi | Codex |
 |---|---|---|---|
-| Tools | `atomic_vcs`, `atomic_query`, `atomic_context`, `atomic_sync`, `atomic_intent`, `atomic_memory` | Same six tools | Same operations through the `omo-atomic` guide and the bundled CLI |
+| Tools | `atomic_vcs`, `atomic_query`, `atomic_context`, `atomic_sync`, `atomic_intent`, `atomic_memory`, `atomic_op` | Same tools | Same operations through the `omo-atomic` guide and the bundled CLI |
+| Rewind | `/rewind` command; pre-op markers around `lsp_rename` and ast-grep rewrites | `/rewind` command; the same markers | `atomic_op` only |
 | Vault context | Once per turn through the messages transform | System prompt block | Byte-bounded pointer on `UserPromptSubmit` (at most 4096 bytes) |
 | Recording | OpenCode hook protocol | Pi hook protocol | Codex hook protocol |
 | Workspace tool | `atomic_workspace` (team mode for workspace management, not journal recovery) | `atomic_workspace` | `team.mjs workspace` for team workspaces; `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
@@ -87,6 +88,28 @@ Distillation moves durable project facts from the repository's project memory st
 ### Enrichment
 
 `atomic.enrich` is user-only and off by default. When enabled, OMO debounces `atomic query enrich --change <HASH>` (`debounce_ms`, default 5000) behind the stops it recorded itself, enriching each recorded change once. The first run probes `query enrich --help` for `--change`; a binary without it logs `enrich_unsupported` once and never runs the whole-graph rebuild.
+
+## Rewind, batch rewrites and stacks
+
+`atomic_op` works on Atomic's operation journal (`atomic op`):
+
+| Operation | Effect |
+|---|---|
+| `log`, `show` | Read the journal of the current working copy. |
+| `undo` | Reverts the session's last recorded change: `atomic op undo` on the journal head, then `atomic op restore` onto the inverse so the files match. |
+| `restore` | Returns the view and working copy to the state after one of the session's operations. |
+
+Undo and restore run only when all of these hold:
+
+- The target belongs to the session. A recorded change counts when every change it carries is in the session's own Atomic ledger. An undo, restore or materialize operation counts when this session's `atomic_op` appended it; OmO keeps that list in a private per-session file because Atomic 0.22.1 attributes those operations to a system actor. Inside a managed sandbox the session owns, the sandbox's own journal counts.
+- No operation from another actor sits above the target. `atomic op restore` would drop it from the view, so the refusal names it and nothing changes.
+- No tracked file has unrecorded edits, because the restore rewrites the tree. Untracked files are left alone.
+
+A refusal is a typed result (`kind: "refused"` with a `reason`), not an error. Undo applies to the journal head and to recorded changes only; older states and redo go through `restore`.
+
+In OpenCode and Senpi, an `lsp_rename`, an applying ast-grep MCP call, or a shell `sg`/`ast-grep` command with `-U`/`--update-all` is bracketed by a pre-op marker: the journal head plus the bytes of every path that was already dirty. A batch that fails has its files restored at once, and edits made before it keep their bytes. A batch that succeeds stays revertible in one `atomic_op undo` until the turn is recorded; after that the same call undoes the recorded change. Files a batch created are reported and never deleted. `/rewind` runs the guarded undo directly, in both harnesses. Codex has the tool only: its hooks are separate processes, so it takes no markers.
+
+`atomic_vcs` with `operation: "view_split"` computes a pull request stack for a view. It runs `atomic view split --cascade --dry-run` once per own change, oldest first, and returns one proposed draft per change with the later changes that draft would carry and the drafts it stands on. Nothing is created or published.
 
 ## Isolation and promotion
 

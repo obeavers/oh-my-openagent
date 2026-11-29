@@ -8,7 +8,7 @@ import {
 import { OmoAtomicSettingsSchema, type OmoAtomicSettingsLayer } from "@oh-my-opencode/omo-config-core"
 import { tool, type ToolDefinition } from "@opencode-ai/plugin"
 import { atomicProcessOptions } from "./runtime"
-import { atomicToolFailure } from "./tools"
+import { atomicFailure } from "./operation-call"
 
 const NAME = "atomic_git_bridge"
 
@@ -45,7 +45,7 @@ export function createAtomicGitBridgeTools(layer: OmoAtomicSettingsLayer | undef
           return JSON.stringify(result)
         } catch (error) {
           if (!(error instanceof AtomicError)) throw error
-          return JSON.stringify(atomicToolFailure(error))
+          return JSON.stringify(atomicFailure(error))
         }
       },
     }),

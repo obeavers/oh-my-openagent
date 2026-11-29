@@ -36,11 +36,13 @@ export async function applyCommandConfig(params: {
   pluginConfig: OhMyOpenCodeConfig
   ctx: { directory: string }
   pluginComponents: PluginComponents
+  atomicEnabled?: boolean
 }): Promise<void> {
   const disabledSkills = collectDisabledSkillAliases(params.pluginConfig)
   const builtinCommands = loadBuiltinCommands(params.pluginConfig.disabled_commands, {
     useRegisteredAgents: true,
     teamModeEnabled: params.pluginConfig.team_mode?.enabled ?? false,
+    atomicEnabled: params.atomicEnabled === true,
   })
   const builtinSkillCommands = builtinSkillsToCommandDefinitionRecord(
     resolveActiveBuiltinSkills({

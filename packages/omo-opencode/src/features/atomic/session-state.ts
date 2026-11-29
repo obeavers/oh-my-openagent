@@ -8,6 +8,10 @@ function stateRoot() {
   return join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "oh-my-openagent", "atomic")
 }
 
+export function opLedgerDirectory() {
+  return join(stateRoot(), "ops")
+}
+
 function assignmentName(repository: string, sessionId: string) {
   return `${createHash("sha256")
     .update(JSON.stringify([repository, sessionId]))

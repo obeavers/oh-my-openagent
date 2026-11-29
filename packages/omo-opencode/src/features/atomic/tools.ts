@@ -1,5 +1,6 @@
 import { AtomicError, atomicOperationMutates, atomicRecordingKeyPattern } from "@oh-my-opencode/atomic-core"
 import { tool, type ToolDefinition } from "@opencode-ai/plugin"
+import { atomicFailure, executeAtomicOperation } from "./operation-call"
 import type { OpenCodeAtomicRuntime } from "./runtime"
 
 const schema = tool.schema
@@ -7,19 +8,6 @@ const text = schema.string()
 const list = schema.array(text)
 const limit = schema.number().int().min(1).max(100).optional()
 const recordingKey = text.regex(atomicRecordingKeyPattern).describe("The agent:id key reported by doctor.")
-
-export function atomicToolFailure(error: AtomicError) {
-  return {
-    error: {
-      code: error.code,
-      message: error.message,
-      recovery: error.recovery,
-      retryable: error.retryable,
-      sideEffectsPossible: error.sideEffectsPossible,
-      diagnostic: error.diagnostic,
-    },
-  }
-}
 
 export function createAtomicToolsRecord(
   runtime: OpenCodeAtomicRuntime,
@@ -31,58 +19,24 @@ export function createAtomicToolsRecord(
       description,
       args,
       async execute(input, ctx) {
-        if (runtime.kind === "uninitialized") return JSON.stringify(atomicToolFailure(runtime.error))
-        try {
-          const writes = atomicOperationMutates(name, input)
-          if (writes) {
-            if (runtime.mutationRefusal !== undefined) {
-              throw new AtomicError(runtime.mutationRefusal, { operation: name, sideEffectsPossible: false })
-            }
-            await ctx.ask({ permission: name, patterns: [ctx.directory], always: [], metadata: {} })
+        if (runtime.kind === "uninitialized") return JSON.stringify(atomicFailure(runtime.error))
+        const writes = atomicOperationMutates(name, input)
+        if (writes) {
+          if (runtime.mutationRefusal !== undefined) {
+            const refusal = new AtomicError(runtime.mutationRefusal, { operation: name, sideEffectsPossible: false })
+            return JSON.stringify(atomicFailure(refusal))
           }
-          const scope = await runtime.scope(ctx.directory, ctx.abort)
-          const operations = await runtime.sessionOperations(ctx.sessionID)
-          const previousIntent = operations.assignedIntent()
-          const release =
-            writes && (scope.workspace || (teamIsolationEnabled && runtime.workspaceActive))
-              ? await (
-                  await runtime.workspaceService()
-                ).acquireRecordingLock({
-                  checkout: scope.repository,
-                  timeoutMs: 5000,
-                  signal: ctx.abort,
-                })
-              : undefined
-          let result: Awaited<ReturnType<typeof operations.execute>>
-          try {
-            result = await operations.execute({ tool: name, input, scope, signal: ctx.abort })
-          } finally {
-            release?.()
-          }
-          const currentIntent = operations.assignedIntent()
-          if (currentIntent !== undefined && currentIntent !== previousIntent) {
-            try {
-              await runtime.saveIntent(ctx.sessionID, currentIntent)
-            } catch {
-              return JSON.stringify({
-                result,
-                ...atomicToolFailure(
-                  new AtomicError("operation_indeterminate", {
-                    operation: "persist intent assignment",
-                    sideEffectsPossible: true,
-                  }),
-                ),
-              })
-            }
-          }
-          if (result && typeof result === "object" && "error" in result && result.error instanceof AtomicError) {
-            return JSON.stringify({ ...result, ...atomicToolFailure(result.error) })
-          }
-          return JSON.stringify(result ?? null)
-        } catch (error) {
-          if (!(error instanceof AtomicError)) throw error
-          return JSON.stringify(atomicToolFailure(error))
+          await ctx.ask({ permission: name, patterns: [ctx.directory], always: [], metadata: {} })
         }
+        return executeAtomicOperation(runtime, {
+          name,
+          input,
+          sessionID: ctx.sessionID,
+          directory: ctx.directory,
+          abort: ctx.abort,
+          writes,
+          teamIsolationEnabled,
+        })
       },
     })
   }
@@ -111,7 +65,7 @@ export function createAtomicToolsRecord(
           },
     atomic_vcs: define(
       "atomic_vcs",
-      "Read Atomic history and review candidates, or capture, verify or render Merkle-pinned QA evidence.",
+      "Read Atomic status, diff, log, one recorded change with its provenance, a view's review candidates, or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
       {
         operation: schema.enum([
           "status",
@@ -119,6 +73,7 @@ export function createAtomicToolsRecord(
           "log",
           "change",
           "candidates",
+          "view_split",
           "evidence_manifest",
           "evidence_verify",
           "evidence_render",
@@ -136,6 +91,15 @@ export function createAtomicToolsRecord(
             files: schema.array(schema.object({ path: text, sha256: text })),
           })
           .optional(),
+      },
+    ),
+    atomic_op: define(
+      "atomic_op",
+      "Read the Atomic operation journal (log, show), undo this session's last operation, or restore the state after one of this session's operations. Undo and restore refuse when another actor's operation sits above the target.",
+      {
+        operation: schema.enum(["log", "show", "undo", "restore"]),
+        op_id: text.optional(),
+        limit,
       },
     ),
     atomic_query: define("atomic_query", "Search or navigate the Atomic knowledge graph.", {

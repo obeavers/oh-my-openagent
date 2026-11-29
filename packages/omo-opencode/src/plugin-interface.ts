@@ -94,6 +94,7 @@ export function createPluginInterface(args: {
       mcpManager: managers.skillMcpManager,
       notify: (message) => showSkillSecurityNotice(ctx, message),
       ...(args.atomicOverride ? { atomicOverride: args.atomicOverride } : {}),
+      ...(args.atomicHooks === undefined ? {} : { rewind: args.atomicHooks.rewind }),
     }),
 
     "chat.message":

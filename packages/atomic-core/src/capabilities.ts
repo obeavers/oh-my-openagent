@@ -53,6 +53,9 @@ const helpProbes = {
   git_shim_reconcile: ["git shim reconcile"],
   git_shim_publish: ["git shim publish", "--branch", "<VIEW>"],
   add_files: ["add", "[FILES]..."],
+  restore_files: ["restore", "[FILES]..."],
+  op_undo: ["op undo", "--json"],
+  op_restore: ["op restore", "<ID_OR_PREFIX>", "--json"],
   view_switch_force: ["view switch", "--force"],
 } as const
 

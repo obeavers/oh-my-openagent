@@ -319,6 +319,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
             ctx: input,
             contextEnabled: isHookEnabled("atomic-context"),
             recordingEnabled: activeAtomic.settings.recording.enabled && isHookEnabled("atomic-recording"),
+            teamIsolationEnabled: pluginConfig.team_mode?.enabled,
           })
     const atomicWhy =
       activeAtomic === undefined

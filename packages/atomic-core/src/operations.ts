@@ -11,7 +11,10 @@ import {
   submitAtomicIntentReview,
 } from "./intent-workflow"
 import { prepareHumanAssistedReview } from "./human-assisted-review"
+import type { AtomicOpLedger } from "./op-ledger"
+import { createAtomicOpOperations } from "./op-operations"
 import { atomicOperationInputs as inputs, parseAtomicOperationInput as parse } from "./operation-input"
+import { readAtomicViewStack } from "./view-stack"
 import { readAtomicWhy } from "./why"
 import { discardAtomicRecording } from "./recording-journal"
 
@@ -20,6 +23,8 @@ type OperationsOptions = {
   readonly context: Pick<AtomicContextService, "search" | "invalidate">
   readonly sessionId: string
   readonly assignedIntentId?: string
+  /** Durable across restarts in every adapter; without one the session forgets its own undo and restore operations. */
+  readonly opLedger?: AtomicOpLedger
 }
 
 type OperationCall = {
@@ -27,6 +32,8 @@ type OperationCall = {
   readonly input: unknown
   readonly scope: AtomicContextScope & { readonly workspace?: { readonly sandbox_dir: string } }
   readonly signal?: AbortSignal
+  /** True only when the checkout is a managed sandbox this session owns. */
+  readonly ownedSandbox?: boolean
 }
 
 /** One instance per session. The adapter owns persistence of the assigned intent across restarts. */
@@ -34,6 +41,7 @@ export function createAtomicOperations(options: OperationsOptions) {
   const { client, context, sessionId } = options
   let assignedIntentId = options.assignedIntentId
   let mutationTail = Promise.resolve()
+  const ops = createAtomicOpOperations({ client, sessionId, ledger: options.opLedger })
 
   function serialize<T>(action: () => Promise<T>): Promise<T> {
     const result = mutationTail.then(action)
@@ -44,7 +52,17 @@ export function createAtomicOperations(options: OperationsOptions) {
     return result
   }
 
-  async function execute({ tool, input, scope, signal }: OperationCall) {
+  /** Atomic's recorder gives each session its own view; other sessions can leave the checkout on theirs. */
+  async function sessionView(call: AtomicCallOptions) {
+    try {
+      return (await client.sessionShow({ ...call, sessionId }))[0].view_name ?? undefined
+    } catch (error) {
+      if (!(error instanceof AtomicError)) throw error
+      return undefined
+    }
+  }
+
+  async function execute({ tool, input, scope, signal, ownedSandbox }: OperationCall) {
     const call: AtomicCallOptions = { cwd: scope.cwd, signal }
     async function mutate<T>(action: () => Promise<T>): Promise<T> {
       try {
@@ -90,11 +108,20 @@ export function createAtomicOperations(options: OperationsOptions) {
           }
           case "evidence_render":
             return { markdown: renderEvidenceProof(args.manifest) }
+          case "view_split": {
+            const view = args.view ?? (await sessionView(call)) ?? scope.view
+            return readAtomicViewStack(client, { ...call, view, limit: args.limit })
+          }
           default: {
             const unreachable: never = args
             return unreachable
           }
         }
+      }
+      case "atomic_op": {
+        const args = parse(tool, inputs.atomic_op, input)
+        const run = () => ops.execute(args, call, ownedSandbox === true)
+        return args.operation === "log" || args.operation === "show" ? run() : serialize(() => mutate(run))
       }
       case "atomic_query": {
         const args = parse(tool, inputs.atomic_query, input)
@@ -267,5 +294,5 @@ export function createAtomicOperations(options: OperationsOptions) {
     }
   }
 
-  return { execute, assignedIntent: () => assignedIntentId }
+  return { execute, assignedIntent: () => assignedIntentId, batch: ops.batch }
 }

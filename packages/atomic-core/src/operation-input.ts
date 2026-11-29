@@ -28,6 +28,7 @@ const atomicGitBridgeInput = z.discriminatedUnion("operation", [
       .max(255),
   }),
 ])
+const opId = z.string().regex(/^[A-Za-z2-7]{4,64}$/)
 
 export const atomicOperationInputs = {
   atomic_workspace: z.strictObject({
@@ -54,6 +55,17 @@ export const atomicOperationInputs = {
       manifest: AtomicEvidenceManifestSchema,
     }),
     z.strictObject({ operation: z.literal("evidence_render"), manifest: AtomicEvidenceManifestSchema }),
+    z.strictObject({
+      operation: z.literal("view_split"),
+      view: viewName.optional(),
+      limit: z.number().int().min(1).max(20).default(10),
+    }),
+  ]),
+  atomic_op: z.discriminatedUnion("operation", [
+    z.strictObject({ operation: z.literal("log"), limit: listLimit }),
+    z.strictObject({ operation: z.literal("show"), op_id: opId }),
+    z.strictObject({ operation: z.literal("undo"), op_id: opId.optional() }),
+    z.strictObject({ operation: z.literal("restore"), op_id: opId }),
   ]),
   atomic_query: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.literal("search"), query: text, limit: listLimit }),
@@ -135,6 +147,7 @@ export const atomicOperationInputs = {
 
 const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   atomic_git_bridge: ["preview", "verify"],
+  atomic_op: ["log", "show"],
   atomic_query: ["search", "code", "entities", "neighbors", "callers", "plan"],
   atomic_session: ["show", "status", "attest_summary"],
   atomic_workspace: ["inspect"],
