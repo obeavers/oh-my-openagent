@@ -207,7 +207,7 @@ export type DagMaterializeSkills = (input: {
 }) => DagSkillMaterialization
 
 export type DagManagerOptions = {
-  readonly createRunView?: (sessionId: string, runId: string) => Promise<string | undefined>
+  readonly createRunView?: (sessionId: string, runId: string, count: number) => Promise<string | undefined>
   readonly kickoffIntent?: (sessionId: string, title: string) => Promise<string | undefined>
   readonly store: DagFileStore
   readonly newRunId?: () => DagRunId
@@ -538,10 +538,11 @@ function startRun(params: DagStartParams, context: StartContext): DagStartResult
   const kickoff = context.kickoffIntent
   if (kickoff || context.createRunView)
     return context.store.withAsyncKeyLock(params.parentSessionId, definition.key, async () => {
-      const start = prepare(compile())
+      const compiled = compile()
+      const start = prepare(compiled)
       if (!("persist" in start)) return start
       const intent = await kickoff?.(params.parentSessionId, definition.name)
-      const view = await context.createRunView?.(params.parentSessionId, start.runId)
+      const view = await context.createRunView?.(params.parentSessionId, start.runId, compiled.nodes.length)
       return start.persist(intent, view)
     })
   const compiled = compile()

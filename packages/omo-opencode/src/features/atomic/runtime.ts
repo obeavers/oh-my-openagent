@@ -128,6 +128,7 @@ export async function createOpenCodeAtomicRuntime(
     (service ??= createAtomicWorkspaceService({
       authorization: { ...ready, repositoryRoot },
       isolation: settings.isolation,
+      integrateRunChild: backend.integrateRunChild,
       home,
       sandboxRoot: settings.isolation.sandbox_root,
       timeoutMs: settings.isolation.timeout_ms,

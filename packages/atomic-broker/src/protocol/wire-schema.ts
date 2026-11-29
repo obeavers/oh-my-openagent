@@ -135,6 +135,8 @@ export const Request = z.discriminatedUnion("method", [
   method("omo/ping", z.object({})),
   method("omo/retire", z.object({})),
   method("$/cancelRequest", z.object({ id: z.union([z.string(), z.number()]) })),
+  method("atomic/run.inspect", z.object({ workspace: z.string().regex(/^atomic-[0-9a-f]{32}$/) })),
+  method("atomic/run.integrate", z.object({ workspace: z.string().regex(/^atomic-[0-9a-f]{32}$/) })),
   method("atomic/exec", z.object({ cwd, command })),
   method("atomic/probe", z.object({ cwd, refresh: z.boolean().optional() })),
   method("atomic/scope", z.object({ cwd })),

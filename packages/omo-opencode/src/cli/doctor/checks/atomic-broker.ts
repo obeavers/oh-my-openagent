@@ -20,6 +20,18 @@ export async function atomicBrokerDetails(cwd: string, binaryPath?: string, insp
         ? `Atomic backend: broker (pid ${result.pid}, protocol ${result.protocol}, health ${result.health.healthy ? "healthy" : result.health.broker === "ok" ? "unhealthy" : result.health.broker})`
         : `Atomic backend: broker offline${result.corrupt ? " (journal corrupt)" : ""}`,
       `Broker journal: queued=${counts.queued}, in_flight=${counts.inFlight}, parked=${counts.parked}, abandoned=${counts.abandoned}`,
+      ...(result.queue.items.length
+        ? [
+            "Merge queue: " + result.queue.items.map((i) => i.workspace + "=" + i.phase).join(", "),
+            ...result.queue.items
+              .filter((i) => i.issue)
+              .map(
+                (i) =>
+                  `Run ${i.runId}, lead ${i.owner}: ${i.issue?.kind} at ${i.issue?.file ?? "unknown path"}; predecessor ${i.issue?.predecessor ?? "unknown"}. ${i.issue?.message}`,
+              ),
+            ...result.queue.leadUpdates.map((u) => "Lead update: " + u.runId + "=" + u.phase),
+          ]
+        : []),
       ...result.retained.map(
         (work) =>
           `Inspect retained ${work.verb}: cd ${quote(work.cwd)} && atomic session show --json -- ${quote(work.session)}`,

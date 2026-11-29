@@ -12,6 +12,7 @@ import type { AtomicVersion } from "./contracts/version"
 
 const helpProbes = {
   insert_exact: ["insert change", "<CHANGES>...", "--to-view", "--deps=false"],
+  insert_allow_conflicts: ["insert change", "<CHANGES>...", "--to-view", "--deps=false", "--allow-conflicts"],
   conflicts_short: ["conflicts", "--short"],
   delegation: ["identity grant new", "--request", "--can", "--expires"],
   query_plan: ["query plan", "--json"],
@@ -43,6 +44,7 @@ const helpProbes = {
   memory_attest: ["memory attest", "<ID>"],
   intent_new: ["intent new", "--kind"],
   intent_update: ["intent update", "--status"],
+  intent_update_body: ["intent update", "--body-stdin", "--force"],
   intent_attest: ["intent attest", "<ID>"],
   vault_goal_start: ["vault goal start", "--name", "--intent"],
   add_files: ["add", "[FILES]..."],

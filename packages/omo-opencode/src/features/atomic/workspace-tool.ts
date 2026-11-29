@@ -32,7 +32,13 @@ export function createAtomicWorkspaceTool(options: {
         const scope = await runtime.scope(ctx.directory, ctx.abort)
         const service = await atomic.service()
         const workspace = await service.load(id)
-        if (operation === "inspect") return JSON.stringify(workspace)
+        if (operation === "inspect")
+          return JSON.stringify({
+            ...workspace,
+            ...(workspace.run_id && leadOwnsWorkspace(workspace, ctx.sessionID) && runtime.backend.inspectRunChild
+              ? { mergeQueue: await runtime.backend.inspectRunChild(id) }
+              : {}),
+          })
         if (scope.workspace || !leadOwnsWorkspace(workspace, ctx.sessionID)) {
           throw new AtomicError("unauthorized", {
             operation,

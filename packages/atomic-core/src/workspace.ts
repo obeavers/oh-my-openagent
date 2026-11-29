@@ -2,7 +2,8 @@ import type { IsolationOwner, OwnerProbe } from "@oh-my-opencode/isolation-core/
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import { createAtomicRecordingGuard } from "./recording-guard"
-import { createRunView, integrateRunChild, loadRunView, verifyPredecessors, type RunBinding } from "./run-view"
+import { integrateRunChild } from "./run-integration"
+import { createRunView, loadRunView, verifyPredecessors, type RunBinding } from "./run-view"
 import { promoteWorkspace } from "./promotion"
 import { finishRunView, type RunCompletion } from "./run-promotion"
 import type { AtomicReadyProbe } from "./probe"
@@ -18,6 +19,7 @@ import { sameSet, stoppedSourceProjection } from "./workspace-snapshot"
 import { sweepWorkspace } from "./workspace-sweep"
 
 export type AtomicWorkspaceOptions = {
+  readonly integrateRunChild?: (id: string) => Promise<import("./workspace-descriptor").AtomicWorkspaceDescriptor>
   readonly authorization: AtomicReadyProbe
   readonly home: string
   readonly sandboxRoot?: string
@@ -255,6 +257,8 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     },
     integrate(id: string) {
       admission()
+      const enqueue = options.integrateRunChild
+      if (enqueue) return track(() => enqueue(id))
       return track(() =>
         locked(async () => {
           await verifyNoInterruptedInsert()

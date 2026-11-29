@@ -175,6 +175,8 @@ export async function createRecordingHost(
   })
   return {
     ready,
+    slot,
+    guard,
     async health(sessionId?: string) {
       const result = await health.read(sessionId)
       return startupFailed ? { ...result, healthy: false, broker: "journal_unavailable" as const } : result

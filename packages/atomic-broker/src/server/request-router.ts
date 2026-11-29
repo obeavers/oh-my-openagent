@@ -1,3 +1,4 @@
+import type { createMergeQueue } from "./merge-queue"
 import { AtomicError } from "@oh-my-opencode/atomic-core"
 import { checkoutLocation } from "./checkout-location"
 import type { BrokerPaths } from "../protocol/broker-paths"
@@ -14,6 +15,7 @@ export function createRequestRouter(
     scope: ReturnType<typeof createScopeCache>
     context: ReturnType<typeof createContextCache>
     exec: ReturnType<typeof createExecHandler>
+    merge: ReturnType<typeof createMergeQueue>
     recording: Awaited<ReturnType<typeof createRecordingHost>>
   },
 ) {
@@ -22,6 +24,10 @@ export function createRequestRouter(
   const locate = (cwd: string) => checkoutLocation(paths, cwd)
   return async (request: BrokerRequest, signal: AbortSignal) => {
     switch (request.method) {
+      case "atomic/run.inspect":
+        return svc.merge.inspect(request.params.workspace)
+      case "atomic/run.integrate":
+        return svc.merge.enqueue(request.params.workspace)
       case "atomic/probe":
         await locate(request.params.cwd)
         return svc.probe.read(paths.repository, request.params.refresh)

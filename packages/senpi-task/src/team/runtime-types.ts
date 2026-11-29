@@ -38,7 +38,12 @@ export class SenpiTeamRuntimeError extends Error {
 // this structurally; kept narrow so the runtime never reaches past start/cancel/read.
 export type TeamRuntimeManagerPort = {
   start(spec: ManagerStartSpec): Promise<StartResult>
-  startAtomicRun?(sessionId: string, runId: string, kind: "tasks" | "teams"): Promise<string | undefined>
+  startAtomicRun?(
+    sessionId: string,
+    runId: string,
+    kind: "tasks" | "teams",
+    expectedChildren: number,
+  ): Promise<string | undefined>
   atomicTeamIsolation?(sessionId: string): Promise<boolean>
   endTeamWorkspace?(taskId: string): Promise<void>
   whenLaunched?(taskId: string): Promise<void>

@@ -1,3 +1,4 @@
+import { MergeItem, LeadUpdate } from "../protocol/merge-state"
 import { readFile, readdir, rename, truncate } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import * as z from "zod"
@@ -14,6 +15,8 @@ const id = z.string().min(1),
 const kind = <K extends string, S extends z.ZodRawShape>(k: K, shape: S) =>
   z.object({ ...common, kind: z.literal(k), ...shape })
 export const JournalLine = z.discriminatedUnion("kind", [
+  kind("merge", { item: MergeItem }),
+  kind("lead_update", { update: LeadUpdate }),
   kind("header", { nonce: id, pid: z.number(), startedAt: id, protocol: z.number(), abandoned: z.number().optional() }),
   kind("session", {
     session: Session,
@@ -60,6 +63,8 @@ export type LaneState = RecordingSessionState & {
 export const laneKey = (s: { sessionId: string; generation: number }) => JSON.stringify([s.sessionId, s.generation])
 function journalState() {
   return {
+    merges: new Map<string, MergeItem>(),
+    leadUpdates: new Map<string, LeadUpdate>(),
     lanes: new Map<string, LaneState>(),
     live: new Map<string, Live>(),
     abandoned: 0,
@@ -71,6 +76,12 @@ function journalState() {
 export type State = ReturnType<typeof journalState>
 export function applyLine(state: State, line: Line) {
   switch (line.kind) {
+    case "merge":
+      state.merges.set(line.item.workspace, line.item)
+      return
+    case "lead_update":
+      state.leadUpdates.set(line.update.runId, line.update)
+      return
     case "header":
       if (line.abandoned !== undefined) state.abandoned = line.abandoned
       return

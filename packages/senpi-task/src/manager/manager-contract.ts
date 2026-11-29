@@ -26,7 +26,12 @@ export type TaskManager = {
   resumeHeldTask?(participant: PauseParticipant, credential: ResumeCredential): Promise<HeldAdmissionResult>
   findTaskByChildSession?(sessionId: string): TaskRecord | undefined
   start(spec: ManagerStartSpec): Promise<StartResult>
-  startAtomicRun?(sessionId: string, runId: string, kind: "tasks" | "teams"): Promise<string | undefined>
+  startAtomicRun?(
+    sessionId: string,
+    runId: string,
+    kind: "tasks" | "teams",
+    expectedChildren: number,
+  ): Promise<string | undefined>
   finishAtomicRun?(run: {
     readonly sessionId: string
     readonly runId: string

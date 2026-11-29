@@ -34,6 +34,20 @@ export function createWorkspaceCommands(
   ) => run({ ...command, mutation: true, timeoutMs: 30_000 }, call)
 
   return {
+    async updateRunRefs(call: AtomicCallOptions & { id: string; body: string }) {
+      // A started intent requires this flag for body updates. It is not an insertion flag.
+      await run(
+        {
+          operation: "update run file references",
+          args: ["intent", "update", "--body-stdin", "--force", "--", call.id],
+          mutation: true,
+          capability: "intent_update_body",
+          stdin: call.body,
+          timeoutMs: 30000,
+        },
+        call,
+      )
+    },
     async stageParentFiles(call: AtomicCallOptions & { files: readonly string[] }) {
       await mutate(call, {
         operation: "stage parent files",
@@ -154,6 +168,22 @@ export function createWorkspaceCommands(
         )
       }
       return supported
+    },
+    async insertRemediation(call: View & { hashes: readonly string[] }) {
+      if (
+        !/^omo-remediate-[0-9a-f-]{36}$/.test(call.view) ||
+        !z.array(atomicHash).min(1).safeParse(call.hashes).success
+      )
+        throw workspaceError(
+          "invalid_input",
+          "remediation preview",
+          "Expected exact changes and a disposable remediation view.",
+        )
+      await mutate(call, {
+        operation: "remediation preview",
+        capability: "insert_allow_conflicts",
+        args: ["insert", "change", `--to-view=${call.view}`, "--deps=false", "--allow-conflicts", "--", ...call.hashes],
+      })
     },
     async insertReviewed(call: Transfer & { readonly exact: boolean; readonly hashes: readonly string[] }) {
       if (!z.array(atomicHash).min(1).safeParse(call.hashes).success) {

@@ -4,6 +4,8 @@ import {
   atomicEnvironment,
   AtomicError,
   createCliTransport,
+  AtomicWorkspaceDescriptorSchema,
+  type AtomicWorkspaceDescriptor,
   createAtomicContextService,
   createAtomicRecordingGuard,
   createLocalRecordingPort,
@@ -38,6 +40,8 @@ import { brokerProbe } from "./broker-probe"
 import { createBrokerRecordingPort } from "./broker-recording"
 import { createBrokerTransport } from "./broker-transport"
 export type AtomicBackend = {
+  inspectRunChild?: (workspace: string) => Promise<unknown>
+  integrateRunChild?: (id: string) => Promise<AtomicWorkspaceDescriptor>
   mode: "broker" | "direct"
   probe: AtomicProbe
   scope: (
@@ -211,6 +215,11 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
         : undefined
     return {
       mode: "broker",
+      inspectRunChild: (workspace) => connection.request("atomic/run.inspect", { workspace }),
+      integrateRunChild: async (workspace) =>
+        AtomicWorkspaceDescriptorSchema.parse(
+          await connection.request("atomic/run.integrate", { workspace }, { mutation: true, timeoutMs: 120000 }),
+        ),
       probe,
       recording,
       async scope(cwd, signal) {

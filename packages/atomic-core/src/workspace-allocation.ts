@@ -13,6 +13,7 @@ import type { AtomicWorkspaceHandoffRequest } from "./workspace-sandbox-handoff"
 
 export type AtomicWorkspaceRequest = {
   readonly cwd: string
+  readonly remediates?: string
   readonly runId?: string
   readonly predecessorWorkspaces?: readonly string[]
   readonly sourceView?: string
@@ -111,6 +112,7 @@ export async function allocateWorkspace(
     phase: "allocating",
     operation_id: randomUUID(),
     base_state: run?.run.state ?? source.state,
+    ...(request.remediates ? { remediates: request.remediates } : {}),
     ...(run ? { run_id: run.run.id, run_base_count: run.run.hashes.length } : {}),
     session_id: request.sessionId,
     executor: request.executor,

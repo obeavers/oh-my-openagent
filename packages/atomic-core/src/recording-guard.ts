@@ -1,7 +1,7 @@
 import type { AtomicClient } from "./client"
 import { createAtomicMutationLock } from "./mutation-lock"
 import type { AtomicRecordingLock } from "./recording"
-import { integrateRunChild } from "./run-view"
+import { integrateRunChild } from "./run-integration"
 import { resolveAtomicWorkspaceCheckout } from "./workspace-owner"
 import { workspaceRoots, workspaceError } from "./workspace-paths"
 import { verifyChildDeletions } from "./workspace-snapshot"
@@ -16,20 +16,21 @@ export async function createAtomicRecordingGuard(input: {
   const roots = { home, repository, sandboxRoot }
   const store = await openWorkspaceStore(await workspaceRoots(roots))
   const acquire = await createAtomicMutationLock(roots)
-  async function verifyNoInterruptedInsert() {
+  async function verifyNoInterruptedInsert(recoveringId?: string) {
     for (const id of await store.ids()) {
+      if (id === recoveringId) continue
       const item = await store.load(id)
-      if (item.phase === "promoting" && item.run_id && item.integration_before) {
+      if (item.phase !== "promoting") continue
+      // A direct integration left its run state hash and is reconciled here; a queued one belongs to the broker queue.
+      if (item.run_id && typeof item.integration_before === "string") {
         await integrateRunChild(client, store, item)
         continue
       }
-      if (item.phase === "promoting") {
-        throw workspaceError(
-          "operation_indeterminate",
-          "repository lock",
-          "A previous repository insertion has no receipt; reconcile it before admitting another writer.",
-        )
-      }
+      throw workspaceError(
+        "operation_indeterminate",
+        "repository lock",
+        "A previous repository insertion has no receipt; reconcile it before admitting another writer.",
+      )
     }
   }
   const recordingLock: AtomicRecordingLock = async (request) => {

@@ -12,6 +12,8 @@ export async function compactJournal(
   const at = Date.now(),
     v = 1
   const lines: Line[] = []
+  for (const item of state.merges.values()) lines.push({ v, at, kind: "merge", item })
+  for (const update of state.leadUpdates.values()) lines.push({ v, at, kind: "lead_update", update })
   for (const lane of state.lanes.values()) {
     if (lane.retired && ![...state.live.values()].some((w) => laneKey(w.session) === laneKey(lane.session))) continue
     lines.push({
