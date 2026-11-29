@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:5572c0c31dece58c3ac235fe63eb915041b278884bc1167234de7490b218fe0f:ab830de3ae902f8dbc031dae0daadc5a5d6eef444a5910162c643993019d7a8b
+// omo-codex-install:dad782a5777812e427bcb1747843d4046997cd040c428f5c61da6ca9c394bc1a:23f58ef25b26fcab6823d40b6e65d9251e81a5fee27b621dac80916f969a41c5
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6420,6 +6420,7 @@ var init_atomic = __esm(() => {
     enabled: boolean2(),
     binary_path: AtomicBinaryPathSchema,
     context: OmoAtomicContextSettingsLayerSchema,
+    why_timeout_ms: number2().int().min(1).max(1500),
     recording: OmoAtomicRecordingSettingsLayerSchema,
     isolation: OmoAtomicIsolationLayerSchema,
     displacement: OmoAtomicDisplacementLayerSchema
@@ -6428,6 +6429,7 @@ var init_atomic = __esm(() => {
     enabled: boolean2().default(false),
     binary_path: AtomicBinaryPathSchema.optional(),
     context: OmoAtomicContextSettingsSchema.default(() => OmoAtomicContextSettingsSchema.parse({})),
+    why_timeout_ms: number2().int().min(1).max(1500).default(1500),
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
     isolation: OmoAtomicIsolationSchema.default(() => OmoAtomicIsolationSchema.parse({})),
     displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({}))
@@ -8012,7 +8014,7 @@ var init_atomic_policy = __esm(() => {
   init_layer_validation();
   init_merge();
   init_resolution();
-  USER_ONLY_KEYS = ["enabled", "binary_path", "recording", "isolation", "displacement"];
+  USER_ONLY_KEYS = ["enabled", "binary_path", "recording", "isolation", "displacement", "why_timeout_ms"];
   NARROWABLE_CONTEXT_LIMITS = ["limit", "budget_chars", "timeout_ms", "cache_ttl_ms"];
 });
 
