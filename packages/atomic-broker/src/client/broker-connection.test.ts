@@ -101,6 +101,54 @@ test("given multiplexed calls when a request times out then only its controller 
     rmSync(root, { recursive: true, force: true })
   }
 })
+test("given a connect still waiting on the daemon when the caller aborts then the request settles at once and the connection still serves others", async () => {
+  // given
+  const { root, input } = fixture()
+  const paths = await brokerPaths(input),
+    token = readOrCreateAuthToken(paths)
+  const server = await listenBroker({
+    socket: paths.socket,
+    token,
+    ping: () => ({ alive: true }),
+    retire: () => {},
+    route: async () => ({ ok: true }),
+  })
+  const gate = Promise.withResolvers<void>(),
+    ensuring = Promise.withResolvers<void>()
+  const client = createBrokerConnection(paths, async () => {
+    ensuring.resolve()
+    await gate.promise
+  })
+  const controller = new AbortController()
+  let bound: ReturnType<typeof setTimeout> | undefined
+  try {
+    const aborted = client.request("omo/ping", {}, { signal: controller.signal }).then(
+      () => "resolved",
+      (e: unknown) => (e instanceof AtomicError ? e.code : String(e)),
+    )
+    await ensuring.promise
+    // when
+    const started = performance.now()
+    controller.abort()
+    const outcome = await Promise.race([
+      aborted,
+      new Promise<string>((resolve) => {
+        bound = setTimeout(() => resolve("still waiting 500ms after abort"), 500)
+      }),
+    ])
+    // then
+    expect(outcome).toBe("cancelled")
+    expect(performance.now() - started).toBeLessThan(500)
+    gate.resolve()
+    expect(await client.request("omo/ping", {})).toEqual({ alive: true })
+  } finally {
+    clearTimeout(bound)
+    gate.resolve()
+    client.close()
+    await server.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 test("given an unreachable recorder when closing then it spools every unacknowledged id in FIFO order", async () => {
   const { root } = fixture(),
     inbox = join(root, "inbox")
