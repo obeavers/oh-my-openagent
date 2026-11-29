@@ -2,7 +2,12 @@ import { expect, test } from "bun:test"
 import { mkdtemp, mkdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createAtomicClient, createAtomicContextService, createAtomicOperations } from "@oh-my-opencode/atomic-core"
+import {
+  createAtomicClient,
+  createAtomicContextService,
+  createAtomicOperations,
+  openAtomicRecordingJournal,
+} from "@oh-my-opencode/atomic-core"
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { createOpencodeClient } from "@opencode-ai/sdk"
 import { createOpenCodeAtomicHooks } from "./hooks"
@@ -104,6 +109,7 @@ test.each([
       },
     })
     const settings = OmoAtomicSettingsSchema.parse({ enabled: true })
+    const journal = openAtomicRecordingJournal(join(directory, "journal", "opencode.sqlite"))
     const context = createAtomicContextService({ client, policy: settings.context, warn: () => undefined })
     const hooks = createOpenCodeAtomicHooks({
       recordingEnabled: true,
@@ -137,6 +143,8 @@ test.each([
           throw new Error("The shared checkout should not use a workspace")
         },
         recordingOwner: async () => "omo",
+        recordingJournal: () => journal,
+        recordingHealth: () => {},
         sessionOperations: async (sessionId) => createAtomicOperations({ client, context, sessionId }),
         saveIntent: async () => {},
         forgetSession: () => {},
