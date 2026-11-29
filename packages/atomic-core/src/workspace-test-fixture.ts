@@ -51,10 +51,12 @@ export async function workspaceFixture() {
     orphan: false,
     leaseExpired: false,
     closure: "none" as "none" | "reviewed" | "unreviewed",
+    publication: "conforming" as "conforming" | "violating",
   }
   let hasConflicts = false
   let reviews = 0
   let inserts = 0
+  const validations: { cwd: string; reviews: number }[] = []
   const state = (branch: Branch) =>
     branch.hashes.length > 2
       ? branch.hashes[0]
@@ -74,6 +76,17 @@ export async function workspaceFixture() {
     const flag = (name: string) => args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3)
     const last = args.at(-1) ?? ""
     const command = args.slice(0, 2).join(" ")
+    if (command === "query validate") {
+      validations.push({ cwd, reviews })
+      return faults.publication === "conforming"
+        ? output(readFixture("query-validate-publication-json.txt"))
+        : {
+            kind: "exited",
+            exitCode: 1,
+            stdout: readFixture("query-validate-publication-violation-json.txt"),
+            stderr: readFixture("query-validate-publication-violation.stderr.txt"),
+          }
+    }
     if (command === "conflicts --short") return output(hasConflicts ? readFixture("conflicts-short.txt") : "")
     if (args[0] === "status") {
       const projectedSiblingEdit =
@@ -290,6 +303,7 @@ export async function workspaceFixture() {
     client,
     branches,
     insertCount: () => inserts,
+    validations,
     ids: () => [...branches.keys()].filter((name) => name !== "dev"),
     prepare: (sessionId = "lead") =>
       service.prepare({

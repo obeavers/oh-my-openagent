@@ -15,6 +15,7 @@ const helpProbes = {
   conflicts_short: ["conflicts", "--short"],
   delegation: ["identity grant new", "--request", "--can", "--expires"],
   query_plan: ["query plan", "--json"],
+  query_validate: ["query validate", "--profile", "--format", "publication"],
   vault_candidates_only: ["vault context", "--candidates-only", "--json"],
   insert_view: ["insert view", "--to-view"],
   sandbox_create: ["sandbox create", "--dest", "--from"],
@@ -50,6 +51,7 @@ const capabilityNames = [
   "delegation",
   "reactor",
   "query_plan",
+  "query_validate",
   "vault_candidates_only",
 ] as const
 

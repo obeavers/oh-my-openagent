@@ -20,7 +20,11 @@ export type AtomicCommand = {
   readonly outputLimitBytes?: number
   readonly stdin?: string
 } & (
-  | { readonly mutation: false; readonly capability?: AtomicCapability }
+  | {
+      readonly mutation: false
+      readonly capability?: AtomicCapability
+      readonly acceptsReport?: (exitCode: number | null, stdout: string, stderr: string) => boolean
+    }
   | { readonly mutation: true; readonly capability: AtomicCapability }
 )
 
@@ -33,16 +37,20 @@ export type AtomicRunnerOptions = {
   readonly gate?: (capability: AtomicCapability) => Promise<boolean | undefined>
 }
 
-type FailureContext = { readonly operation: string; readonly sideEffectsPossible: boolean }
-
-function stdoutOrThrow(outcome: AtomicSpawnOutcome, context: FailureContext): string {
+function stdoutOrThrow(outcome: AtomicSpawnOutcome, command: AtomicCommand): string {
+  const context = { operation: command.operation, sideEffectsPossible: command.mutation }
   switch (outcome.kind) {
     case "exited": {
       const diagnostic = parseAtomicCliDiagnostic(outcome.stderr)
       if (outcome.exitCode === 3) {
         throw new AtomicError("not_repository", { ...context, sideEffectsPossible: false, diagnostic: outcome.stderr })
       }
-      if (outcome.exitCode !== 0 || diagnostic?.form === "usage") {
+      const reportExit =
+        outcome.exitCode !== 0 &&
+        diagnostic?.form !== "usage" &&
+        !command.mutation &&
+        command.acceptsReport?.(outcome.exitCode, outcome.stdout, outcome.stderr)
+      if ((outcome.exitCode !== 0 && !reportExit) || diagnostic?.form === "usage") {
         const cliCode = diagnostic !== undefined && diagnostic.form !== "message" ? ` ${diagnostic.code}` : ""
         throw new AtomicError("command_failed", {
           ...context,
@@ -103,7 +111,7 @@ export function createAtomicRunner(options: AtomicRunnerOptions): AtomicRunner {
       signal: call.signal,
       outputLimitBytes: command.outputLimitBytes ?? ATOMIC_OUTPUT_LIMIT_BYTES,
     })
-    return stdoutOrThrow(outcome, { operation: command.operation, sideEffectsPossible: command.mutation })
+    return stdoutOrThrow(outcome, command)
   }
 }
 

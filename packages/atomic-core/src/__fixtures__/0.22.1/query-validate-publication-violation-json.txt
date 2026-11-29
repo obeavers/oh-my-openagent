@@ -1,0 +1,83 @@
+{
+  "engine": "PurRDF",
+  "engine_version": "3.0.1",
+  "profile": "publication",
+  "profile_identity": "651233ed9018d5a6b56de2c762ea061bd0154d236e99c5a40ad6c7c404a22c75",
+  "snapshot_identity": "CZKBTOXZWCJA57GORRTW5FI722PYJNNJBFCZTJESGSLV3YMZ3VLQ",
+  "conforms": false,
+  "scope": "snapshot",
+  "target_coverage": [
+    {
+      "shape": "https://atomic.dev/ns/shapes/projection/1.0.0#ChangeAvailability",
+      "applicable": 1,
+      "evaluated": 1
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/projection/1.0.0#FullHashIdentity",
+      "applicable": 2,
+      "evaluated": 2
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/projection/1.0.0#GeneratedChange",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/projection/1.0.0#ReferencedResource",
+      "applicable": 3,
+      "evaluated": 3
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/publication/1.0.0#ManagedIntent",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/publication/1.0.0#ManagedTurn",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/publication/1.0.0#SessionCoverage",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/publication/1.0.0#TurnProvenance",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/publication/1.0.0#VerifiedAttestation",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "urn:policy:RequiredValue",
+      "applicable": 1,
+      "evaluated": 1
+    }
+  ],
+  "diagnostics": [
+    "Phase 1 conformance is not complete publication/audit evidence; inspect coverage and historical-gap findings."
+  ],
+  "results": [
+    {
+      "details": [],
+      "focus_node": "urn:policy:focus",
+      "path_structure": null,
+      "result_messages": [
+        {
+          "rdf_literal": "\"A publication policy requires a value.\"",
+          "value": "A publication policy requires a value."
+        }
+      ],
+      "result_path": "urn:policy:required",
+      "result_severity": "http://www.w3.org/ns/shacl#Violation",
+      "source_constraint_component": "http://www.w3.org/ns/shacl#MinCountConstraintComponent",
+      "source_shape": "_:purrdfesc3_gts_00005F00000000000000000000000000",
+      "value": null
+    }
+  ],
+  "report_ntriples": "_:r0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .\n_:r0 <http://www.w3.org/ns/shacl#focusNode> <urn:policy:focus> .\n_:r0 <http://www.w3.org/ns/shacl#resultMessage> \"A publication policy requires a value.\" .\n_:r0 <http://www.w3.org/ns/shacl#resultPath> <urn:policy:required> .\n_:r0 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .\n_:r0 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#MinCountConstraintComponent> .\n_:r0 <http://www.w3.org/ns/shacl#sourceShape> _:sg0 .\n_:report <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .\n_:report <http://www.w3.org/ns/shacl#conforms> \"false\"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n_:report <http://www.w3.org/ns/shacl#result> _:r0 .\n_:report <http://www.w3.org/ns/shacl#shapesGraphWellFormed> \"true\"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n"
+}

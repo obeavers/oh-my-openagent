@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto"
 import type { AtomicClient } from "./client"
 import { workspaceCommands } from "./client-workspace"
-import type { AtomicTriageReview } from "./contracts"
+import type { AtomicPublicationReport, AtomicTriageReview } from "./contracts"
 import { AtomicError } from "./errors"
+import { hasAtomicPublicationShapes } from "./publication-policy"
 import type { AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 import { workspaceError } from "./workspace-paths"
 import { fileProjection, promotionSnapshot, reviewedPaths, sameSet, sourceFilesVerified } from "./workspace-snapshot"
@@ -11,6 +12,11 @@ import type { WorkspaceStore } from "./workspace-store"
 export type AtomicPromotionResult =
   | { readonly kind: "promoted"; readonly descriptor: AtomicWorkspaceDescriptor }
   | { readonly kind: "blocked"; readonly descriptor: AtomicWorkspaceDescriptor; readonly review: AtomicTriageReview }
+  | {
+      readonly kind: "publication_blocked"
+      readonly descriptor: AtomicWorkspaceDescriptor
+      readonly violations: AtomicPublicationReport["results"]
+    }
 
 function verdict(
   review: AtomicTriageReview,
@@ -109,6 +115,16 @@ export async function promoteWorkspace(
     if (verdict(finalReview, descriptor, before.source.state, candidates) === "blocked") {
       current = await store.save({ ...current, phase: "stopped", retained_reason: "review_blocked" }, finalReview)
       return { kind: "blocked", descriptor: current, review: finalReview }
+    }
+    if (await hasAtomicPublicationShapes(cwd)) {
+      const publication = await client.queryValidatePublication({ cwd: descriptor.sandbox_dir })
+      if (!publication.conforms) {
+        current = await store.save(
+          { ...current, phase: "stopped", retained_reason: "publication_blocked" },
+          publication,
+        )
+        return { kind: "publication_blocked", descriptor: current, violations: publication.results }
+      }
     }
     const preInsert = await promotionSnapshot(client, descriptor)
     const preInsertFiles = await fileProjection(descriptor.sandbox_dir, paths)

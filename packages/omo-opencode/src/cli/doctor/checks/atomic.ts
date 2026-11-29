@@ -8,6 +8,7 @@ import { loadOpencodePlugins } from "../../../shared/load-opencode-plugins"
 import type { CheckResult } from "../framework/types"
 import { atomicCapabilityDetails } from "./atomic-capability-details"
 import { atomicRecordingDetails } from "./atomic-recording"
+import { atomicPublicationDetails } from "./atomic-publication-details"
 
 const name = "Atomic"
 const run = promisify(execFile)
@@ -106,6 +107,8 @@ export async function checkAtomic(): Promise<CheckResult> {
       description: `${recording.unresolved} Atomic recording entries remain in the journals. Run doctor --verbose for details.`,
       severity: "warning",
     })
+  const publication = await atomicPublicationDetails(ready.client, { cwd: ready.repositoryRoot, signal })
+  if (publication.issue !== undefined) issues.push(publication.issue)
   return {
     name,
     status: issues.length === 0 ? "pass" : "warn",
@@ -121,6 +124,7 @@ export async function checkAtomic(): Promise<CheckResult> {
       `Index stale: ${status?.needs_reindex ?? "unknown"}`,
       `Platform: ${process.platform}`,
       ...(await atomicCapabilityDetails(ready.client)),
+      ...publication.details,
       "Recording attribution in a shared checkout is approximate.",
       ...(recording?.details ?? []),
       ...(status === undefined

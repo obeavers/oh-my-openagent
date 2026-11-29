@@ -124,6 +124,33 @@ export const AtomicQueryPlanInputSchema = z.strictObject({
 export type AtomicQueryPlan = z.infer<typeof AtomicQueryPlanInputSchema>
 export type AtomicQueryPlanResult = z.infer<typeof AtomicQueryPlanResultSchema>
 export type AtomicQueryCaller = z.infer<typeof AtomicQueryCallersSchema>[number]
+
+const ValidationResultSchema = z.looseObject({
+  details: z.array(z.looseObject({})),
+  focus_node: z.string(),
+  result_messages: z.array(z.looseObject({ rdf_literal: z.string(), value: z.string() })),
+  result_path: z.string().nullable(),
+  result_severity: z.string(),
+  source_constraint_component: z.string(),
+  source_shape: z.string(),
+  value: z.string().nullable(),
+})
+
+export const AtomicPublicationReportSchema = z.object({
+  engine: z.string(),
+  engine_version: z.string(),
+  profile: z.literal("publication"),
+  profile_identity: z.string(),
+  snapshot_identity: z.string(),
+  conforms: z.boolean(),
+  scope: z.literal("snapshot"),
+  target_coverage: z.array(z.object({ shape: z.string(), applicable: z.int(), evaluated: z.int() })),
+  diagnostics: z.array(z.string()),
+  results: z.array(ValidationResultSchema),
+  report_ntriples: z.string(),
+})
+
+export type AtomicPublicationReport = z.infer<typeof AtomicPublicationReportSchema>
 export type AtomicGraphNode = z.infer<typeof GraphNodeSchema>
 export type AtomicCodeMatches = z.infer<typeof AtomicQueryCodeSchema>
 export type AtomicCodeEntity = z.infer<typeof AtomicQueryEntitiesSchema>[number]

@@ -1,0 +1,61 @@
+{
+  "engine": "PurRDF",
+  "engine_version": "3.0.1",
+  "profile": "publication",
+  "profile_identity": "3bb5aca73495189aec5dd8b2feba1387bdd3fc315def3b89c9a1a3bd364b9ec6",
+  "snapshot_identity": "CZKBTOXZWCJA57GORRTW5FI722PYJNNJBFCZTJESGSLV3YMZ3VLQ",
+  "conforms": true,
+  "scope": "snapshot",
+  "target_coverage": [
+    {
+      "shape": "https://atomic.dev/ns/shapes/projection/1.0.0#ChangeAvailability",
+      "applicable": 1,
+      "evaluated": 1
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/projection/1.0.0#FullHashIdentity",
+      "applicable": 2,
+      "evaluated": 2
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/projection/1.0.0#GeneratedChange",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/projection/1.0.0#ReferencedResource",
+      "applicable": 3,
+      "evaluated": 3
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/publication/1.0.0#ManagedIntent",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/publication/1.0.0#ManagedTurn",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/publication/1.0.0#SessionCoverage",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/publication/1.0.0#TurnProvenance",
+      "applicable": 0,
+      "evaluated": 0
+    },
+    {
+      "shape": "https://atomic.dev/ns/shapes/publication/1.0.0#VerifiedAttestation",
+      "applicable": 0,
+      "evaluated": 0
+    }
+  ],
+  "diagnostics": [
+    "Phase 1 conformance is not complete publication/audit evidence; inspect coverage and historical-gap findings."
+  ],
+  "results": [],
+  "report_ntriples": "_:report <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .\n_:report <http://www.w3.org/ns/shacl#conforms> \"true\"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n_:report <http://www.w3.org/ns/shacl#shapesGraphWellFormed> \"true\"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n"
+}
