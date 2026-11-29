@@ -1,9 +1,9 @@
 import { getLastAgentFromSession } from "../../hooks/atlas/session-last-agent"
 import { normalizeSDKResponse } from "../../shared/normalize-sdk-response"
-import { MIRROR_SCHEMA_VERSION } from "./constants"
+import { ATOMIC_MIRROR_SCHEMA_VERSION, MIRROR_SCHEMA_VERSION } from "./constants"
 import { readActiveLoop } from "./loop-reader"
 import { canonicalProjectDir } from "./mirror-path"
-import type { TuiRuntimeSnapshot } from "./snapshot-schema"
+import type { TuiAtomicStatus, TuiRuntimeSnapshot } from "./snapshot-schema"
 import type { AgentStatus, JobRow } from "./state-types"
 import type { BackgroundTaskSnapshot } from "../background-agent/types"
 
@@ -32,6 +32,7 @@ export type BuildTuiRuntimeSnapshotInput = {
   readonly backgroundManager: TuiBackgroundSnapshotProvider
   readonly getStatuses?: () => Promise<SessionStatusMap>
   readonly sessionAgentResolver?: SessionAgentResolver
+  readonly getAtomicStatus?: () => Promise<TuiAtomicStatus | undefined>
 }
 
 type ActiveAgentStatus = Extract<AgentStatus, "busy" | "retry" | "running">
@@ -40,8 +41,8 @@ export async function buildTuiRuntimeSnapshot(input: BuildTuiRuntimeSnapshotInpu
   const statuses = await readStatuses(input)
   const loop = readActiveLoop(input.projectDir)
 
-  return {
-    version: MIRROR_SCHEMA_VERSION,
+  const atomic = await input.getAtomicStatus?.()
+  const snapshot = {
     projectDir: canonicalProjectDir(input.projectDir),
     updatedAt: Date.now(),
     activeAgents: await activeAgentsFromStatuses(
@@ -52,6 +53,9 @@ export async function buildTuiRuntimeSnapshot(input: BuildTuiRuntimeSnapshotInpu
     jobBoard: input.backgroundManager.getTasksSnapshot().map(toJobRow),
     loop: loop.kind === "live" ? redactLoopText(loop) : null,
   }
+  return atomic === undefined
+    ? { version: MIRROR_SCHEMA_VERSION, ...snapshot }
+    : { version: ATOMIC_MIRROR_SCHEMA_VERSION, ...snapshot, atomic }
 }
 
 async function readStatuses(input: BuildTuiRuntimeSnapshotInput): Promise<SessionStatusMap> {

@@ -13,6 +13,8 @@ import {
   type TeamAtomicWorkspaces,
 } from "./features/team-mode/team-runtime/atomic-member-workspace"
 import type { ActiveAtomicRuntime } from "./features/atomic/runtime"
+import { readOpenCodeCompletion } from "./features/atomic/completion"
+import { getMainSessionID } from "./features/claude-code-session-state"
 import { lookupTeamSession } from "./features/team-mode/team-session-registry"
 import { TuiStateMirror } from "./features/tui-sidebar/mirror-manager"
 import { createModelFallbackControllerAccessor } from "./hooks/model-fallback"
@@ -218,10 +220,26 @@ export function createManagers(args: {
   })
 
   if (pluginConfig.tui?.sidebar?.enabled !== false) {
+    const atomic = args.atomicRuntime
     tuiStateMirror = new deps.TuiStateMirrorClass({
       client: ctx.client,
       projectDir: ctx.directory,
       backgroundManager,
+      ...(atomic
+        ? {
+            getAtomicStatus: async () => {
+              const sessionId = getMainSessionID()
+              if (sessionId === undefined) return undefined
+              try {
+                return await readOpenCodeCompletion(atomic, { directory: ctx.directory, sessionId })
+              } catch (error) {
+                if (!(error instanceof Error)) throw error
+                log("[atomic] sidebar status unavailable", { sessionId, name: error.name })
+                return undefined
+              }
+            },
+          }
+        : {}),
     })
     tuiStateMirror.start()
   }

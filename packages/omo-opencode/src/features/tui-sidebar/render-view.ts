@@ -1,6 +1,7 @@
 import { LABEL_MAX } from "./constants"
 import { box, text } from "./element-helpers"
 import type { ViewNode } from "./element-helpers"
+import type { TuiAtomicStatus } from "./snapshot-schema"
 import { assertNever } from "./state-types"
 import type { AgentsState, ConfigBanner, JobBoardState, LoopState, RosterState, SidebarView } from "./state-types"
 
@@ -21,6 +22,15 @@ export function buildViewNodes(view: SidebarView, theme: ThemeLike): ViewNode[] 
       return [
         box({ flexDirection: "column", gap: 1 }, [
           ...configBannerNodes(view.configBanner, theme),
+          ...(view.atomic
+            ? [
+                section(
+                  "Atomic",
+                  theme,
+                  atomicLines(view.atomic).map((line) => text({ fg: theme.text }, line)),
+                ),
+              ]
+            : []),
           ...loopNodes(view.loop, theme),
           ...agentNodes(view.agents, theme),
           ...jobNodes(view.jobs, theme),
@@ -44,6 +54,7 @@ function linesForView(view: SidebarView): string[] {
     case "active":
       return [
         ...configBannerLines(view.configBanner),
+        ...(view.atomic ? ["Atomic", ...atomicLines(view.atomic)] : []),
         ...loopLines(view.loop),
         ...agentLines(view.agents),
         ...jobLines(view.jobs),
@@ -55,6 +66,18 @@ function linesForView(view: SidebarView): string[] {
     default:
       return assertNever(view)
   }
+}
+
+function atomicLines(state: TuiAtomicStatus): string[] {
+  return [
+    state.intent,
+    state.status,
+    `retained ${state.retained} | indeterminate ${state.indeterminate}`,
+    ...(state.overridden ? ["Completion override recorded"] : []),
+    ...(state.blocker ? [`Blocker: ${state.blocker}`] : []),
+    ...(state.reviewAction ? ["Review action:", state.reviewAction] : []),
+    ...(state.overrideCommand && !state.overridden ? ["Completion override:", state.overrideCommand] : []),
+  ]
 }
 
 function configBannerNodes(banner: ConfigBanner, theme: ThemeLike): ViewNode[] {

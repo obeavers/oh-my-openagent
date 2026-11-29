@@ -1,4 +1,5 @@
 import type { BackgroundTaskStatus } from "../background-agent/types"
+import type { TuiAtomicStatus } from "./snapshot-schema"
 
 export type AgentStatus = "busy" | "idle" | "error" | "running" | "retry"
 
@@ -50,6 +51,7 @@ export type SidebarView =
       readonly agents: AgentsState
       readonly jobs: JobBoardState
       readonly configBanner: ConfigBanner
+      readonly atomic?: TuiAtomicStatus
     }
   | { readonly kind: "broken"; readonly messages: readonly string[] }
   | { readonly kind: "idle"; readonly roster: RosterState }

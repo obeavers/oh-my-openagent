@@ -1,10 +1,13 @@
 import { tool, type ToolDefinition } from "@opencode-ai/plugin/tool"
+import { AtomicCompletionBlocked } from "@oh-my-opencode/atomic-core"
+import type { AtomicCompletionGate } from "../../features/atomic/completion"
 import type { GoalController } from "./controller"
 import { validateObjective } from "./validation"
 import { GoalToolResponseSchema } from "./types"
 
 export type GoalToolsDeps = {
   readonly kickoffIntent?: (sessionId: string, title: string, directory: string) => Promise<string | undefined>
+  readonly completeAtomic?: AtomicCompletionGate
   readonly controller: GoalController
   readonly getSessionID: () => string | undefined
 }
@@ -50,9 +53,24 @@ Use this to pause, resume, complete, or change the objective of the current goal
       session_id: tool.schema.string().optional().describe("Session ID to target (default: current session)"),
     },
     execute: async (args, _context) => {
-      const sessionID = args.session_id ?? deps.getSessionID()
+      const sessionID = args.session_id ?? (deps.completeAtomic ? _context.sessionID : deps.getSessionID())
       if (sessionID === undefined) {
         return "Error: no session_id available"
+      }
+      const before = args.status === "complete" && deps.completeAtomic ? deps.controller.getGoal(sessionID) : null
+      if (args.status === "complete" && before?.intent_id && deps.completeAtomic) {
+        try {
+          return await deps.completeAtomic(before.intent_id, () => {
+            if (deps.controller.getGoal(sessionID)?.id !== before.id) {
+              return "Error: goal changed while checking Atomic completion. Retry against the current goal."
+            }
+            if (args.objective !== undefined) deps.controller.setGoal(sessionID, args.objective, before.intent_id)
+            return formatResponse(deps.controller.markComplete(sessionID))
+          })
+        } catch (error) {
+          if (error instanceof AtomicCompletionBlocked) return error.message
+          throw error
+        }
       }
       if (args.objective !== undefined) {
         deps.controller.setGoal(

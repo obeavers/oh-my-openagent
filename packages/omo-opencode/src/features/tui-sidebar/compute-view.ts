@@ -1,4 +1,5 @@
 import { assertNever } from "./state-types"
+import type { TuiAtomicStatus } from "./snapshot-schema"
 import type {
   AgentsState,
   ConfigState,
@@ -15,6 +16,7 @@ export type ComputeViewSections = {
   readonly agents: AgentsState
   readonly jobs: JobBoardState
   readonly loop: LoopState
+  readonly atomic?: TuiAtomicStatus
 }
 
 export function computeView(sections: ComputeViewSections): SidebarView {
@@ -25,6 +27,7 @@ export function computeView(sections: ComputeViewSections): SidebarView {
       agents: sections.agents,
       jobs: sections.jobs,
       configBanner: sections.config.kind === "invalid" ? { kind: "invalid" } : { kind: "none" },
+      ...(sections.atomic ? { atomic: sections.atomic } : {}),
     }
   }
 
@@ -44,6 +47,7 @@ export function viewKey(view: SidebarView): string {
         agentsKeyParts(view.agents),
         jobsKeyParts(view.jobs),
         ["configBanner", view.configBanner.kind],
+        ...(view.atomic ? [view.atomic] : []),
       ])
     case "broken":
       return stableKey(["broken", [...view.messages]])
@@ -55,7 +59,12 @@ export function viewKey(view: SidebarView): string {
 }
 
 function isActive(sections: ComputeViewSections): boolean {
-  return sections.agents.kind === "list" || sections.jobs.kind === "list" || sections.loop.kind === "live"
+  return (
+    sections.atomic !== undefined ||
+    sections.agents.kind === "list" ||
+    sections.jobs.kind === "list" ||
+    sections.loop.kind === "live"
+  )
 }
 
 function stableKey(parts: readonly unknown[]): string {

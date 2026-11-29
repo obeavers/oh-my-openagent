@@ -6,6 +6,7 @@ import type { PluginContext, ToolsRecord } from "./types"
 import type { ToolRegistryFactories } from "./tool-registry-factories"
 import type { OpenCodeAtomicRuntime } from "../features/atomic/runtime"
 import { createAtomicToolsRecord } from "../features/atomic/tools"
+import { openCodeCompletionGate } from "../features/atomic/completion"
 
 import { isInteractiveBashEnabled } from "../interactive-bash-availability"
 import { filterDisabledTools } from "../shared/disabled-tools"
@@ -63,6 +64,7 @@ export function createToolRegistry(args: {
   const kickoff = args.atomicRuntime?.kind === "active" ? args.atomicRuntime.kickoffIntent : undefined
   const allTools = {
     ...createCoreTools({
+      ...(args.atomicRuntime?.kind === "active" ? { completeAtomic: openCodeCompletionGate(args.atomicRuntime) } : {}),
       ...(kickoff
         ? {
             kickoffIntent: (id: string, title: string, directory: string) =>

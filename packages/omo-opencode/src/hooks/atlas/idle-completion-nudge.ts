@@ -1,4 +1,5 @@
 import type { PluginInput } from "@opencode-ai/plugin"
+import { AtomicCompletionBlocked } from "@oh-my-opencode/atomic-core"
 import type { BoulderState } from "../../features/boulder-state"
 import { completeBoulder, formatDurationHuman, getWorkById, getWorkForSession } from "../../features/boulder-state"
 import { isAgentRegistered, resolveRegisteredAgentName } from "../../features/claude-code-session-state"
@@ -38,10 +39,22 @@ export async function handleCompletedBoulderIdle(input: {
     return
   }
 
-  if (work) {
-    completeBoulder(ctx.directory, work.work_id)
+  const finish = () => completeBoulder(ctx.directory, work?.work_id ?? boulderState.active_work_id)
+  if (options?.completeAtomic && work?.intent_id && work.status !== "completed") {
+    try {
+      await options.completeAtomic(work.intent_id, finish)
+    } catch (error) {
+      if (!(error instanceof AtomicCompletionBlocked)) throw error
+      log(`[${HOOK_NAME}] Boulder completion blocked`, { sessionID, message: error.message })
+      void ctx.client.tui
+        ?.showToast?.({
+          body: { title: "Boulder completion blocked", message: error.message, variant: "warning", duration: 15000 },
+        })
+        .catch((cause: unknown) => log(`[${HOOK_NAME}] Could not deliver completion notice`, { cause }))
+      return
+    }
   } else {
-    completeBoulder(ctx.directory, boulderState.active_work_id)
+    finish()
   }
 
   if (!work) {
