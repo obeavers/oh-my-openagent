@@ -310,6 +310,7 @@ export function registerPiRecording(
   })
   return {
     finish: () => closing,
+    settleParent: coordinator.settleParent,
     isHealthy: (sessionId: string, cwd: string) =>
       coordinator.isHealthy({
         repository: options.repository,

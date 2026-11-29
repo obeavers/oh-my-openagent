@@ -52,6 +52,7 @@ type RecordingKey = Pick<AtomicRecordingSession, "repository" | "sessionId" | "g
 type Lane = {
   current: RecordingSessionState
   readonly queue: Work[]
+  prompt?: AtomicRecordingEvent
   worker?: Promise<void>
   inFlight?: Work
   failure?: { readonly error: unknown }
@@ -235,6 +236,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       lane.current.correlation = admitted
     }
     if (admitted === "queued" || admitted === "incomplete") {
+      if (event.verb === "user-prompt") lane.prompt = event
       const work = { session: lane.current.session, event }
       lane.queue.push(work)
       if (journal !== undefined) {
@@ -289,6 +291,30 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     open,
     enqueue,
     restore,
+    async settleParent(key: { repository: string; sessionId: string; cwd: string }) {
+      const lane = lanes.get(keyOf(key))
+      const current = lane?.current.session
+      const prompt = lane?.prompt
+      if (
+        !lane ||
+        !current ||
+        current.owner !== "omo" ||
+        current.cwd !== key.cwd ||
+        !prompt?.turnId ||
+        prompt.verb !== "user-prompt" ||
+        lane.current.turnId !== prompt.turnId ||
+        lane.current.retired
+      )
+        return false
+      const payload = { session_id: key.sessionId, cwd: key.cwd, timestamp: new Date().toISOString() }
+      // Stop and reopen the same harness turn as adjacent native segments before yielding to another tool event.
+      if (enqueue(current, { agent: prompt.agent, verb: "stop", turnId: prompt.turnId, payload }) !== "queued")
+        return false
+      lane.current.seen.delete(JSON.stringify([prompt.verb, prompt.turnId]))
+      if (enqueue(current, { ...prompt, payload: { ...prompt.payload, ...payload } }) !== "queued") return false
+      await lane.worker
+      return lane.queue.length === 0 && lane.failure === undefined
+    },
     async flush(session: RecordingKey) {
       const lane = lanes.get(keyOf(session))
       if (lane === undefined || lane.current.session.generation !== session.generation) return false

@@ -58,6 +58,7 @@ export type ActiveAtomicRuntime = {
   readonly workspaceService: () => Promise<AtomicWorkspaceService>
   readonly workspaceActive: boolean
   readonly recordingJournal: () => ReturnType<typeof openAtomicRecordingJournal>
+  readonly bindParentRecorder?: (settle: (scope: { sessionId: string; cwd: string }) => Promise<boolean>) => void
   readonly recordingHealth: (key: string, check: (sessionId: string, cwd: string) => Promise<boolean>) => void
   readonly teamIsolation: boolean
   readonly leaseSeconds: number
@@ -132,10 +133,12 @@ export async function createOpenCodeAtomicRuntime(
   let journal: ReturnType<typeof openAtomicRecordingJournal> | undefined
   const recordingJournal = () => (journal ??= openAtomicRecordingJournal(atomicRecordingJournalPath("opencode")))
   const recordingHealth = new Map<string, (sessionId: string, cwd: string) => Promise<boolean>>()
+  let settleParent: ((scope: { sessionId: string; cwd: string }) => Promise<boolean>) | undefined
   const workspaceService = () =>
     (service ??= createAtomicWorkspaceService({
       authorization: { ...ready, repositoryRoot },
       home,
+      settleParent: async (scope) => settleParent?.(scope) ?? false,
       recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
         if (!settings.recording.enabled || !recordingHookEnabled) return false
         const scope = { cwd, agent: "opencode", sessionId, view: workspaceId } as const
@@ -241,6 +244,9 @@ export async function createOpenCodeAtomicRuntime(
     mutationRefusal,
     workspaceService,
     recordingJournal,
+    bindParentRecorder: (settle) => {
+      settleParent = settle
+    },
     recordingHealth: (key, check) => {
       recordingHealth.set(key, check)
     },

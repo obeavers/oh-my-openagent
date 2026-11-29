@@ -3,10 +3,16 @@ import * as z from "zod"
 export const workspaceId = z.string().regex(/^atomic-[0-9a-f]{32}$/)
 export const atomicHash = z.string().regex(/^[A-Z2-7]{52}$/)
 export const LifecycleReceiptSchema = z.object({
-  sessions: z.array(z.object({
-    session_id: z.string(), agent_name: z.string(), view: z.string().nullable(),
-    turn_count: z.number().int().nonnegative(), status: z.string(), change_hashes: z.array(atomicHash),
-  })),
+  sessions: z.array(
+    z.object({
+      session_id: z.string(),
+      agent_name: z.string(),
+      view: z.string().nullable(),
+      turn_count: z.number().int().nonnegative(),
+      status: z.string(),
+      change_hashes: z.array(atomicHash),
+    }),
+  ),
   change_hashes: z.array(atomicHash),
   views: z.array(z.string()),
 })

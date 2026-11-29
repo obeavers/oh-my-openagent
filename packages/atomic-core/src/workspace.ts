@@ -24,6 +24,7 @@ export type AtomicWorkspaceOptions = {
   }) => boolean | Promise<boolean>
   readonly invalidateContext: (repository: string) => void
   readonly warn: (message: string) => void
+  readonly settleParent?: (scope: { cwd: string; sessionId: string }) => Promise<boolean>
   readonly ownerProbe?: OwnerProbe
 }
 
@@ -72,6 +73,22 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
       return await operation()
     } finally {
       release()
+    }
+  }
+
+  async function settleParent(cwd: string, sessionId: string) {
+    if (!options.settleParent) return
+    const source = await client.status({ cwd })
+    if (source.repository_root !== repository)
+      throw workspaceError("ownership_mismatch", "parent settle", "Not the canonical checkout.")
+    if (!source.clean || source.entries.length) {
+      await healthy({ cwd, sessionId })
+      if (!(await options.settleParent({ cwd, sessionId })))
+        throw workspaceError(
+          "recording_owner_conflict",
+          "parent settle",
+          "No active parent recording turn could be settled.",
+        )
     }
   }
 
@@ -173,8 +190,9 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     acquireRecordingLock: recordingLock,
     prepare(request: AtomicWorkspaceRequest) {
       admission()
-      return track(() =>
-        locked(async () => {
+      return track(async () => {
+        await settleParent(request.cwd, request.recorderSessionId ?? request.sessionId)
+        return locked(async () => {
           await healthy({ cwd: request.cwd, sessionId: request.recorderSessionId ?? request.sessionId })
           await verifyNoInterruptedInsert()
           const result = await allocateWorkspace(
@@ -191,8 +209,8 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
           active.add(result.descriptor.workspace_id)
           leases.schedule(result.descriptor.workspace_id, request.leaseSeconds)
           return result
-        }),
-      )
+        })
+      })
     },
     adopt(id: string, request: AtomicWorkspaceAdoption) {
       admission()
