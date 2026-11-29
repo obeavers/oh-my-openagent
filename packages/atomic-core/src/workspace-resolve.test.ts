@@ -58,6 +58,9 @@ test("resolves a nested cwd only while its registered sandbox ownership matches"
       }),
     )
     expect(await resolveAtomicWorkspaceForCwd({ ...query, cwd: other })).toEqual(refused)
+    const missingMarker = join(other, "0".repeat(64), descriptor.workspace_id, "tree", "nested")
+    await mkdir(missingMarker, { recursive: true })
+    expect(await resolveAtomicWorkspaceForCwd({ ...query, cwd: missingMarker })).toEqual(refused)
     expect(await resolveAtomicWorkspaceForCwd({ ...query, cwd: fixture.repository })).toEqual({
       kind: "not_registered",
       sandbox: false,

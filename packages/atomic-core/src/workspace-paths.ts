@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto"
 import { lstat, mkdir, realpath } from "node:fs/promises"
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { AtomicError, type AtomicErrorCode } from "./errors"
+import { workspaceId } from "./workspace-descriptor"
 
 export function workspaceError(code: AtomicErrorCode, operation: string, message: string, sideEffectsPossible = false) {
   return new AtomicError(code, { operation, message, sideEffectsPossible })
@@ -18,6 +19,14 @@ export function digest(value: string | Uint8Array): string {
 export function contains(root: string, path: string): boolean {
   const rel = relative(root, path)
   return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`)
+}
+
+export function matchesSandboxLayout(path: string) {
+  return (
+    basename(path) === "tree" &&
+    workspaceId.safeParse(basename(dirname(path))).success &&
+    /^[0-9a-f]{64}$/.test(basename(dirname(dirname(path))))
+  )
 }
 
 export async function directory(path: string, create = false): Promise<boolean> {

@@ -4,7 +4,15 @@ import { join } from "node:path"
 import * as z from "zod"
 import type { AtomicClient } from "./client"
 import { workspaceId, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
-import { absent, digest, directory, sandboxParent, workspaceError, workspaceRoots } from "./workspace-paths"
+import {
+  absent,
+  digest,
+  directory,
+  matchesSandboxLayout,
+  sandboxParent,
+  workspaceError,
+  workspaceRoots,
+} from "./workspace-paths"
 import { openWorkspaceStore, readWorkspaceFile } from "./workspace-store"
 
 const SandboxMarker = z.object({ canonical: z.string(), view: z.string() })
@@ -20,7 +28,15 @@ export async function resolveAtomicWorkspaceCheckout(input: {
   try {
     raw = await readWorkspaceFile(join(checkout, ".atomic-sandbox"))
   } catch (error) {
-    if (absent(error)) return undefined
+    if (absent(error)) {
+      if (matchesSandboxLayout(checkout))
+        throw workspaceError(
+          "ownership_mismatch",
+          "recording checkout",
+          "The managed checkout lost its sandbox marker.",
+        )
+      return undefined
+    }
     throw error
   }
   const marker = SandboxMarker.safeParse(JSON.parse(raw))

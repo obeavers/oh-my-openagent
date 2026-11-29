@@ -7,13 +7,14 @@ import { resolveAtomicExecutable } from "./executable"
 import { spawnAtomicProcess } from "./process"
 import { AtomicWorkspaceDescriptorSchema, workspaceId } from "./workspace-descriptor"
 import { verifiedSandbox, workspaceOwner } from "./workspace-owner"
-import { absent, contains, digest, directory, sandboxCwd } from "./workspace-paths"
+import { absent, contains, digest, directory, matchesSandboxLayout, sandboxCwd } from "./workspace-paths"
 import { readWorkspaceFile } from "./workspace-store"
 
 const Marker = z.object({ canonical: z.string(), view: workspaceId })
 
 async function markedCheckout(cwd: string): Promise<string | undefined> {
   for (let at = cwd; ; at = dirname(at)) {
+    if (matchesSandboxLayout(at)) return at
     try {
       await lstat(join(at, ".atomic-sandbox"))
       return at
