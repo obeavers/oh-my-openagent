@@ -9,8 +9,9 @@ import {
   type AtomicRecordingSession,
 } from "@oh-my-opencode/atomic-core"
 import type { Hooks } from "@opencode-ai/plugin"
+import { realpath } from "node:fs/promises"
 import type { PluginContext } from "../../plugin/types"
-import { isRealUserTextPart } from "../../shared"
+import { hasInternalNoReplyMarker, isRealUserTextPart, stripInternalInitiatorMarkers } from "../../shared"
 import { log } from "../../shared/logger"
 import { createOpenCodeBatchTransactions } from "./batch-transaction"
 import { createAtomicCompactionReader } from "./compaction"
@@ -108,8 +109,10 @@ export function createOpenCodeAtomicHooks(options: {
       recording === undefined
         ? undefined
         : directory
-            .then(async (cwd) => {
-              if (cwd === undefined) return undefined
+            .then(async (observed) => {
+              if (observed === undefined) return undefined
+              // The recorder keys turns by the physical path, the same form the parent settle compares.
+              const cwd = await realpath(observed).catch(() => observed)
               const scope = await runtime.scope(cwd, AbortSignal.timeout(2000))
               const owner = await runtime.recordingOwner(ctx.client, cwd)
               if (owner === "conflict" || owner === "unavailable")
@@ -250,13 +253,15 @@ export function createOpenCodeAtomicHooks(options: {
     if (recording === undefined) return
     const session = getSession(input.sessionID)
     if (session === undefined) return
-    const real = output.parts.filter(isRealUserTextPart)
-    const delegated = takeWorkspaceBootstrap(
-      input.sessionID,
-      output.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
-    )
+    const texts = output.parts.flatMap((part) => (part.type === "text" ? [part.text] : []))
+    const real = output.parts.filter(isRealUserTextPart).flatMap((part) => (part.type === "text" ? [part.text] : []))
+    const delegated = takeWorkspaceBootstrap(input.sessionID, texts)
     const messageId = output.message.id
-    if ((real.length === 0 && delegated === undefined) || !messageId || session.seen.has(messageId)) return
+    // A no-reply injection starts no turn; synthetic and command turns still run tools that need an open turn.
+    if (texts.some(hasInternalNoReplyMarker) || !messageId || session.seen.has(messageId)) return
+    const prompt =
+      delegated ??
+      (real.length > 0 ? real : texts.map(stripInternalInitiatorMarkers)).join("\n")
     session.seen.add(messageId)
     const model = output.message.model ?? input.model
     const turn: Turn = {
@@ -274,7 +279,7 @@ export function createOpenCodeAtomicHooks(options: {
       {
         model: turn.model,
         provider: turn.provider,
-        prompt: delegated ?? real.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
+        prompt,
       },
       { turnId: turn.id },
     )

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -7,6 +7,8 @@ import {
   createAtomicClient,
   createAtomicContextService,
   createAtomicOperations,
+  createLocalRecordingPort,
+  type AtomicRecordingEvent,
   type AtomicRecordingPort,
   type AtomicRecordingSession,
   type AtomicWorkspaceDescriptor,
@@ -14,7 +16,7 @@ import {
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { createOpencodeClient } from "@opencode-ai/sdk"
 import { createOpenCodeAtomicHooks } from "./hooks"
-import type { ActiveAtomicRuntime } from "./runtime"
+import { settleOpenCodeParent, type ActiveAtomicRuntime } from "./runtime"
 
 const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
 
@@ -29,6 +31,162 @@ function hostClient(directoryOf: (id: string) => string | undefined) {
     },
   })
 }
+
+function waitFor<T>(promise: Promise<T>, what: string, ms = 2000) {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`waited ${ms}ms for ${what}, never fired`)), ms)),
+  ])
+}
+
+async function parentRecorder() {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "omo-atomic-settle-")))
+  const repository = join(root, "repo")
+  const link = join(root, "link")
+  await mkdir(join(repository, ".atomic"), { recursive: true })
+  await symlink(repository, link)
+  const client = createAtomicClient({
+    executable: join(root, "atomic"),
+    version,
+    environment: {},
+    spawn: async () => ({ kind: "exited", exitCode: 0, stdout: "", stderr: "" }),
+  })
+  const local = createLocalRecordingPort({
+    client,
+    repository,
+    acquireLock: async () => () => {},
+    invalidateContext: () => {},
+    warn: () => {},
+  })
+  let prompted: (event: AtomicRecordingEvent) => void = () => {}
+  const userPrompt = new Promise<AtomicRecordingEvent>((resolve) => {
+    prompted = resolve
+  })
+  const port = {
+    ...local,
+    record: (session: AtomicRecordingSession, event: AtomicRecordingEvent, eventId?: string) => {
+      const admission = local.record(session, event, eventId)
+      if (event.verb === "user-prompt") void admission.then(() => prompted(event))
+      return admission
+    },
+  }
+  const settings = OmoAtomicSettingsSchema.parse({ enabled: true })
+  const context = createAtomicContextService({ client, policy: settings.context, warn: () => undefined })
+  const hooks = createOpenCodeAtomicHooks({
+    recordingEnabled: true,
+    contextEnabled: false,
+    ctx: { directory: link, client: hostClient(() => undefined) },
+    runtime: {
+      kind: "active",
+      ready: {
+        kind: "ready",
+        client,
+        executable: client.executable,
+        version,
+        compatibility: client.compatibility,
+        repositoryRoot: repository,
+        currentView: "dev",
+        identity: "present",
+        capabilities: { mutations: true, recording: true },
+        hookInstalledAgents: [],
+      },
+      settings,
+      context,
+      checkoutRoot: repository,
+      isSandbox: false,
+      workspaceActive: true,
+      teamIsolation: true,
+      leaseSeconds: 60,
+      mutationRefusal: undefined,
+      displaceGit: false,
+      scope: async (cwd) => ({ cwd, repository, view: "dev", needsReindex: false, clean: false }),
+      workspaceService: async () => {
+        throw new Error("The parent settle test does not allocate a workspace")
+      },
+      recordingOwner: async () => "omo",
+      backend: { mode: "direct", recording: port, close: (budget) => local.close(budget) },
+      sessionOperations: async (id) => createAtomicOperations({ client, context, sessionId: id }),
+      saveIntent: async () => {},
+      forgetSession: () => {},
+    },
+  })
+  const sessionID = "ses_parent_settle"
+  hooks.onEvent({
+    type: "session.created",
+    properties: {
+      info: { id: sessionID, directory: link, projectID: "p", title: "", version: "1", time: { created: 1, updated: 1 } },
+    },
+  })
+  return {
+    link,
+    port,
+    hooks,
+    sessionID,
+    userPrompt,
+    prompt: (text: string, synthetic: boolean) =>
+      hooks.onPrompt(
+        { sessionID },
+        {
+          message: {
+            id: "msg_parent",
+            sessionID,
+            role: "user",
+            time: { created: 1 },
+            agent: "build",
+            model: { modelID: "fake", providerID: "fake" },
+          },
+          parts: [{ type: "text", id: "prt_parent", sessionID, messageID: "msg_parent", text, synthetic }],
+        },
+      ),
+    cleanup: async () => {
+      await hooks.dispose()
+      await rm(root, { recursive: true, force: true })
+    },
+  }
+}
+
+test("#given a parent session opened through a symlinked directory #when a task settles it mid-turn by that path #then the settle succeeds", async () => {
+  // given
+  const parent = await parentRecorder()
+  try {
+    await parent.prompt("spawn a task", false)
+    await waitFor(parent.userPrompt, "the parent user-prompt admission")
+
+    // when
+    const settled = await settleOpenCodeParent(parent.port, {
+      cwd: parent.link,
+      sessionId: parent.sessionID,
+      untracked: [],
+    })
+
+    // then
+    expect(settled).toBe(true)
+  } finally {
+    await parent.cleanup()
+  }
+})
+
+test("#given a synthetic continuation turn with no real user text #when a task settles the parent mid-turn #then an open turn exists and the settle succeeds", async () => {
+  // given
+  const parent = await parentRecorder()
+  try {
+    await parent.prompt("continue the goal\n<!-- OMO_INTERNAL_INITIATOR -->", true)
+    const event = await waitFor(parent.userPrompt, "the synthetic turn user-prompt admission")
+
+    // when
+    const settled = await settleOpenCodeParent(parent.port, {
+      cwd: parent.link,
+      sessionId: parent.sessionID,
+      untracked: [],
+    })
+
+    // then
+    expect(event.payload).toMatchObject({ prompt: "continue the goal" })
+    expect(settled).toBe(true)
+  } finally {
+    await parent.cleanup()
+  }
+})
 
 function sandboxDescriptor(root: string, sandbox: string, sessionId: string): AtomicWorkspaceDescriptor {
   return {

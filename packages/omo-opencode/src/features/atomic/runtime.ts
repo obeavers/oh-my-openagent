@@ -20,9 +20,11 @@ import {
   type AtomicContextService,
   type AtomicProbe,
   type AtomicProbeOptions,
+  type AtomicRecordingPort,
   type AtomicWorkspaceDescriptor,
   type AtomicWorkspaceService,
 } from "@oh-my-opencode/atomic-core"
+import { realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import {
   OmoAtomicSettingsSchema,
@@ -147,7 +149,7 @@ export async function createOpenCodeAtomicRuntime(
         )
         return receipt !== undefined && receipt.started && !receipt.blocked && !receipt.pending && !receipt.failure
       },
-      settleParent: async (scope) => backend.recording?.settleParent?.(scope) ?? false,
+      settleParent: (scope) => settleOpenCodeParent(backend.recording, scope),
       recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
         if (!settings.recording.enabled || !recordingHookEnabled) return false
         if (!(await backend.health(workspaceId === undefined ? sessionId : undefined)).healthy) return false
@@ -287,6 +289,16 @@ export async function createOpenCodeAtomicRuntime(
       kickoff.forget(sessionId)
     },
   }
+}
+
+/** The recorder keys a parent turn by its physical cwd, so a symlinked request path must resolve first. */
+export async function settleOpenCodeParent(
+  port: Pick<AtomicRecordingPort, "settleParent"> | undefined,
+  scope: { readonly cwd: string; readonly sessionId: string; readonly untracked: readonly string[] },
+): Promise<boolean> {
+  if (port?.settleParent === undefined) return false
+  const cwd = await realpath(scope.cwd).catch(() => scope.cwd)
+  return port.settleParent({ ...scope, cwd })
 }
 
 function readTeamIsolation(

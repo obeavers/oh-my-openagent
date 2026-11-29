@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtemp, mkdir, rm } from "node:fs/promises"
+import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -73,7 +73,7 @@ test.each([
   "#given $name #when two OpenCode turns stop #then Atomic receives only the proven scope or the legacy payload",
   async ({ supported, snapshotFails, expected }) => {
     // given
-    const directory = await mkdtemp(join(tmpdir(), "omo-atomic-hooks-"))
+    const directory = await realpath(await mkdtemp(join(tmpdir(), "omo-atomic-hooks-")))
     await mkdir(join(directory, ".atomic"))
     const stops = new Map<string, unknown>()
     const fingerprints = { "a.txt": "a-existing", "foreign.txt": "foreign-existing" }
@@ -188,7 +188,7 @@ test.each([
 )
 
 test("#given an unisolated child session #when it runs a turn and deletes #then session-start, stop, and session-end all route through the recording port", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "omo-atomic-child-hooks-"))
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "omo-atomic-child-hooks-")))
   await mkdir(join(directory, ".atomic"))
   const recorded: Array<{ verb: string; payload: Record<string, unknown> }> = []
   const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
