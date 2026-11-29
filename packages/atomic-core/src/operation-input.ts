@@ -3,12 +3,27 @@ import * as z from "zod"
 import { AtomicQueryDepthSchema, AtomicQueryPlanInputSchema } from "./contracts/query"
 import { ATOMIC_INTENT_KINDS, ATOMIC_MEMORY_KINDS } from "./contracts/vault"
 import { AtomicError } from "./errors"
+import { workspaceId } from "./workspace-descriptor"
 
 const text = z.string().refine((value) => value.trim() !== "" && !value.includes("\0"))
 const listLimit = z.number().int().min(1).max(100).default(20)
 const urn = z.string().regex(/^urn:[^\s,\0]+$/i)
 const intentId = { intent_id: text }
 const viewName = text.refine((value) => !value.startsWith("-"))
+
+const atomicGitBridgeInput = z.discriminatedUnion("operation", [
+  z.strictObject({ operation: z.literal("preview") }),
+  z.strictObject({ operation: z.literal("import"), confirm: z.literal(true) }),
+  z.strictObject({ operation: z.literal("verify") }),
+  z.strictObject({
+    operation: z.literal("publish"),
+    view: workspaceId,
+    branch: z
+      .string()
+      .regex(/^(?!-|HEAD$|refs\/)[^\s\0]+$/)
+      .max(255),
+  }),
+])
 
 export const atomicOperationInputs = {
   atomic_vcs: z.discriminatedUnion("operation", [
@@ -81,6 +96,7 @@ export const atomicOperationInputs = {
 } as const
 
 const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
+  atomic_git_bridge: ["preview", "verify"],
   atomic_query: ["search", "code", "entities", "neighbors", "callers", "plan"],
   atomic_session: ["show", "status", "attest_summary"],
   atomic_intent: ["list", "show", "validate"],
@@ -95,6 +111,12 @@ export function atomicOperationMutates(tool: string, input: unknown): boolean {
   if (reads === undefined) return false
   const operation = typeof input === "object" && input !== null && "operation" in input ? input.operation : undefined
   return typeof operation !== "string" || !reads.includes(operation)
+}
+
+export type AtomicGitBridgeInput = z.infer<typeof atomicGitBridgeInput>
+
+export function parseAtomicGitBridgeInput(input: unknown): AtomicGitBridgeInput {
+  return parseAtomicOperationInput("atomic_git_bridge", atomicGitBridgeInput, input)
 }
 
 export function parseAtomicOperationInput<T>(tool: string, schema: z.ZodType<T>, input: unknown): T {

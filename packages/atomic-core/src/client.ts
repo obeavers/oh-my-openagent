@@ -1,4 +1,5 @@
 import { type AtomicAgentOperations, createAgentOperations } from "./client-agent"
+import { type AtomicGitOperations, createGitOperations } from "./client-git-bridge"
 import { type AtomicIntentOperations, createIntentOperations } from "./client-intent"
 import { type AtomicQueryOperations, createQueryOperations } from "./client-query"
 import { type AtomicCallOptions, createAtomicRunner } from "./client-runner"
@@ -16,6 +17,7 @@ export type AtomicProcessBinding = {
 }
 
 export type AtomicClient = AtomicVcsOperations &
+  AtomicGitOperations &
   AtomicQueryOperations &
   AtomicVaultOperations &
   AtomicIntentOperations &
@@ -59,6 +61,7 @@ export function createAtomicClient(options: AtomicProcessBinding & { readonly ve
     version: options.version,
     compatibility,
     ...createVcsOperations(run),
+    ...createGitOperations(run),
     ...createQueryOperations(run),
     ...createVaultOperations(run),
     ...createIntentOperations(run),

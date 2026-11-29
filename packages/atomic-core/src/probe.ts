@@ -3,7 +3,7 @@ import type { ResolvedOmoAtomicPolicy } from "@oh-my-opencode/omo-config-core"
 import { type AtomicClient, createAtomicClient, readAtomicVersion } from "./client"
 import { type AtomicCallOptions, createAtomicRunner } from "./client-runner"
 import type { AtomicVersion } from "./contracts"
-import { AtomicError } from "./errors"
+import { AtomicError, type AtomicErrorCode } from "./errors"
 import { resolveAtomicExecutable } from "./executable"
 import type { AtomicSpawn } from "./process"
 
@@ -50,7 +50,8 @@ async function readIdentity(binding: Parameters<typeof readAtomicVersion>[0], ca
   return CURRENT_IDENTITY.test(stdout) ? "present" : "missing"
 }
 
-async function probeReady(options: AtomicProbeOptions): Promise<AtomicReadyProbe> {
+/** Connect without requiring a repository; used by explicit Git adoption. */
+export async function connectAtomic(options: AtomicProbeOptions) {
   const executable = await resolveAtomicExecutable({
     binaryPath: options.policy.settings.binary_path,
     pathValue: options.environment["PATH"] ?? options.environment["Path"],
@@ -65,6 +66,11 @@ async function probeReady(options: AtomicProbeOptions): Promise<AtomicReadyProbe
   const call = { cwd: options.cwd, signal: options.signal }
   const version = await readAtomicVersion(binding, call)
   const client = createAtomicClient({ ...binding, version })
+  return { binding, call, client }
+}
+
+async function probeReady(options: AtomicProbeOptions): Promise<AtomicReadyProbe> {
+  const { binding, call, client } = await connectAtomic(options)
   const status = await client.status(call)
   const identity = await readIdentity(binding, call)
   const agents = await client.agentStatus(call)
@@ -73,8 +79,8 @@ async function probeReady(options: AtomicProbeOptions): Promise<AtomicReadyProbe
   return {
     kind: "ready",
     client,
-    executable,
-    version,
+    executable: client.executable,
+    version: client.version,
     compatibility: client.compatibility,
     repositoryRoot: status.repository_root,
     currentView: status.view,
@@ -82,6 +88,20 @@ async function probeReady(options: AtomicProbeOptions): Promise<AtomicReadyProbe
     capabilities: { mutations: fullySupported, recording: fullySupported },
     hookInstalledAgents: agents.agents.filter((agent) => agent.hooks_installed).map((agent) => agent.name),
   }
+}
+
+export type AtomicMutationRefusal = Extract<
+  AtomicErrorCode,
+  "unsupported_platform" | "version_unsupported" | "identity_missing"
+>
+
+/** The error code a mutation would raise on this probe, or undefined when mutations are allowed. */
+export function atomicMutationRefusal(
+  ready: Pick<AtomicReadyProbe, "capabilities" | "identity">,
+  platform: NodeJS.Platform,
+): AtomicMutationRefusal | undefined {
+  if (!ready.capabilities.mutations) return platform === "win32" ? "unsupported_platform" : "version_unsupported"
+  return ready.identity === "missing" ? "identity_missing" : undefined
 }
 
 /** Never spawns Atomic unless a user-scoped layer enabled it. Integration failures become `unavailable`. */

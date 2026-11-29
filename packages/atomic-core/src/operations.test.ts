@@ -303,6 +303,10 @@ test.each([
   ["atomic_session", { operation: "show" }, false],
   ["atomic_session", { operation: "status" }, false],
   ["atomic_session", { operation: "attest_summary", pending: "parent" }, false],
+  ["atomic_git_bridge", { operation: "preview" }, false],
+  ["atomic_git_bridge", { operation: "verify" }, false],
+  ["atomic_git_bridge", { operation: "import", confirm: true }, true],
+  ["atomic_git_bridge", { operation: "publish", view: "atomic-0123456789abcdef0123456789abcdef", branch: "b" }, true],
 ] as const)("classifies %s %j as mutating=%s", (tool, input, mutates) => {
   expect(atomicOperationMutates(tool, input)).toBe(mutates)
 })
