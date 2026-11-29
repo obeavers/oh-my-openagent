@@ -7,7 +7,7 @@
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/components/atomic/dist/cli.js\" hook session-end",
 						"timeout": 10,
-						"statusMessage": "(OmO 5.1.84) Closing Atomic Session",
+						"statusMessage": "(OmO 5.1.86) Closing Atomic Session",
 						"commandWindows": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.ps1\" \"${PLUGIN_ROOT}\\components\\atomic\\dist\\cli.js\" hook session-end"
 					}
 				]
