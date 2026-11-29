@@ -1,4 +1,4 @@
-export { type AtomicClient, type AtomicProcessBinding, createAtomicClient } from "./client"
+export { type AtomicClient, type AtomicProcessBinding, readAtomicVersion, createAtomicClient } from "./client"
 export type { AtomicHookDispatch } from "./client-agent"
 export { createIntentKickoff, intentKickoffReceipts } from "./intent-kickoff"
 export type { AtomicIntentStatusChange } from "./client-intent"

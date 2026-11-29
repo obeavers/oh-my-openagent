@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
 import { createAtomicClient } from "./client"
 import { AtomicAgentStatusSchema } from "./contracts"
+import { createLocalRecordingPort } from "./recording-local"
 import { AtomicError } from "./errors"
 import { createAtomicRecordingCoordinator, type AtomicRecordingLock } from "./recording"
 import type { AtomicSpawnOutcome, AtomicSpawnRequest } from "./process"
@@ -321,4 +322,25 @@ test("given a duplicated event when its journal append is pending then the hook 
     ackedVerbs: ["session-start"],
   })
   expect(seen).toEqual(["session-start", "99", "ack"])
+})
+
+test("given local admission still pending when closed then already submitted hooks retain FIFO and later admission is refused", async () => {
+  const verbs: string[] = []
+  const port = createLocalRecordingPort({
+    client: {
+      async dispatchHook(c) {
+        verbs.push(c.verb)
+      },
+    },
+    repository: session.repository,
+    acquireLock: async () => () => {},
+    invalidateContext: () => {},
+    warn: () => {},
+  })
+  const start = port.record(session, { ...base, verb: "session-start" })
+  const prompt = port.record(session, { ...base, verb: "user-prompt" })
+  await port.close({ timeoutMs: 1000 })
+  expect(await Promise.all([start, prompt])).toEqual(["queued", "queued"])
+  expect(verbs).toEqual(["session-start", "user-prompt"])
+  expect(await port.record(session, { ...base, verb: "stop" })).toBe("ignored")
 })

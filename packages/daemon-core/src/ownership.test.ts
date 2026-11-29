@@ -14,6 +14,9 @@ import { tmpdir } from "node:os"
 import { afterEach, describe, it, expect } from "bun:test"
 import {
   acquireStartupLease,
+  DaemonAlreadyRunningError,
+  DaemonStartupDeferredError,
+  UnsafePrivateDirectoryError,
   readDaemonOwner,
   writeDaemonOwner,
   ensurePrivateDirectory,
@@ -90,10 +93,12 @@ describe("private daemon state", () => {
     const lease = await acquireStartupLease(paths, async () => null)
     writeDaemonOwner(paths, lease.owner)
     try {
-      await expect(acquireStartupLease(paths, async () => null)).rejects.toMatchObject({ reason: "startup_lock_busy" })
-      await expect(acquireStartupLease(paths, async () => lease.owner)).rejects.toMatchObject({
-        code: "daemon_already_running",
-      })
+      const busy = acquireStartupLease(paths, async () => null)
+      await expect(busy).rejects.toBeInstanceOf(DaemonStartupDeferredError)
+      await expect(busy).rejects.toMatchObject({ reason: "startup_lock_busy" })
+      const running = acquireStartupLease(paths, async () => lease.owner)
+      await expect(running).rejects.toBeInstanceOf(DaemonAlreadyRunningError)
+      await expect(running).rejects.toMatchObject({ code: "daemon_already_running" })
       if (process.platform !== "win32") {
         expect(statSync(paths.dir).mode & 0o777).toBe(0o700)
         expect(statSync(paths.auth).mode & 0o777).toBe(0o600)
@@ -117,7 +122,9 @@ describe("private daemon state", () => {
     const paths = tempPaths(),
       target = join(paths.dir, "link")
     symlinkSync(paths.dir, target)
-    expect(() => ensurePrivateDirectory(target)).toThrow(expect.objectContaining({ reason: "symlink" }))
+    const check = () => ensurePrivateDirectory(target)
+    expect(check).toThrow(UnsafePrivateDirectoryError)
+    expect(check).toThrow(expect.objectContaining({ reason: "symlink" }))
   })
   it("given a different inode after chmod when validating then it is refused", () => {
     if (process.platform === "win32") return

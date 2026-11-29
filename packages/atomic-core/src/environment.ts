@@ -1,4 +1,4 @@
-export const ATOMIC_ENVIRONMENT_KEYS = [
+const ATOMIC_ENVIRONMENT_KEYS = [
   "HOME",
   "USERPROFILE",
   "PATH",
