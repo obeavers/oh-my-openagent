@@ -9980,6 +9980,13 @@
             "tasks": {
               "type": "boolean"
             },
+            "subagents": {
+              "type": "boolean"
+            },
+            "sandbox_root": {
+              "type": "string",
+              "minLength": 1
+            },
             "timeout_ms": {
               "type": "integer",
               "minimum": 1000,

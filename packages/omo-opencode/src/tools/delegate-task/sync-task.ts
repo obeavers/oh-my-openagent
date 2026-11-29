@@ -3,6 +3,7 @@ import { getTaskToastManager } from "../../features/task-toast-manager"
 import type { ModelFallbackInfo } from "../../features/task-toast-manager/types"
 import type { FallbackEntry } from "../../shared/model-requirements"
 import { log } from "../../shared/logger"
+import { buildTaskPrompt } from "./prompt-builder"
 import { scheduleSyncSessionDeletion } from "./sync-session-cleanup"
 import { formatDetailedError } from "./error-formatting"
 import type { ExecutorContext, ParentContext } from "./executor-types"
@@ -50,12 +51,18 @@ export async function executeSyncTask(
     const spawn = await reserveSyncSubagentSpawn(executorCtx, parentContext)
     spawnReservation = spawn.reservation
     const { spawnContext } = spawn
+    const atomic = manager?.atomicTaskAdmission && {
+      admit: manager.atomicTaskAdmission,
+      isolated: args.isolated,
+      prompt: buildTaskPrompt(args.prompt, agentToUse, executorCtx.sisyphusAgentConfig?.tdd),
+    }
 
     const createSessionResult = await deps.createSyncSession(client, {
       parentSessionID: parentContext.sessionID,
       agentToUse,
       description: args.description,
       defaultDirectory: directory,
+      ...(atomic && { atomic }),
       category: args.category,
       categoryModel,
     })
@@ -128,6 +135,7 @@ export async function executeSyncTask(
 
     try {
       return await runSyncTaskLoop({
+        atomic,
         args,
         ctx,
         executorCtx: {

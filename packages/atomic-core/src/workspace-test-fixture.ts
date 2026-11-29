@@ -29,6 +29,7 @@ type Branch = {
   readonly hashes: string[]
   readonly parent?: string
   run?: LifecycleRun
+  recordingSession?: string
   released?: boolean
 }
 
@@ -248,7 +249,7 @@ export async function workspaceFixture(
             lifecycle: run,
             sessions: [
               {
-                session_id: run.owner_session_id,
+                session_id: member.recordingSession ?? run.owner_session_id,
                 agent_name: "pi",
                 view: member.name,
                 turn_count: 1,
@@ -387,9 +388,10 @@ export async function workspaceFixture(
         leaseSeconds: 3600,
         handoff,
       }),
-    async writeChange(id: string) {
+    async writeChange(id: string, recordingSession?: string) {
       const member = branches.get(id)
       if (member === undefined) throw new Error("Missing fixture view")
+      member.recordingSession = recordingSession
       member.hashes.unshift(change)
       await writeFile(join(member.dir, "turn.txt"), "synthetic fixture\n")
     },

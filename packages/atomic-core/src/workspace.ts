@@ -14,13 +14,15 @@ import { createWorkspaceCompletion } from "./workspace-completion"
 import { markWorkspace, resolveAtomicWorkspaceCheckout, verifiedSandbox, workspaceOwner } from "./workspace-owner"
 import { workspaceError, workspaceRoots } from "./workspace-paths"
 import { prepareSandboxHandoff } from "./workspace-sandbox-handoff"
-import { stoppedSourceProjection, verifyChildDeletions } from "./workspace-snapshot"
+import { sameSet, stoppedSourceProjection, verifyChildDeletions } from "./workspace-snapshot"
 import { openWorkspaceStore } from "./workspace-store"
 import { sweepWorkspace } from "./workspace-sweep"
 
 export type AtomicWorkspaceOptions = {
   readonly authorization: AtomicReadyProbe
   readonly home: string
+  readonly sandboxRoot?: string
+  readonly timeoutMs?: number
   readonly recorderHealthy: (scope: {
     readonly sessionId: string
     readonly cwd: string
@@ -41,8 +43,9 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     throw workspaceError("unsupported_platform", "workspace", "Atomic workspace mutations are unavailable.")
   if (identity !== "present")
     throw workspaceError("identity_missing", "workspace", "Atomic workspace requires a configured identity.")
-  const store = await openWorkspaceStore(await workspaceRoots({ home, repository }))
-  const acquire = await createAtomicMutationLock({ home, repository })
+  const roots = { home, repository, sandboxRoot: options.sandboxRoot }
+  const store = await openWorkspaceStore(await workspaceRoots(roots))
+  const acquire = await createAtomicMutationLock(roots)
   const ownerProbe = options.ownerProbe ?? processOwnerProbe
   const pending = new Set<Promise<unknown>>()
   const active = new Set<string>()
@@ -74,7 +77,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     }
   }
   async function locked<T>(operation: () => Promise<T>): Promise<T> {
-    const release = await acquire({ timeoutMs: 5000 })
+    const release = await acquire({ timeoutMs: options.timeoutMs ?? 5000 })
     try {
       return await operation()
     } finally {
@@ -126,29 +129,60 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     run: (operation) => track(() => locked(operation)),
   })
 
-  async function stop(id: string, settle: () => Promise<void>) {
+  async function stop(id: string, settle: () => Promise<void>, childSessionId?: string | null) {
     // Adapters attest their child is stopped and have drained the recorder before this returns.
     await settle()
-    const { descriptor, stoppedSource } = await locked(async () => {
-      const item = await store.load(id)
-      if (item.pending_adoption !== undefined) {
-        throw workspaceError("operation_indeterminate", "stop", "Recover the interrupted workspace adoption first.")
-      }
-      if (item.lifecycle_ended) return { descriptor: item, stoppedSource: item.stopped_source }
-      if (!["allocating", "created", "running", "retained"].includes(item.phase)) {
-        throw workspaceError("invalid_input", "stop", "Workspace cannot be stopped from its current phase.")
-      }
-      const owner = await workspaceOwner(item, ownerProbe)
-      if (owner !== "dead" && !(owner === "live" && item.owner.host.pid === process.pid)) {
-        throw workspaceError("ownership_mismatch", "stop", "Workspace lifecycle belongs to another host.")
-      }
-      const status = await verifiedSandbox(client, item)
-      return { descriptor: item, stoppedSource: await stoppedSourceProjection(client, item, status) }
-    })
-    if (descriptor.lifecycle_ended) return descriptor
-    const lifecycleReceipt = await endWorkspaceLifecycle(client, descriptor)
     return locked(async () => {
       const current = await store.load(id)
+      if (current.pending_adoption !== undefined) {
+        throw workspaceError("operation_indeterminate", "stop", "Recover the interrupted workspace adoption first.")
+      }
+      if (current.phase === "indeterminate")
+        throw workspaceError("operation_indeterminate", "stop", "Reconcile the retained workspace receipt first.")
+      if (current.lifecycle_ended) return current
+      if (!["allocating", "created", "running", "retained"].includes(current.phase)) {
+        throw workspaceError("invalid_input", "stop", "Workspace cannot be stopped from its current phase.")
+      }
+      const owner = await workspaceOwner(current, ownerProbe)
+      if (owner !== "dead" && !(owner === "live" && current.owner.host.pid === process.pid)) {
+        throw workspaceError("ownership_mismatch", "stop", "Workspace lifecycle belongs to another host.")
+      }
+      const before = await verifiedSandbox(client, current)
+      const stoppedSource = await stoppedSourceProjection(client, current, before)
+      const lifecycleReceipt = await endWorkspaceLifecycle(client, current)
+      if (childSessionId !== undefined) {
+        const receipt = lifecycleReceipt?.sessions.length === 1 ? lifecycleReceipt.sessions[0] : undefined
+        const status = await verifiedSandbox(client, current)
+        if (
+          !receipt ||
+          (childSessionId !== null && receipt.session_id !== childSessionId) ||
+          receipt.view !== current.view ||
+          receipt.agent_name !== current.executor ||
+          !stoppedSource ||
+          status.state !== stoppedSource.state ||
+          !status.clean ||
+          status.entries.length ||
+          !sameSet(lifecycleReceipt?.views ?? [], [current.view]) ||
+          !sameSet(lifecycleReceipt?.change_hashes ?? [], receipt.change_hashes) ||
+          !receipt.change_hashes.every((hash) => stoppedSource.hashes.includes(hash))
+        ) {
+          await store.save({
+            ...current,
+            phase: "indeterminate",
+            lifecycle_ended: true,
+            lifecycle_receipt: lifecycleReceipt,
+            retained_reason: "child_receipt_mismatch",
+          })
+          leases.cancel(id)
+          active.delete(id)
+          throw workspaceError(
+            "operation_indeterminate",
+            "child receipt",
+            "Child status and lifecycle receipt do not identify the same settled recording.",
+            true,
+          )
+        }
+      }
       if ((await workspaceLifecycle(client, current)) !== undefined) {
         throw workspaceError(
           "operation_indeterminate",
@@ -210,7 +244,12 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
         request.checkout !== repository &&
         (request.recordingVerb === "stop" || request.recordingVerb === "session-end")
       ) {
-        const descriptor = await resolveAtomicWorkspaceCheckout({ client, home, checkout: request.checkout })
+        const descriptor = await resolveAtomicWorkspaceCheckout({
+          client,
+          home,
+          checkout: request.checkout,
+          sandboxRoot: options.sandboxRoot,
+        })
         if (!descriptor)
           throw workspaceError("ownership_mismatch", "child settle", "Child no longer owns its recording checkout.")
         await verifyChildDeletions(client, descriptor)
@@ -315,9 +354,9 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
         }),
       )
     },
-    stop(id: string, settle: () => Promise<void>) {
+    stop(id: string, settle: () => Promise<void>, childSessionId?: string | null) {
       admission()
-      return track(() => stop(id, settle))
+      return track(() => stop(id, settle, childSessionId))
     },
     promote,
     cleanup: (id: string) => track(() => locked(() => sweepWorkspace({ client, store, ownerProbe }, id, true))),

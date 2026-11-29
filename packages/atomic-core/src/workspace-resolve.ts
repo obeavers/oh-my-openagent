@@ -1,5 +1,5 @@
 import { lstat, realpath } from "node:fs/promises"
-import { dirname, join, relative, resolve, sep } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import * as z from "zod"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import { createAtomicClient, readAtomicVersion, type AtomicClient } from "./client"
@@ -7,20 +7,21 @@ import { resolveAtomicExecutable } from "./executable"
 import { spawnAtomicProcess } from "./process"
 import { AtomicWorkspaceDescriptorSchema, workspaceId } from "./workspace-descriptor"
 import { verifiedSandbox, workspaceOwner } from "./workspace-owner"
-import { absent, contains, digest, directory, sandboxCwd } from "./workspace-paths"
+import { absent, contains, digest, directory, matchesSandboxLayout, sandboxCwd } from "./workspace-paths"
 import { readWorkspaceFile } from "./workspace-store"
 
 const Marker = z.object({ canonical: z.string(), view: workspaceId })
 
-async function hasSandboxMarker(cwd: string): Promise<boolean> {
+async function markedCheckout(cwd: string): Promise<string | undefined> {
   for (let at = cwd; ; at = dirname(at)) {
+    if (matchesSandboxLayout(at)) return at
     try {
       await lstat(join(at, ".atomic-sandbox"))
-      return true
+      return at
     } catch (error) {
       if (!absent(error)) throw error
     }
-    if (dirname(at) === at) return false
+    if (dirname(at) === at) return undefined
   }
 }
 
@@ -53,16 +54,18 @@ export async function resolveAtomicWorkspaceForCwd(input: {
     const home = await realpath(input.home)
     const cwd = await realpath(input.cwd)
     const atomic = join(home, ".omo", "atomic")
-    const worktrees = join(atomic, "wt")
-    if (!contains(worktrees, cwd)) {
+    const sandboxDir = await markedCheckout(cwd)
+    if (!sandboxDir) {
       sandbox =
-        (await hasSandboxMarker(cwd)) || (cwd !== resolve(input.cwd) && (await hasSandboxMarker(resolve(input.cwd))))
+        contains(join(atomic, "wt"), cwd) ||
+        (cwd !== resolve(input.cwd) && (await markedCheckout(resolve(input.cwd))) !== undefined)
       return notRegistered()
     }
-    const [key, id, tree] = relative(worktrees, cwd).split(sep)
-    if (!key || !id || !workspaceId.safeParse(id).success || tree !== "tree") return notRegistered()
-    const sandboxes = join(worktrees, key)
-    const sandboxDir = join(sandboxes, id, "tree")
+    const id = basename(dirname(sandboxDir))
+    if (!workspaceId.safeParse(id).success || basename(sandboxDir) !== "tree") return notRegistered()
+    const sandboxes = dirname(dirname(sandboxDir))
+    const key = basename(sandboxes)
+    const worktrees = dirname(sandboxes)
     await directory(sandboxDir)
     const marker = Marker.parse(JSON.parse(await readWorkspaceFile(join(sandboxDir, ".atomic-sandbox"))))
     const repository = await realpath(marker.canonical)

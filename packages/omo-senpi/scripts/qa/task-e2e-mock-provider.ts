@@ -56,6 +56,7 @@ type MockStep =
 interface MockScript {
   parentSteps: MockStep[]
   childSteps: MockStep[]
+  childStepsByPrompt?: Record<string, MockStep[]>
   rpcParent?: boolean
   models?: readonly string[]
   failChildModels?: readonly string[]
@@ -266,8 +267,18 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
     const tools = (context.tools ?? []).map((tool) => ({ name: tool.name, description: tool.description }))
     appendFileSync(toolsDumpTarget, `${JSON.stringify(tools)}\n`)
   }
-  const steps = isChild ? script.childSteps : script.parentSteps
-  const index = isChild ? childCallCount : parentCallCount
+  const messages = context.messages ?? []
+  const keyed =
+    isChild &&
+    Object.entries(script.childStepsByPrompt ?? {}).find(([text]) =>
+      messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes(text)),
+    )
+  const steps = keyed ? keyed[1] : isChild ? script.childSteps : script.parentSteps
+  const index = keyed
+    ? messages.filter((message) => message.role === "assistant").length
+    : isChild
+      ? childCallCount
+      : parentCallCount
   const step = steps[Math.min(index, steps.length - 1)]
   if (isChild) childCallCount += 1
   else parentCallCount += 1

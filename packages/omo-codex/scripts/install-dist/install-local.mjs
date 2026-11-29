@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:dad782a5777812e427bcb1747843d4046997cd040c428f5c61da6ca9c394bc1a:23f58ef25b26fcab6823d40b6e65d9251e81a5fee27b621dac80916f969a41c5
+// omo-codex-install:7b6c3dfe7ca1d28fe5729ddc907dbb51d789416697839a97b96ed29d6afa7ec2:e3f8a26f6ccbcba5402c8a8e7a64a3ca7f5c90dadd9025f509d5d9ece6b3e47b
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6330,7 +6330,7 @@ var init_agent = __esm(() => {
 
 // packages/omo-config-core/src/schema/atomic.ts
 import { posix, win32 } from "node:path";
-var AtomicBinaryPathSchema, OmoAtomicContextShape, OmoAtomicRecordingShape, OmoAtomicDisplacementShape, OmoAtomicIsolationShape, OmoAtomicRemoteIsolationShape, OmoAtomicOciIsolationShape, OmoAtomicRemoteIsolationSchema, OmoAtomicOciIsolationSchema, OmoAtomicIsolationLayerSchema, OmoAtomicIsolationSchema, OmoAtomicDisplacementLayerSchema, OmoAtomicDisplacementSchema, OmoAtomicContextSettingsLayerSchema, OmoAtomicContextSettingsSchema, OmoAtomicRecordingSettingsLayerSchema, OmoAtomicRecordingSettingsSchema, OmoAtomicSettingsLayerSchema, OmoAtomicSettingsSchema;
+var AtomicBinaryPathSchema, OmoAtomicContextShape, OmoAtomicRecordingShape, OmoAtomicDisplacementShape, OmoAtomicIsolationShape, OmoAtomicIsolationLayerSchema, OmoAtomicIsolationSchema, OmoAtomicDisplacementLayerSchema, OmoAtomicDisplacementSchema, OmoAtomicContextSettingsLayerSchema, OmoAtomicContextSettingsSchema, OmoAtomicRecordingSettingsLayerSchema, OmoAtomicRecordingSettingsSchema, OmoAtomicSettingsLayerSchema, OmoAtomicSettingsSchema;
 var init_atomic = __esm(() => {
   init_zod();
   AtomicBinaryPathSchema = string2().min(1).refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
@@ -6357,44 +6357,24 @@ var init_atomic = __esm(() => {
     enabled: boolean2(),
     teams: boolean2(),
     tasks: boolean2(),
+    subagents: boolean2(),
+    sandbox_root: string2().min(1).refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
+      message: "sandbox_root must be an absolute directory path"
+    }),
     timeout_ms: number2().int().min(1000).max(600000),
     lease_seconds: number2().int().min(60).max(86400),
     promotion: _enum(["manual", "on_success"])
   };
-  OmoAtomicRemoteIsolationShape = {
-    enabled: boolean2(),
-    ttl_seconds: number2().int().min(1).max(31536000),
-    capabilities: array(string2().min(1))
-  };
-  OmoAtomicOciIsolationShape = {
-    enabled: boolean2(),
-    out_dir: string2().min(1).refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
-      message: "out_dir must be an absolute path"
-    })
-  };
-  OmoAtomicRemoteIsolationSchema = strictObject({
-    enabled: OmoAtomicRemoteIsolationShape.enabled.default(false),
-    ttl_seconds: OmoAtomicRemoteIsolationShape.ttl_seconds.default(7200),
-    capabilities: OmoAtomicRemoteIsolationShape.capabilities.default([])
-  });
-  OmoAtomicOciIsolationSchema = strictObject({
-    enabled: OmoAtomicOciIsolationShape.enabled.default(false),
-    out_dir: OmoAtomicOciIsolationShape.out_dir.optional()
-  });
-  OmoAtomicIsolationLayerSchema = strictObject({
-    ...OmoAtomicIsolationShape,
-    remote: strictObject(OmoAtomicRemoteIsolationShape).partial(),
-    oci: strictObject(OmoAtomicOciIsolationShape).partial()
-  }).partial();
+  OmoAtomicIsolationLayerSchema = strictObject(OmoAtomicIsolationShape).partial();
   OmoAtomicIsolationSchema = strictObject({
     enabled: OmoAtomicIsolationShape.enabled.default(true),
     teams: OmoAtomicIsolationShape.teams.default(true),
     tasks: OmoAtomicIsolationShape.tasks.default(true),
+    subagents: OmoAtomicIsolationShape.subagents.default(true),
+    sandbox_root: OmoAtomicIsolationShape.sandbox_root.optional(),
     timeout_ms: OmoAtomicIsolationShape.timeout_ms.default(120000),
     lease_seconds: OmoAtomicIsolationShape.lease_seconds.default(86400),
-    promotion: OmoAtomicIsolationShape.promotion.default("manual"),
-    remote: OmoAtomicRemoteIsolationSchema.default(() => OmoAtomicRemoteIsolationSchema.parse({})),
-    oci: OmoAtomicOciIsolationSchema.default(() => OmoAtomicOciIsolationSchema.parse({}))
+    promotion: OmoAtomicIsolationShape.promotion.default("manual")
   });
   OmoAtomicDisplacementLayerSchema = object(OmoAtomicDisplacementShape).partial().strict();
   OmoAtomicDisplacementSchema = object({

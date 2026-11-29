@@ -255,7 +255,8 @@ export async function tryFallbackRetry(args: {
     sessionPermission: task.sessionPermission,
     category: task.category,
     isUnstableAgent: task.isUnstableAgent,
-    cwd: task.cwd,
+    cwd: task.atomicSourceCwd ?? task.cwd,
+    ...(task.isolated === undefined ? {} : { isolated: task.isolated }),
     onSessionCreated: task.onSessionCreated,
   }
 

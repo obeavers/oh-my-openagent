@@ -127,6 +127,7 @@ describe("loadOmoConfig atomic authorization", () => {
         enabled: true,
         teams: true,
         tasks: true,
+        subagents: true,
         timeout_ms: 120_000,
         lease_seconds: 86_400,
         promotion: "manual",
@@ -206,7 +207,7 @@ describe("loadOmoConfig atomic authorization", () => {
   test("#given a project profile tries to enable isolation features #when loaded #then the user alone controls isolation", () => {
     // given
     const fixture = makeFixture(
-      { atomic: { enabled: true, isolation: { tasks: false } } },
+      { atomic: { enabled: true, isolation: { tasks: false, sandbox_root: "/private/user-root" } } },
       {
         profiles: {
           work: {
@@ -214,6 +215,8 @@ describe("loadOmoConfig atomic authorization", () => {
               atomic: {
                 isolation: {
                   tasks: true,
+                  subagents: false,
+                  sandbox_root: "/tmp/project-root",
                   promotion: "on_success",
                   remote: { enabled: true, ttl_seconds: 60, capabilities: ["read"] },
                   oci: { enabled: true, out_dir: "/project/oci" },
@@ -229,6 +232,8 @@ describe("loadOmoConfig atomic authorization", () => {
     // then
     expect(result.config.atomic?.isolation).toMatchObject({
       tasks: false,
+      subagents: true,
+      sandbox_root: "/private/user-root",
       promotion: "manual",
       remote: { enabled: false, ttl_seconds: 7200, capabilities: [] },
       oci: { enabled: false },

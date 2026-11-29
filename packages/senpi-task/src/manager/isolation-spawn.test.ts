@@ -134,10 +134,10 @@ describe("isolated child spawn", () => {
             recorder: () => () => undefined,
           },
         })
-        const started = await startAndSettle(manager, isolatedSpec({ apply }))
+        const started = await startAndSettle(manager, isolatedSpec({ apply, isolated: undefined }))
         const descriptor = store.load(started.task_id)?.workspace?.descriptor
         if (descriptor === undefined) throw new Error("Missing persisted workspace")
-        await atomic.writeChange(descriptor.workspace_id)
+        await atomic.writeChange(descriptor.workspace_id, store.load(started.task_id)?.child_session_id)
         const wait = manager.waitFor(started.task_id)
         // when
         runner.settle(

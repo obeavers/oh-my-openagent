@@ -33,6 +33,7 @@ type Session = {
         readonly session: AtomicRecordingSession
         readonly enqueue: (event: AtomicRecordingEvent) => void
         readonly explicitFiles: boolean
+        readonly settleDeletedTask?: () => Promise<void>
       }
     | undefined
   >
@@ -65,7 +66,11 @@ export function createOpenCodeAtomicHooks(options: {
               acquireLock: async (request) => {
                 const start = performance.now()
                 const releaseLegacy = await acquireOpenCodeAtomicRecordingLock(request)
-                if (!options.teamIsolationEnabled || !runtime.workspaceActive) return releaseLegacy
+                if (
+                  !(options.teamIsolationEnabled && runtime.workspaceActive) &&
+                  !(runtime.settings.isolation?.enabled && runtime.settings.isolation.tasks)
+                )
+                  return releaseLegacy
                 try {
                   const releaseWorkspace = await (
                     await runtime.workspaceService()
@@ -97,8 +102,9 @@ export function createOpenCodeAtomicHooks(options: {
                 cwd,
               }),
             )
-            runtime.bindParentRecorder?.((scope) =>
-              coordinator.settleParent({ repository: runtime.ready.repositoryRoot, ...scope }),
+            runtime.bindParentRecorder?.(
+              (scope) => coordinator.settleParent({ repository: runtime.ready.repositoryRoot, ...scope }),
+              (sessionId) => coordinator.flush({ repository: runtime.ready.repositoryRoot, sessionId, generation: 1 }),
             )
             return coordinator
           })
@@ -118,17 +124,19 @@ export function createOpenCodeAtomicHooks(options: {
   function getSession(
     sessionId: string,
     observedDirectory = runtime.isSandbox ? ctx.directory : undefined,
+    observedParent?: string,
   ): Session | undefined {
     if (closed || deleted.has(sessionId)) return undefined
     const existing = sessions.get(sessionId)
     if (existing !== undefined) return existing
-    const directory =
+    const info =
       observedDirectory === undefined
         ? ctx.client.session
             .get({ path: { id: sessionId }, signal: AbortSignal.timeout(1000) })
-            .then((response) => response.data?.directory)
+            .then((response) => response.data)
             .catch(() => undefined)
-        : Promise.resolve(observedDirectory)
+        : Promise.resolve({ directory: observedDirectory, parentID: observedParent })
+    const directory = info.then((value) => value?.directory)
     const binding =
       recording === undefined
         ? undefined
@@ -145,6 +153,23 @@ export function createOpenCodeAtomicHooks(options: {
                   code: owner === "conflict" ? "recording_owner_conflict" : "recording_owner_unknown",
                 })
               if (owner !== "omo") return undefined
+              const parent = (await info)?.parentID
+              if (!scope.workspace && parent && runtime.settings.isolation?.enabled) {
+                await runtime.ready.client.dispatchHook({
+                  cwd,
+                  agent: "opencode",
+                  verb: "session-start",
+                  timeoutMs: runtime.settings.recording.timeout_ms,
+                  payload: {
+                    cwd,
+                    session_id: sessionId,
+                    parent_session_id: parent,
+                    source: "startup",
+                    timestamp: new Date().toISOString(),
+                  },
+                })
+                return undefined
+              }
               const repository = runtime.ready.repositoryRoot
               const session: AtomicRecordingSession = {
                 agent: "opencode",
@@ -171,7 +196,14 @@ export function createOpenCodeAtomicHooks(options: {
                   workspaceId: scope.workspace.workspace_id,
                   bound: lane !== undefined,
                 })
-                return lane === undefined ? undefined : { session, enqueue: lane.enqueue, explicitFiles: false }
+                return lane === undefined
+                  ? undefined
+                  : {
+                      session,
+                      enqueue: lane.enqueue,
+                      explicitFiles: false,
+                      settleDeletedTask: () => lane.settleDeletedTask(),
+                    }
               }
               const explicitFiles = await runtime.ready.client
                 .supportsCapability("explicit_files_v1_opencode")
@@ -341,7 +373,7 @@ export function createOpenCodeAtomicHooks(options: {
       case "session.created":
         // A sandbox child is attached durably after session.create and before its first prompt.
         if (!runtime.isSandbox && event.properties.info.directory === ctx.directory) {
-          getSession(event.properties.info.id, event.properties.info.directory)
+          getSession(event.properties.info.id, event.properties.info.directory, event.properties.info.parentID)
         }
         break
       case "session.deleted": {
@@ -349,6 +381,15 @@ export function createOpenCodeAtomicHooks(options: {
         deleted.add(id)
         const session = sessions.get(id)
         if (session !== undefined) enqueue(session, "session-end", { reason: "deleted" })
+        if (session?.recording) {
+          const settled = session.recording
+            .then((binding) => binding?.settleDeletedTask?.())
+            .catch((error: unknown) =>
+              log("[atomic] Deleted child retained after settlement failure", { sessionId: id, error: String(error) }),
+            )
+          initializing.add(settled)
+          void settled.finally(() => initializing.delete(settled))
+        }
         sessions.delete(id)
         context?.forget(id)
         runtime.forgetSession(id)

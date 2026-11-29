@@ -4,6 +4,7 @@ import type { ExtensionFactory } from "@code-yeongyu/senpi"
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import { log } from "@oh-my-opencode/utils"
 import type { ManagedChildHandle } from "../manager/child-handle"
+import { CURATED_READONLY_AGENT_NAMES } from "../agents/builtin"
 import { createIsolationWiring, type IsolationWiringPorts } from "../manager/isolation-wiring"
 import type { ManagerStartSpec } from "../manager/types"
 import { isSpawnSpecV1, type TaskRecord } from "../state"
@@ -38,6 +39,7 @@ export type AtomicTaskWorkspacePort = {
   readonly settings: OmoAtomicSettings["isolation"]
   readonly resolveSource: (cwd: string, sessionId: string) => Promise<{ readonly cwd: string; readonly intent: string }>
   readonly recorder: (descriptor: AtomicWorkspaceDescriptor) => ExtensionFactory
+  readonly correlate?: (parentSessionId: string) => ExtensionFactory
   readonly verifyMemberRecording?: (
     descriptor: AtomicWorkspaceDescriptor,
     childSessionId: string | undefined,
@@ -66,11 +68,23 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
   function shouldUseAtomic(spec: ManagerStartSpec) {
     if (atomic?.settings.enabled !== true) return false
     if (spec.team_role === "member") return atomic.settings.teams && spec.atomicTeamWorkspace === true
-    return atomic.settings.tasks && (spec.atomicRunId !== undefined || legacy.isolates(spec))
+    return (
+      atomic.settings.tasks &&
+      (spec.atomicRunId !== undefined || (spec.isolated ?? (atomic.settings.subagents || legacy.isolates(spec))))
+    )
   }
 
   return {
-    isolates: (spec: ManagerStartSpec) => shouldUseAtomic(spec) || legacy.isolates(spec),
+    isolates(spec: ManagerStartSpec) {
+      if (atomic?.settings.enabled && spec.team_role !== "member" && spec.atomicRunId === undefined) {
+        if (spec.subagent_type && CURATED_READONLY_AGENT_NAMES.has(spec.subagent_type)) return false
+        if (spec.isolated === false && atomic.settings.tasks && atomic.settings.subagents)
+          log("Atomic task isolation explicitly disabled; attribution in the shared checkout is approximate.", {
+            parentSessionId: spec.parent_session_id,
+          })
+      }
+      return shouldUseAtomic(spec) || legacy.isolates(spec)
+    },
     async prepare(spec: ManagerStartSpec, taskId: string) {
       if (spec.atomicRunId && (!atomic || !shouldUseAtomic(spec)))
         return { ok: false as const, reason: "Atomic run workspace is unavailable." }
@@ -155,10 +169,14 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
       if (atomic === undefined || (record?.team_role === "member" && !teamEnding)) return
       const id = workspace.descriptor.workspace_id
       await stamps.get(taskId)
-      const descriptor = await atomic.service.stop(id, async () => {
-        await stopChild()
-        if (record?.team_role === "member") await verifyStoppedMemberRecording(atomic, record)
-      })
+      const descriptor = await atomic.service.stop(
+        id,
+        async () => {
+          await stopChild()
+          if (record?.team_role === "member") await verifyStoppedMemberRecording(atomic, record)
+        },
+        success && record?.team_role !== "member" ? (record?.child_session_id ?? null) : undefined,
+      )
       save(taskId, descriptor)
       if (success && descriptor.run_id) {
         save(taskId, await atomic.service.integrate(id))

@@ -44,6 +44,13 @@ const OmoAtomicIsolationShape = {
   enabled: z.boolean(),
   teams: z.boolean(),
   tasks: z.boolean(),
+  subagents: z.boolean(),
+  sandbox_root: z
+    .string()
+    .min(1)
+    .refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
+      message: "sandbox_root must be an absolute directory path",
+    }),
   timeout_ms: z.number().int().min(1000).max(600_000),
   lease_seconds: z.number().int().min(60).max(86_400),
   promotion: z.enum(["manual", "on_success"]),
@@ -84,6 +91,8 @@ const OmoAtomicIsolationSchema = z.strictObject({
   enabled: OmoAtomicIsolationShape.enabled.default(true),
   teams: OmoAtomicIsolationShape.teams.default(true),
   tasks: OmoAtomicIsolationShape.tasks.default(true),
+  subagents: OmoAtomicIsolationShape.subagents.default(true),
+  sandbox_root: OmoAtomicIsolationShape.sandbox_root.optional(),
   timeout_ms: OmoAtomicIsolationShape.timeout_ms.default(120_000),
   lease_seconds: OmoAtomicIsolationShape.lease_seconds.default(86_400),
   promotion: OmoAtomicIsolationShape.promotion.default("manual"),

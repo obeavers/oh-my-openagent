@@ -4,7 +4,15 @@ import { join } from "node:path"
 import * as z from "zod"
 import type { AtomicClient } from "./client"
 import { workspaceId, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
-import { absent, digest, directory, workspaceError, workspaceRoots } from "./workspace-paths"
+import {
+  absent,
+  digest,
+  directory,
+  matchesSandboxLayout,
+  sandboxParent,
+  workspaceError,
+  workspaceRoots,
+} from "./workspace-paths"
 import { openWorkspaceStore, readWorkspaceFile } from "./workspace-store"
 
 const SandboxMarker = z.object({ canonical: z.string(), view: z.string() })
@@ -13,23 +21,33 @@ export async function resolveAtomicWorkspaceCheckout(input: {
   readonly client: AtomicClient
   readonly home: string
   readonly checkout: string
+  readonly sandboxRoot?: string
 }): Promise<AtomicWorkspaceDescriptor | undefined> {
   const checkout = await realpath(input.checkout)
   let raw: string
   try {
     raw = await readWorkspaceFile(join(checkout, ".atomic-sandbox"))
   } catch (error) {
-    if (absent(error)) return undefined
+    if (absent(error)) {
+      if (matchesSandboxLayout(checkout))
+        throw workspaceError(
+          "ownership_mismatch",
+          "recording checkout",
+          "The managed checkout lost its sandbox marker.",
+        )
+      return undefined
+    }
     throw error
   }
   const marker = SandboxMarker.safeParse(JSON.parse(raw))
   if (!marker.success || !workspaceId.safeParse(marker.data.view).success) return undefined
   const repository = await realpath(marker.data.canonical)
   const home = await realpath(input.home)
-  if (checkout !== join(home, ".omo", "atomic", "wt", digest(repository), marker.data.view, "tree")) {
+  const parent = await sandboxParent(home, repository, input.sandboxRoot)
+  if (checkout !== join(parent, digest(repository), marker.data.view, "tree")) {
     throw workspaceError("ownership_mismatch", "recording checkout", "The sandbox is not in its owned root.")
   }
-  const store = await openWorkspaceStore(await workspaceRoots({ home, repository }))
+  const store = await openWorkspaceStore(await workspaceRoots({ home, repository, sandboxRoot: input.sandboxRoot }))
   const descriptor = await store.load(marker.data.view)
   if (descriptor.phase !== "running" || descriptor.pending_adoption !== undefined) {
     throw workspaceError("ownership_mismatch", "recording checkout", "The workspace is not running.")

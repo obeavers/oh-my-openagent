@@ -15,6 +15,7 @@ import {
 import type { ActiveAtomicRuntime } from "./features/atomic/runtime"
 import { readOpenCodeCompletion } from "./features/atomic/completion"
 import { getMainSessionID } from "./features/claude-code-session-state"
+import { createAtomicTaskAdmission } from "./features/atomic/task-workspace"
 import { lookupTeamSession } from "./features/team-mode/team-session-registry"
 import { TuiStateMirror } from "./features/tui-sidebar/mirror-manager"
 import { createModelFallbackControllerAccessor } from "./hooks/model-fallback"
@@ -155,6 +156,9 @@ export function createManagers(args: {
 
   backgroundManager = new deps.BackgroundManagerClass({
     pluginContext: ctx,
+    ...(args.atomicRuntime?.settings.isolation.enabled && args.atomicRuntime.settings.isolation.tasks
+      ? { atomicTaskAdmission: createAtomicTaskAdmission(args.atomicRuntime, ctx, pluginConfig.team_mode) }
+      : {}),
     config: pluginConfig.background_task,
     tmuxConfig,
     onSubagentSessionCreated: async (event: SubagentSessionCreatedEvent) => {
