@@ -10,7 +10,7 @@ import { AtomicError } from "../../../../../atomic-core/src/index"
 const stateSchema = z.strictObject({
   cwd: z.string(),
   repository: z.string(),
-  recording: z.enum(["disabled", "recording_owner_unknown"]),
+  recording: z.enum(["disabled", "recording_owner_unknown", "omo"]),
   ended: z.boolean(),
   intent: z.string().optional(),
   seen: z.array(z.string()).max(256),
@@ -37,7 +37,7 @@ export async function writePrivate(path: string, payload: string): Promise<void>
   }
 }
 
-function sessionRoot(sessionId: string): string {
+export function sessionRoot(sessionId: string): string {
   const override = process.env["CODEX_HOME"]
   const home = override && isAbsolute(override) ? override : join(homedir(), ".codex")
   return resolve(home, "omo-atomic", digest(sessionId))

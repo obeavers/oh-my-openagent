@@ -6,6 +6,8 @@ import { AtomicError, atomicOperationInputs, atomicOperationMutates } from "../.
 import { isCliEntry } from "../../../scripts/entry-guard.mjs"
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
 import { executeAtomicTool, runAtomicHook } from "./runtime"
+import { recordManagedHook } from "./managed-recording"
+import { runWorkspace } from "./workspace-operation"
 
 const hookEvents = {
   "session-start": "SessionStart",
@@ -16,7 +18,7 @@ const hookEvents = {
   "session-end": "SessionEnd",
 } as const
 const id = z.string().min(1).max(128).regex(/^[\da-zA-Z_-]+$/)
-const hookInput = z.object({
+const hookInput = z.looseObject({
   session_id: id,
   cwd: z.string().refine((value) => isAbsolute(value) && !value.includes("\0")),
   hook_event_name: z.enum(hookEvents),
@@ -34,6 +36,16 @@ function invalidInput(): AtomicError {
 
 function publicError({ code, operation, retryable, sideEffectsPossible, recovery }: AtomicError) {
   return { code, operation, retryable, sideEffectsPossible, recovery }
+}
+
+function workspaceAllocated(descriptor: unknown) {
+  const ack = process.stdin[Symbol.asyncIterator]()
+  return (async () => {
+    process.stdout.write(`${JSON.stringify({ allocation: descriptor })}\n`)
+    const result = await ack.next()
+    if (result.done || String(result.value).trim() !== "persisted") throw invalidInput()
+    process.stdin.pause()
+  })()
 }
 
 async function readJson(inline?: string): Promise<unknown> {
@@ -60,8 +72,16 @@ export async function main(args: readonly string[]): Promise<void> {
       if (!event || args.length !== 2) return
       const parsed = hookInput.safeParse(await readJson())
       if (!parsed.success || parsed.data.hook_event_name !== event) return
-      const output = await runAtomicHook(parsed.data, readCodexAtomicPolicy({ cwd: parsed.data.cwd }))
+      const policy = readCodexAtomicPolicy({ cwd: parsed.data.cwd })
+      const recording = await recordManagedHook(parsed.data, policy)
+      const output = await runAtomicHook(parsed.data, policy, recording === true)
       if (output) process.stdout.write(output)
+      return
+    }
+    if (command === "workspace") {
+      if (name !== "--input-json" || scope === undefined || args.length !== 3) throw invalidInput()
+      const result = await runWorkspace(await readJson(scope), workspaceAllocated)
+      process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`)
       return
     }
     if (command !== "tool" || scope !== "--session-id" || extra.length > 0 ||
@@ -84,7 +104,8 @@ export async function main(args: readonly string[]): Promise<void> {
     if (command === "hook") return
     const failure = error instanceof AtomicError ? error : error instanceof SyntaxError ? invalidInput() :
       new AtomicError("command_failed", { operation: "Codex component", sideEffectsPossible: true })
-    process.stdout.write(`${JSON.stringify({ ok: false, error: publicError(failure) })}\n`)
+    const details = command === "workspace" ? { message: failure.message } : {}
+    process.stdout.write(`${JSON.stringify({ ok: false, error: { ...publicError(failure), ...details } })}\n`)
     process.exitCode = 1
   }
 }

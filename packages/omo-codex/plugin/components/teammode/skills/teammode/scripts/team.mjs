@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto"
 import { realpathSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { memberWorkspaceRequest, workspaceCommand, workspaceProvider } from "./team-atomic.mjs"
 import { buildGuide, buildMemberPrompt, codexThreadLink } from "./team-guide.mjs"
 import {
   addMember,
@@ -29,12 +30,14 @@ import {
   bindAgent,
   bindThread,
   buildTeam,
+  clearMemberWorkspace,
   clearMemberWorktree,
   ensureTeamDir,
   isUnderstaffed,
   MIN_MEMBERS,
   readTeam,
   setMemberStatus,
+  setMemberWorkspace,
   setMemberWorktree,
   teamExists,
   withTeamLock,
@@ -216,11 +219,40 @@ const handlers = {
     const baseBranch = typeof flags["base-branch"] === "string" ? flags["base-branch"] : null
     const { team, member, result } = await mutateTeam(cwd, sessionId, "worktree-add", async (team, dir) => {
       const member = memberOrThrow(team, memberId)
+      if (member.workspace) throw new Error("Member already has an Atomic sandbox; inspect or clean it up first.")
+      const requested = flags.provider ?? (flags.intent === undefined ? undefined : "atomic")
+      if (!member.worktree?.path && !member.worktree?.branch && await workspaceProvider(cwd, requested) === "atomic") {
+        if (isMultiAgentV2(team)) {
+          throw new Error("unsupported_capability: MultiAgentV2 cannot set member cwd; use --provider git.")
+        }
+        if (member.threadId) throw new Error("An already bound thread cannot be moved into an Atomic sandbox.")
+        if (isUnderstaffed(team)) throw new Error(`Cannot launch a team member until there are ${MIN_MEMBERS} members.`)
+        const receipt = await workspaceCommand(cwd, {
+          operation: "run", team: team.teamId, member: member.id, transport: team.transport, teamDir: dir,
+          intent: requireFlag(flags, "intent"),
+          prompt: typeof flags.prompt === "string" ? flags.prompt :
+            `You are team member ${member.id} (${member.name}). Read ${team.paths.guide} for your scope. ` +
+            `Your task: ${member.focus}. Deliverable: ${member.deliverable}. Work only in your sandbox.`,
+        }, async (workspace) => {
+          setMemberWorkspace(team, { id: member.id, workspace })
+          await persist(team, dir)
+        })
+        setMemberWorkspace(team, { id: member.id, workspace: receipt.descriptor, thread: receipt.thread })
+        await persist(team, dir)
+        if (flags.json === true) process.stdout.write(`${JSON.stringify(receipt)}\n`)
+        return { team, member, result: null }
+      }
+      if (requested === "atomic") throw new Error("Member already has a Git branch or worktree.")
       const result = addMemberWorktree(cwd, team, member, { baseBranch })
       setMemberWorktree(team, { id: member.id, path: result.path, branch: result.branch })
       await persist(team, dir)
       return { team, member, result }
     })
+    if (!result) {
+      if (flags.json === true) return
+      process.stdout.write(`Atomic member ${member.id}: sandbox ${member.cwd} view ${member.workspace.view}, thread ${codexThreadLink(member.threadId)}; settled, pending integration.\n`)
+      return
+    }
     const note = result.created ? "" : " (already exists)"
     const v2 = isMultiAgentV2(team)
     const followUp = v2
@@ -241,8 +273,14 @@ const handlers = {
     const force = flags.force === true
     const member = await mutateTeam(cwd, sessionId, "worktree-remove", async (team, dir) => {
       const member = memberOrThrow(team, memberId)
-      removeMemberWorktree(cwd, team, member, { force })
-      clearMemberWorktree(team, { id: member.id })
+      if (member.workspace) {
+        const result = await workspaceCommand(cwd, memberWorkspaceRequest("cleanup", team, member))
+        if (result.kind !== "cleaned") throw new Error(`Atomic cleanup refused: ${result.reason}`)
+        clearMemberWorkspace(team, member.id)
+      } else {
+        removeMemberWorktree(cwd, team, member, { force })
+        clearMemberWorktree(team, { id: member.id })
+      }
       await persist(team, dir)
       return member
     })
@@ -251,29 +289,44 @@ const handlers = {
 
   async integrate(cwd, flags) {
     const sessionId = requireFlag(flags, "team")
-    const { team } = await loadTeam(cwd, sessionId)
-    const targets =
-      typeof flags.id === "string" ? [memberOrThrow(team, flags.id)] : team.members.filter((m) => m.worktree?.branch)
-    if (targets.length === 0) throw new Error("no member has a worktree branch to integrate; run worktree-add first")
-    for (const member of targets) {
-      const result = integrateMemberBranch(cwd, member.worktree.branch)
-      if (!result.merged) {
-        if (result.conflicts.length > 0) {
-          process.stdout.write(`member ${member.id} (${member.worktree.branch}): CONFLICT into ${result.into}\n`)
+    await mutateTeam(cwd, sessionId, "integrate", async (team, dir) => {
+      const targets = typeof flags.id === "string"
+        ? [memberOrThrow(team, flags.id)]
+        : team.members.filter((member) => member.workspace || member.worktree?.branch)
+      if (targets.length === 0) throw new Error("no member has a worktree branch to integrate; run worktree-add first")
+      let gitCount = 0
+      for (const member of targets) {
+        if (member.workspace) {
+          const result = await workspaceCommand(cwd, memberWorkspaceRequest("promote", team, member))
+          if (result.kind !== "promoted") {
+            throw new Error(`Atomic promotion blocked for member ${member.id}: ${JSON.stringify(result.findings)}`)
+          }
+          setMemberWorkspace(team, { id: member.id, workspace: result.descriptor })
+          await persist(team, dir)
+          process.stdout.write(`member ${member.id}: promoted ${result.descriptor.view} into ${result.descriptor.target_view}\n`)
+          continue
+        }
+        if (!member.worktree?.branch) throw new Error(`member ${member.id} has no branch or Atomic sandbox`)
+        const result = integrateMemberBranch(cwd, member.worktree.branch)
+        if (!result.merged) {
+          if (result.conflicts.length > 0) {
+            process.stdout.write(`member ${member.id} (${member.worktree.branch}): CONFLICT into ${result.into}\n`)
+            throw new Error(
+              `merge conflict integrating member ${member.id} (branch ${member.worktree.branch}). Resolve the conflict, commit the merge, then re-run integrate. Conflicting files: ${result.conflicts.join(", ")}`,
+            )
+          }
+          process.stdout.write(
+            `member ${member.id} (${member.worktree.branch}): could not start merge into ${result.into}\n`,
+          )
           throw new Error(
-            `merge conflict integrating member ${member.id} (branch ${member.worktree.branch}). Resolve the conflict, commit the merge, then re-run integrate. Conflicting files: ${result.conflicts.join(", ")}`,
+            `could not integrate member ${member.id} (branch ${member.worktree.branch}): ${result.message || "git merge failed; see git status"}`,
           )
         }
-        process.stdout.write(
-          `member ${member.id} (${member.worktree.branch}): could not start merge into ${result.into}\n`,
-        )
-        throw new Error(
-          `could not integrate member ${member.id} (branch ${member.worktree.branch}): ${result.message || "git merge failed; see git status"}`,
-        )
+        process.stdout.write(`member ${member.id} (${member.worktree.branch}): merged into ${result.into}\n`)
+        gitCount++
       }
-      process.stdout.write(`member ${member.id} (${member.worktree.branch}): merged into ${result.into}\n`)
-    }
-    process.stdout.write(`integrated ${targets.length} member branch(es) with merge commits\n`)
+      if (gitCount) process.stdout.write(`integrated ${gitCount} member branch(es) with merge commits\n`)
+    })
   },
 
   async archive(cwd, flags) {
@@ -302,6 +355,9 @@ const handlers = {
     const dir = await assertSafeTeamDir(cwd, sessionId)
     await withTeamLock(dir, "delete", async () => {
       const team = await readTeam(dir)
+      if (team.members.some((member) => member.workspace)) {
+        throw new Error("Team has Atomic workspaces; integrate and remove them before deleting team state.")
+      }
       const active = team.members.filter((m) => m.status !== "archived")
       if (flags.force !== true && (team.status !== "archived" || active.length > 0)) {
         throw new Error(
@@ -328,7 +384,7 @@ const handlers = {
           ? ` thread=${m.threadId} link=${codexThreadLink(m.threadId)}`
           : ""
       process.stdout.write(
-        `  ${m.id} (${m.lens}) ${m.focus} -> ${m.deliverable || "(no deliverable)"} [${m.status}]${endpoint}${m.cwd ? ` cwd=${m.cwd}` : ""}\n`,
+        `  ${m.id} (${m.lens}) ${m.focus} -> ${m.deliverable || "(no deliverable)"} [${m.status}]${endpoint}${m.cwd ? ` cwd=${m.cwd}` : ""}${m.workspace ? ` workspace=${m.workspace.workspace_id} phase=${m.workspace.phase}` : ""}\n`,
       )
     }
     if (isUnderstaffed(team)) {

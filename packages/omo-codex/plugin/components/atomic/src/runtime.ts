@@ -37,7 +37,7 @@ async function scopeFor(cwd: string, policy: Policy) {
   }
 }
 
-export async function runAtomicHook(hook: Hook, policy: Policy): Promise<string> {
+export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording = false): Promise<string> {
   if (!policy.authorized || !isAbsolute(hook.cwd)) return ""
   const { hook_event_name: event, session_id: sessionId, turn_id: turnId } = hook
   if (event === "SessionEnd") {
@@ -73,7 +73,7 @@ export async function runAtomicHook(hook: Hook, policy: Policy): Promise<string>
     const { probe, scope } = await scopeFor(cwd, policy)
     const sameRepository = previous?.repository === scope.repository
     const state: SessionState = {
-      cwd, repository: scope.repository, recording: codexRecordingState(policy), ended: false,
+      cwd, repository: scope.repository, recording: managedRecording ? "omo" : codexRecordingState(policy), ended: false,
       seen: sameRepository ? previous.seen : [], intent: sameRepository ? previous.intent : undefined,
       edited: sameRepository ? previous.edited : undefined,
     }
