@@ -1,3 +1,4 @@
+import { createAtomicCapabilityProbe } from "./capabilities"
 import { type AtomicAgentOperations, createAgentOperations } from "./client-agent"
 import { type AtomicIntentOperations, createIntentOperations } from "./client-intent"
 import { type AtomicQueryOperations, createQueryOperations } from "./client-query"
@@ -24,6 +25,7 @@ export type AtomicClient = AtomicVcsOperations &
     readonly executable: string
     readonly version: AtomicVersion
     readonly compatibility: Exclude<AtomicCompatibility, "unsupported">
+    readonly capabilityTable: ReturnType<typeof createAtomicCapabilityProbe>["table"]
   }
 
 export async function readAtomicVersion(
@@ -58,6 +60,7 @@ export function createAtomicClient(options: AtomicProcessBinding & { readonly ve
     executable: options.executable,
     version: options.version,
     compatibility,
+    capabilityTable: createAtomicCapabilityProbe(options, options.version).table,
     ...createVcsOperations(run),
     ...createQueryOperations(run),
     ...createVaultOperations(run),
