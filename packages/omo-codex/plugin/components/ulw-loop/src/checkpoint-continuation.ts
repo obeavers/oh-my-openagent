@@ -1,3 +1,4 @@
+import { codexAtomicHooks, siblingAtomicCli } from "./atomic-hooks.js";
 import { type CheckpointUlwLoopArgs, type CheckpointUlwLoopResult, checkpointUlwLoop } from "./checkpoint.js";
 import { checkpointTemplate } from "./checkpoint-template.js";
 import { hasFlag, parseCodexGoalJson, readValue } from "./cli-arg-parser.js";
@@ -19,7 +20,11 @@ export async function checkpointAndContinue(
 	args: CheckpointUlwLoopArgs & { readonly advance: boolean },
 	scope?: UlwLoopScope,
 ): Promise<CheckpointAndContinueResult> {
-	const result = await checkpointUlwLoop(repoRoot, args, scope);
+	const sessionId = scope?.sessionId?.trim();
+	const completeAtomic = sessionId
+		? codexAtomicHooks(siblingAtomicCli, repoRoot, sessionId).completeAtomic
+		: undefined;
+	const result = await checkpointUlwLoop(repoRoot, args, scope, completeAtomic ? { completeAtomic } : undefined);
 	if (args.status !== "complete" || result.aggregateCompletion !== undefined || !args.advance) return result;
 	const next = await startNextUlwLoop(repoRoot, {}, scope);
 	if ("done" in next) return { ...result, plan: next.plan, next: doneNext(next.plan) };
