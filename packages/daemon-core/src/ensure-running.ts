@@ -46,7 +46,7 @@ export async function ensureDaemonRunning(
   try {
     await waitUntilReachable(paths, deps, readyTimeoutMs, pollIntervalMs, signal)
   } catch (error) {
-    failedSpawnUntil.set(paths.socket, deps.now() + FAILED_SPAWN_COOLDOWN_MS)
+    if (!signal?.aborted) failedSpawnUntil.set(paths.socket, deps.now() + FAILED_SPAWN_COOLDOWN_MS)
     throw error
   }
 }

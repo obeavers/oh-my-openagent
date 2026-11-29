@@ -160,6 +160,30 @@ describe("ensureDaemonRunning", () => {
     expect(spawnCount).toBe(0)
     expect(observedSignal).toBe(controller.signal)
   })
+
+  it("#given a caller aborts after spawning #when another caller ensures the same daemon #then no spawn cooldown blocks it", async () => {
+    // given
+    const paths = daemonTestPaths(join(tmpdir(), "lsp-cooldown-abort"))
+    const controller = new AbortController()
+    let spawns = 0
+    const deps: EnsureDaemonDeps = {
+      probe: async () => spawns >= 2,
+      spawnDaemon: () => {
+        spawns += 1
+        controller.abort()
+      },
+      sleep: () => Promise.resolve(),
+      now: () => 0,
+    }
+    await expect(ensureDaemonRunning(paths, deps, { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    })
+    // when
+    const second = ensureDaemonRunning(paths, deps)
+    // then
+    await expect(second).resolves.toBeUndefined()
+    expect(spawns).toBe(2)
+  })
 })
 function deferred(): { readonly promise: Promise<void>; resolve(): void } {
   let resolvePromise: (() => void) | undefined
