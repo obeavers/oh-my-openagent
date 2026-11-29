@@ -9,15 +9,7 @@ import { resolveAtomicExecutable } from "./executable"
 import { spawnAtomicProcess } from "./process"
 import { AtomicWorkspaceDescriptorSchema, workspaceId } from "./workspace-descriptor"
 import { verifiedSandbox, workspaceOwner } from "./workspace-owner"
-import {
-  absent,
-  contains,
-  digest,
-  directory,
-  matchesSandboxLayout,
-  sandboxCwd,
-  sandboxParent,
-} from "./workspace-paths"
+import { absent, contains, digest, directory, matchesSandboxLayout, sandboxCwd, sandboxParent } from "./workspace-paths"
 import { readWorkspaceFile } from "./workspace-store"
 
 async function markedCheckout(cwd: string): Promise<string | undefined> {

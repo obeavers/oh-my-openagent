@@ -222,11 +222,9 @@ test("given corrupt, empty, and deleted-sandbox inbox files when the daemon star
     binaryPath = join(root, "atomic")
   mkdirSync(home)
   mkdirSync(join(repo, ".atomic"), { recursive: true })
-  writeFileSync(
-    binaryPath,
-    `#!/bin/sh\nexec "${process.execPath}" "${fixture}/fake-atomic.mjs" "$@"\n`,
-    { mode: 0o700 },
-  )
+  writeFileSync(binaryPath, `#!/bin/sh\nexec "${process.execPath}" "${fixture}/fake-atomic.mjs" "$@"\n`, {
+    mode: 0o700,
+  })
   writeFileSync(join(repo, "case.json"), JSON.stringify({ row: "H", verb: "stop", sessionId }))
   const environment = {
     HOME: home,

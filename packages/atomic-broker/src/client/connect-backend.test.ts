@@ -260,7 +260,13 @@ test("given custom sandboxRoot and profile when connecting then broker paths iso
   mkdirSync(sandboxRoot, { mode: 0o700 })
   const binaryPath = join(root, "atomic")
   const env = { HOME: home, PATH: process.env.PATH ?? "", TMPDIR: root, OMO_ATOMIC_BROKER_DIR: join(root, "b") }
-  const customPaths = await brokerPaths({ repository: repo, binaryPath, sandboxRoot, profile: "work", environment: env })
+  const customPaths = await brokerPaths({
+    repository: repo,
+    binaryPath,
+    sandboxRoot,
+    profile: "work",
+    environment: env,
+  })
   const otherProfilePaths = await brokerPaths({
     repository: repo,
     binaryPath,

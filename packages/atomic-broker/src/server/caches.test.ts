@@ -176,7 +176,14 @@ test("given a warm context cache hit when intentId is set then neither prepare n
   const scope = await c.scope.read(c.root)
   const policy = OmoAtomicSettingsSchema.parse({}).context
   const intentId = "urn:atomic:intent:" + "A".repeat(26)
-  const request = { cwd: c.root, sessionId: "s", policy, files: ["src/index.ts"], intentId, tiers: ["vault-v1" as const] }
+  const request = {
+    cwd: c.root,
+    sessionId: "s",
+    policy,
+    files: ["src/index.ts"],
+    intentId,
+    tiers: ["vault-v1" as const],
+  }
   const first = await c.context.read(request, scope, new AbortController().signal)
   expect(first.cache).toBe("miss")
   const callsAfterFirst = c.calls.length

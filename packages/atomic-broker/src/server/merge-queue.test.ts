@@ -1,7 +1,12 @@
 import { beforeEach, afterEach, test, expect } from "bun:test"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { AtomicError, createAtomicRecordingGuard, workspaceCommands, type AtomicClient } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicError,
+  createAtomicRecordingGuard,
+  workspaceCommands,
+  type AtomicClient,
+} from "@oh-my-opencode/atomic-core"
 import { workspaceFixture } from "../../../atomic-core/src/workspace-test-fixture"
 import { createCheckoutGate } from "./checkout-gate"
 import { createMergeQueue } from "./merge-queue"

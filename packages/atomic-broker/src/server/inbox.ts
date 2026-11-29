@@ -12,7 +12,9 @@ async function quarantineFile(inboxPath: string, file: string, reason: unknown) 
   await rename(file, join(dir, basename(file))).catch((error: unknown) => {
     if (!absent(error)) throw error
   })
-  process.emitWarning(`Quarantined broker inbox file ${basename(file)}: ${reason instanceof Error ? reason.message : String(reason)}`)
+  process.emitWarning(
+    `Quarantined broker inbox file ${basename(file)}: ${reason instanceof Error ? reason.message : String(reason)}`,
+  )
 }
 function isStaleInboxError(error: unknown) {
   return absent(error) || (error instanceof AtomicError && error.code === "ownership_mismatch")
@@ -53,6 +55,9 @@ export async function ingestInbox(path: string, admit: (event: SpoolEvent) => Pr
     }
   }
   for (const f of files) {
-    if (!quarantined.has(f)) await unlink(f).catch((e: unknown) => { if (!absent(e)) throw e })
+    if (!quarantined.has(f))
+      await unlink(f).catch((e: unknown) => {
+        if (!absent(e)) throw e
+      })
   }
 }
