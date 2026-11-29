@@ -88,6 +88,14 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
   integrated_generation: atomicHash.optional(),
   promoted_generation: atomicHash.optional(),
   retained_reason: z.string().optional(),
+  triage_code: z
+    .string()
+    .regex(/^[A-Z][A-Z0-9_]{0,79}$/)
+    .optional(),
+  triage_review_target: z
+    .string()
+    .regex(/^[0-9A-HJKMNP-TV-Z]{26}$/)
+    .optional(),
   cleanup_proof: z.strictObject({ state: atomicHash, target: name }).optional(),
 })
 

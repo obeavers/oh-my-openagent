@@ -9,6 +9,7 @@ import { adoptWorkspace, type AtomicWorkspaceAdoption } from "./workspace-adopti
 import { allocateWorkspace, type AtomicWorkspaceRequest } from "./workspace-allocation"
 import { workspaceLeases } from "./workspace-leases"
 import { endWorkspaceLifecycle, workspaceLifecycle } from "./workspace-lifecycle"
+import { createWorkspaceCompletion } from "./workspace-completion"
 import { markWorkspace, resolveAtomicWorkspaceCheckout, verifiedSandbox, workspaceOwner } from "./workspace-owner"
 import { workspaceError, workspaceRoots } from "./workspace-paths"
 import { stoppedSourceProjection, verifyChildDeletions } from "./workspace-snapshot"
@@ -219,6 +220,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
   }
   return {
     load: store.load,
+    completion: createWorkspaceCompletion(store, locked),
     acquireRecordingLock: recordingLock,
     createRun(request: RunBinding) {
       admission()
