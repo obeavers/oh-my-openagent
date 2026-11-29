@@ -7,9 +7,9 @@ export function codexAtomicEnvironment(): Readonly<Record<string, string>> {
   ))
 }
 
-export function probeCodexAtomic(cwd: string, policy: ResolvedOmoAtomicPolicy) {
+export function probeCodexAtomic(cwd: string, policy: ResolvedOmoAtomicPolicy, signal?: AbortSignal) {
   return probeAtomic({
-    cwd, policy, spawn: spawnAtomicProcess, platform: process.platform, environment: codexAtomicEnvironment(),
+    cwd, policy, spawn: spawnAtomicProcess, platform: process.platform, environment: codexAtomicEnvironment(), signal,
   })
 }
 
