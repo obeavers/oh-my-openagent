@@ -64,6 +64,7 @@ export async function createUlwLoopPlan(
 	args: { brief: string; codexGoalMode?: UlwLoopCodexGoalMode; force?: boolean; validationBatchesJson?: string },
 	scope?: UlwLoopScope,
 	surface: UlwLoopToolkitSurface = "lazycodex",
+	kickoff?: (title: string) => Promise<string | undefined>,
 ): Promise<UlwLoopPlan> {
 	return withUlwLoopMutationLock(repoRoot, scope, async () => {
 		let existing: UlwLoopPlan | undefined;
@@ -103,6 +104,10 @@ export async function createUlwLoopPlan(
 		if (validationBatches !== undefined) plan.validationBatches = validationBatches;
 		if (plan.codexGoalMode === "aggregate") plan.codexObjective = aggregateCodexObjectiveForScope(scope);
 		await beforePlanMutation();
+		if (kickoff) {
+			const id = await kickoff(goals[0]?.title ?? args.brief);
+			if (id !== undefined) plan.intent_id = id;
+		}
 		await commit(repoRoot, scope, {
 			plan,
 			entries: [{ at: now, kind: "plan_created", message: `${goals.length} goal(s) created` }],

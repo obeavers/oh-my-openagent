@@ -117,6 +117,7 @@ export interface ToolkitOperationHookEvent<Operation extends UlwLoopOperation = 
 }
 
 export interface ToolkitHostHooks {
+	readonly kickoff?: (title: string) => Promise<string | undefined>;
 	readonly onOperation?: <Operation extends UlwLoopOperation>(
 		event: ToolkitOperationHookEvent<Operation>,
 	) => void | Promise<void>;
