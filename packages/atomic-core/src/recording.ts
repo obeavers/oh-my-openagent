@@ -386,7 +386,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       )
         return false
       const payload = { session_id: key.sessionId, cwd: key.cwd, timestamp: new Date().toISOString() }
-      // Stop and reopen the same harness turn as adjacent native segments before yielding to another tool event.
+      // End and reopen the same harness turn as adjacent native segments before yielding to another tool event.
       const admit = options.transitions ? port.record : enqueue
       const admissions = await Promise.all([
         admit(current, {
