@@ -30,8 +30,10 @@ export type AtomicWorkspaceOptions = {
 export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptions) {
   const { authorization, home } = options
   const { client, identity, capabilities, repositoryRoot: repository } = authorization
-  if (!capabilities.mutations) throw workspaceError("unsupported_platform", "workspace", "Atomic workspace mutations are unavailable.")
-  if (identity !== "present") throw workspaceError("identity_missing", "workspace", "Atomic workspace requires a configured identity.")
+  if (!capabilities.mutations)
+    throw workspaceError("unsupported_platform", "workspace", "Atomic workspace mutations are unavailable.")
+  if (identity !== "present")
+    throw workspaceError("identity_missing", "workspace", "Atomic workspace requires a configured identity.")
   const store = await openWorkspaceStore(await workspaceRoots({ home, repository }))
   const acquire = await createAtomicMutationLock({ home, repository })
   const ownerProbe = options.ownerProbe ?? processOwnerProbe
@@ -49,14 +51,18 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     if (closing) throw workspaceError("cancelled", "workspace", "Workspace admission has shut down.")
   }
   const healthy = async (scope: Parameters<AtomicWorkspaceOptions["recorderHealthy"]>[0]) => {
-    if (!await options.recorderHealthy(scope)) {
+    if (!(await options.recorderHealthy(scope))) {
       throw workspaceError("recording_owner_conflict", "workspace", "The selected Atomic recorder is not healthy.")
     }
   }
   async function verifyNoInterruptedInsert() {
     for (const id of await store.ids()) {
       if ((await store.load(id)).phase === "promoting") {
-        throw workspaceError("operation_indeterminate", "repository lock", "A previous repository insertion has no receipt; reconcile it before admitting another writer.")
+        throw workspaceError(
+          "operation_indeterminate",
+          "repository lock",
+          "A previous repository insertion has no receipt; reconcile it before admitting another writer.",
+        )
       }
     }
   }
@@ -69,7 +75,12 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     }
   }
 
-  const leases = workspaceLeases({ client, store, warn: options.warn, run: (operation) => track(() => locked(operation)) })
+  const leases = workspaceLeases({
+    client,
+    store,
+    warn: options.warn,
+    run: (operation) => track(() => locked(operation)),
+  })
 
   async function stop(id: string, settle: () => Promise<void>) {
     // Adapters attest their child is stopped and have drained the recorder before this returns.
@@ -94,11 +105,19 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     await endWorkspaceLifecycle(client, descriptor)
     return locked(async () => {
       const current = await store.load(id)
-      if (await workspaceLifecycle(client, current) !== undefined) {
-        throw workspaceError("operation_indeterminate", "stop", "The lifecycle remains active after the end receipt.", true)
+      if ((await workspaceLifecycle(client, current)) !== undefined) {
+        throw workspaceError(
+          "operation_indeterminate",
+          "stop",
+          "The lifecycle remains active after the end receipt.",
+          true,
+        )
       }
       const stopped = {
-        ...current, phase: "stopped", lifecycle_ended: true, owner: { host: current.owner.host },
+        ...current,
+        phase: "stopped",
+        lifecycle_ended: true,
+        owner: { host: current.owner.host },
         stopped_source: stoppedSource,
       } as const
       const marker = current.owner.child === undefined ? current.owner_marker_hash : await markWorkspace(stopped)
@@ -110,23 +129,32 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
 
   const promote = (id: string) => {
     admission()
-    return track(() => locked(async () => {
-      const item = await store.load(id)
-      if (item.phase === "promoted") return { kind: "promoted", descriptor: item } as const
-      await healthy({ sessionId: item.session_id, cwd: item.sandbox_dir, workspaceId: id })
-      if (!item.lifecycle_ended || (item.phase !== "stopped" && item.phase !== "reviewing")) {
-        throw workspaceError("invalid_input", "promotion", "Only a settled workspace can be promoted; reconcile uncertain insertion manually.")
-      }
-      const liveness = await workspaceOwner(item, ownerProbe)
-      if (liveness !== "dead" && !(liveness === "live" && item.owner.host.pid === process.pid && item.owner.child === undefined)) {
-        throw workspaceError("ownership_mismatch", "promotion", "Workspace ownership or liveness is not verified.")
-      }
-      if (await workspaceLifecycle(client, item) !== undefined) {
-        throw workspaceError("invalid_input", "promotion", "Workspace lifecycle must be ended before promotion.")
-      }
-      await verifyNoInterruptedInsert()
-      return promoteWorkspace({ client, store, invalidate: options.invalidateContext }, item)
-    }))
+    return track(() =>
+      locked(async () => {
+        const item = await store.load(id)
+        if (item.phase === "promoted") return { kind: "promoted", descriptor: item } as const
+        await healthy({ sessionId: item.session_id, cwd: item.sandbox_dir, workspaceId: id })
+        if (!item.lifecycle_ended || (item.phase !== "stopped" && item.phase !== "reviewing")) {
+          throw workspaceError(
+            "invalid_input",
+            "promotion",
+            "Only a settled workspace can be promoted; reconcile uncertain insertion manually.",
+          )
+        }
+        const liveness = await workspaceOwner(item, ownerProbe)
+        if (
+          liveness !== "dead" &&
+          !(liveness === "live" && item.owner.host.pid === process.pid && item.owner.child === undefined)
+        ) {
+          throw workspaceError("ownership_mismatch", "promotion", "Workspace ownership or liveness is not verified.")
+        }
+        if ((await workspaceLifecycle(client, item)) !== undefined) {
+          throw workspaceError("invalid_input", "promotion", "Workspace lifecycle must be ended before promotion.")
+        }
+        await verifyNoInterruptedInsert()
+        return promoteWorkspace({ client, store, invalidate: options.invalidateContext }, item)
+      }),
+    )
   }
 
   const recordingLock: AtomicRecordingLock = async (request) => {
@@ -144,42 +172,68 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     acquireRecordingLock: recordingLock,
     prepare(request: AtomicWorkspaceRequest) {
       admission()
-      return track(() => locked(async () => {
-        await healthy({ cwd: request.cwd, sessionId: request.recorderSessionId ?? request.sessionId })
-        await verifyNoInterruptedInsert()
-        const result = await allocateWorkspace({ client, store, warn(message) {
-          if (!warnedCopy) options.warn(message)
-          warnedCopy = true
-        } }, request)
-        active.add(result.descriptor.workspace_id)
-        leases.schedule(result.descriptor.workspace_id, request.leaseSeconds)
-        return result
-      }))
+      return track(() =>
+        locked(async () => {
+          await healthy({ cwd: request.cwd, sessionId: request.recorderSessionId ?? request.sessionId })
+          await verifyNoInterruptedInsert()
+          const result = await allocateWorkspace(
+            {
+              client,
+              store,
+              warn(message) {
+                if (!warnedCopy) options.warn(message)
+                warnedCopy = true
+              },
+            },
+            request,
+          )
+          active.add(result.descriptor.workspace_id)
+          leases.schedule(result.descriptor.workspace_id, request.leaseSeconds)
+          return result
+        }),
+      )
     },
     adopt(id: string, request: AtomicWorkspaceAdoption) {
       admission()
-      return track(() => locked(async () => {
-        const result = await adoptWorkspace({ client, store, ownerProbe, admitWriter: async () => {
-          await healthy({ sessionId: request.sessionId, cwd: repository, workspaceId: id })
-          await verifyNoInterruptedInsert()
-        } }, id, request)
-        if (result.kind === "resumed") {
-          active.add(id)
-          leases.schedule(id, result.descriptor.lease_seconds)
-        }
-        return result
-      }))
+      return track(() =>
+        locked(async () => {
+          const result = await adoptWorkspace(
+            {
+              client,
+              store,
+              ownerProbe,
+              admitWriter: async () => {
+                await healthy({ sessionId: request.sessionId, cwd: repository, workspaceId: id })
+                await verifyNoInterruptedInsert()
+              },
+            },
+            id,
+            request,
+          )
+          if (result.kind === "resumed") {
+            active.add(id)
+            leases.schedule(id, result.descriptor.lease_seconds)
+          }
+          return result
+        }),
+      )
     },
     setChild(id: string, child: NonNullable<IsolationOwner["child"]>) {
       admission()
-      return track(() => locked(async () => {
-        const previous = await store.load(id)
-        if (previous.pending_adoption !== undefined || previous.phase !== "running" || previous.owner.host.pid !== process.pid) {
-          throw workspaceError("ownership_mismatch", "child owner", "Only the active owner can attach a child.")
-        }
-        const descriptor = { ...previous, owner: { ...previous.owner, child } }
-        return store.save({ ...descriptor, owner_marker_hash: await markWorkspace(descriptor) })
-      }))
+      return track(() =>
+        locked(async () => {
+          const previous = await store.load(id)
+          if (
+            previous.pending_adoption !== undefined ||
+            previous.phase !== "running" ||
+            previous.owner.host.pid !== process.pid
+          ) {
+            throw workspaceError("ownership_mismatch", "child owner", "Only the active owner can attach a child.")
+          }
+          const descriptor = { ...previous, owner: { ...previous.owner, child } }
+          return store.save({ ...descriptor, owner_marker_hash: await markWorkspace(descriptor) })
+        }),
+      )
     },
     stop(id: string, settle: () => Promise<void>) {
       admission()
@@ -187,11 +241,15 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     },
     promote,
     cleanup: (id: string) => track(() => locked(() => sweepWorkspace({ client, store, ownerProbe }, id, true))),
-    sweep: () => track(() => locked(async () => {
-      const result = []
-      for (const id of await store.ids()) result.push(await sweepWorkspace({ client, store, ownerProbe }, id, false))
-      return result
-    })),
+    sweep: () =>
+      track(() =>
+        locked(async () => {
+          const result = []
+          for (const id of await store.ids())
+            result.push(await sweepWorkspace({ client, store, ownerProbe }, id, false))
+          return result
+        }),
+      ),
     async shutdown(settle: (id: string) => Promise<void>) {
       closing = true
       leases.close()

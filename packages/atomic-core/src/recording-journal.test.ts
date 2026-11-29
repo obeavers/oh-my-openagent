@@ -14,15 +14,29 @@ test("restart never replays an uncertain head and replays its followers in order
     // given
     const path = join(cwd, "recording.sqlite")
     const session = {
-      sessionId: "work", generation: 1, agent: "pi", cwd, checkout: cwd, repository: cwd, owner: "omo", timeoutMs: 1000,
+      sessionId: "work",
+      generation: 1,
+      agent: "pi",
+      cwd,
+      checkout: cwd,
+      repository: cwd,
+      owner: "omo",
+      timeoutMs: 1000,
     } satisfies AtomicRecordingSession
     const original = await openAtomicRecordingJournal(path)
     let fail = true
-    const replay = createReplaySpawn(({ args }) => args[1] === "status"
-      ? exited(readFixture("agent-status-session-json.txt"))
-      : fail ? exited("", 4, "uncertain") : exited(""))
+    const replay = createReplaySpawn(({ args }) =>
+      args[1] === "status"
+        ? exited(readFixture("agent-status-session-json.txt"))
+        : fail
+          ? exited("", 4, "uncertain")
+          : exited(""),
+    )
     const client = createAtomicClient({
-      executable: "atomic", environment: {}, version: { major: 0, minor: 22, patch: 1, text: "0.22.1" }, spawn: replay.spawn,
+      executable: "atomic",
+      environment: {},
+      version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
+      spawn: replay.spawn,
     })
     const options = { client, acquireLock: async () => () => {}, warn: () => {}, invalidateContext: () => {} }
     const first = createAtomicRecordingCoordinator({ ...options, journal: original })
@@ -51,7 +65,9 @@ test("restart never replays an uncertain head and replays its followers in order
 
       // then
       expect(replay.requests.filter(({ args }) => args[1] === "hooks").map(({ args }) => args[3])).toEqual([
-        "session-start", "user-prompt", "stop",
+        "session-start",
+        "user-prompt",
+        "stop",
       ])
       expect(journal.entries(cwd)).toEqual([])
     } finally {

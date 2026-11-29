@@ -4,7 +4,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
 import {
-  createAtomicClient, createAtomicContextService, openAtomicRecordingJournal, type AtomicSpawnOutcome,
+  createAtomicClient,
+  createAtomicContextService,
+  openAtomicRecordingJournal,
+  type AtomicSpawnOutcome,
 } from "@oh-my-opencode/atomic-core"
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
@@ -17,16 +20,19 @@ describe("Atomic recording ownership in Senpi", () => {
     { loaded: ["/agent/extensions/atomic-hooks.ts"], owner: "external" },
     { loaded: ["/agent/extensions/atomic-unrecognized.ts"], owner: "unavailable" },
     { loaded: ["/agent/extensions/atomic-hooks.ts", "/repo/extensions/atomic-hooks.ts"], owner: "unavailable" },
-  ])("#given Pi hook installation #when resolving live inventory $loaded #then ownership is $owner", ({ loaded, owner }) => {
-    // given
-    const installed = ["pi"]
+  ])(
+    "#given Pi hook installation #when resolving live inventory $loaded #then ownership is $owner",
+    ({ loaded, owner }) => {
+      // given
+      const installed = ["pi"]
 
-    // when
-    const resolved = atomicRecordingOwner("auto", installed, loaded)
+      // when
+      const resolved = atomicRecordingOwner("auto", installed, loaded)
 
-    // then
-    expect(resolved).toBe(owner)
-  })
+      // then
+      expect(resolved).toBe(owner)
+    },
+  )
 })
 
 test.each([
@@ -47,7 +53,9 @@ test.each([
     const dispatched: string[] = []
     const success = { kind: "exited", exitCode: 0, stdout: "", stderr: "" } as const
     const client = createAtomicClient({
-      executable: "atomic", environment: {}, version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
+      executable: "atomic",
+      environment: {},
+      version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
       spawn: async ({ args, signal }) => {
         dispatched.push(args[3] ?? "missing verb")
         if (args[3] !== "session-start" || signal === undefined) return success
@@ -65,19 +73,27 @@ test.each([
     pi.cwd = cwd
     const noOp = () => undefined
     const recorder = registerPiRecording(pi, {
-      client, context: createAtomicContextService({ client, policy: OmoAtomicSettingsSchema.parse({}).context, warn: noOp }),
+      client,
+      context: createAtomicContextService({ client, policy: OmoAtomicSettingsSchema.parse({}).context, warn: noOp }),
       logger: { info: noOp, warn: noOp, error: noOp },
-      checkout: cwd, repository: cwd, timeoutMs: 10_000, journal, resolveOwner: () => "omo",
+      checkout: cwd,
+      repository: cwd,
+      timeoutMs: 10_000,
+      journal,
+      resolveOwner: () => "omo",
     })
     const surface = {
-      cwd, agentDir: cwd, sessionManager: { getSessionId: () => "old", getEntries: () => [], getBranch: () => [] },
+      cwd,
+      agentDir: cwd,
+      sessionManager: { getSessionId: () => "old", getEntries: () => [], getBranch: () => [] },
     }
     await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, surface)
     const signal = await started.promise
     jest.useFakeTimers()
 
     // when the host shuts down the session and its drain window expires
-    shutdown = pi.dispatch("session_shutdown", { type: "session_shutdown", reason, ...(closed ? { closed } : {}) }, surface)
+    shutdown = pi
+      .dispatch("session_shutdown", { type: "session_shutdown", reason, ...(closed ? { closed } : {}) }, surface)
       .then(() => recorder.finish())
     jest.advanceTimersByTime(budget - 1)
     expect(signal.aborted).toBe(false)
@@ -90,7 +106,8 @@ test.each([
     const reopened = await openAtomicRecordingJournal(path)
     try {
       expect(reopened.entries(cwd).map(({ event, state }) => [event.verb, state])).toEqual([
-        ["session-start", "in_flight"], ["session-end", "queued"],
+        ["session-start", "in_flight"],
+        ["session-end", "queued"],
       ])
     } finally {
       reopened.close()

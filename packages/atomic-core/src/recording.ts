@@ -81,7 +81,8 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
   async function dispatch(lane: Lane, work: Work, deadline: number) {
     const { session, event } = work
     const remaining = () => Math.floor(deadline - performance.now())
-    const lockTimeout = () => new AtomicError("lock_timeout", { operation: "recording lock", sideEffectsPossible: false })
+    const lockTimeout = () =>
+      new AtomicError("lock_timeout", { operation: "recording lock", sideEffectsPossible: false })
     const timeoutMs = remaining()
     if (timeoutMs <= 0) throw lockTimeout()
     const release = await options.acquireLock({
@@ -95,9 +96,12 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       if (dispatchBudget <= 0) throw lockTimeout()
       if (journal !== undefined && work.id !== undefined) {
         switch (journal.claim(work.id)) {
-          case "acknowledged": return true
-          case "blocked": throw new AtomicError("lock_timeout", { operation: "recording journal head", sideEffectsPossible: false })
-          case "claimed": break
+          case "acknowledged":
+            return true
+          case "blocked":
+            throw new AtomicError("lock_timeout", { operation: "recording journal head", sideEffectsPossible: false })
+          case "claimed":
+            break
         }
       }
       lane.inFlight = work
@@ -122,7 +126,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       while (!shutdown.signal.aborted) {
         const work = lane.queue[0]
         if (work === undefined || lane.inFlight !== undefined) return
-        if (!await runHead(lane, work)) return
+        if (!(await runHead(lane, work))) return
         if (shutdown.signal.aborted) return
         lane.queue.shift()
         lane.inFlight = undefined
@@ -194,7 +198,12 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       lane.queue.push(entry)
       if (entry.state === "in_flight" && lane.queue[0] === entry) {
         lane.inFlight = entry
-        lane.failure = { error: new AtomicError("operation_indeterminate", { operation: "retained recording", sideEffectsPossible: true }) }
+        lane.failure = {
+          error: new AtomicError("operation_indeterminate", {
+            operation: "retained recording",
+            sideEffectsPossible: true,
+          }),
+        }
         options.warn({ session: entry.session, error: lane.failure.error })
       }
     }
@@ -207,7 +216,11 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     const lane = lanes.get(key)
     if (lane !== undefined && lane.current.session.generation >= session.generation) return false
     const current: RecordingSessionState = {
-      session, seen: new Set(), started: false, retired: false, correlation: "complete",
+      session,
+      seen: new Set(),
+      started: false,
+      retired: false,
+      correlation: "complete",
     }
     if (lane === undefined) lanes.set(key, { current, queue: [] })
     else lane.current = current
@@ -244,17 +257,29 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
   function drain(timeoutMs = DRAIN_TIMEOUT_MS): Promise<readonly AtomicPendingRecording[]> {
     closing = true
     draining ??= new Promise((resolve, reject) => {
-      const pending = () => [...lanes.values()].flatMap((lane) => lane.queue.map((work): AtomicPendingRecording => ({
-          ...work,
-          state: lane.inFlight === work ? "in_flight" : "queued",
-        })))
-      const deadline = setTimeout(() => {
-        resolve(pending())
-        shutdown.abort()
-      }, Math.min(timeoutMs, DRAIN_TIMEOUT_MS))
+      const pending = () =>
+        [...lanes.values()].flatMap((lane) =>
+          lane.queue.map((work): AtomicPendingRecording => ({
+            ...work,
+            state: lane.inFlight === work ? "in_flight" : "queued",
+          })),
+        )
+      const deadline = setTimeout(
+        () => {
+          resolve(pending())
+          shutdown.abort()
+        },
+        Math.min(timeoutMs, DRAIN_TIMEOUT_MS),
+      )
       void Promise.all([...lanes.values()].map((lane) => lane.worker)).then(
-        () => { clearTimeout(deadline); resolve(pending()) },
-        (error: unknown) => { clearTimeout(deadline); reject(error) },
+        () => {
+          clearTimeout(deadline)
+          resolve(pending())
+        },
+        (error: unknown) => {
+          clearTimeout(deadline)
+          reject(error)
+        },
       )
     })
     return draining
@@ -268,16 +293,20 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       const lane = lanes.get(keyOf(session))
       if (lane === undefined || lane.current.session.generation !== session.generation) return false
       await lane.worker
-      return lane.current.session.generation === session.generation && lane.queue.length === 0 &&
-        lane.failure === undefined
+      return (
+        lane.current.session.generation === session.generation && lane.queue.length === 0 && lane.failure === undefined
+      )
     },
     drain,
     failure: (repository: string, sessionId: string) => lanes.get(keyOf({ repository, sessionId }))?.failure,
     async isHealthy(scope: Pick<AtomicRecordingSession, "repository" | "sessionId" | "cwd" | "agent">) {
       const lane = lanes.get(keyOf(scope))
       if (lane !== undefined && !closing && lane.inFlight !== undefined && lane.failure !== undefined) start(lane)
-      return lane?.failure === undefined && options.client.agentStatus !== undefined &&
+      return (
+        lane?.failure === undefined &&
+        options.client.agentStatus !== undefined &&
         checkAtomicRecordingHealth({ agentStatus: options.client.agentStatus }, scope)
+      )
     },
     correlation: (key: RecordingKey) => {
       const current = lanes.get(keyOf(key))?.current

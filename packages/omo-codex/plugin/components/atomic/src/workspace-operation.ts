@@ -5,19 +5,32 @@ import { isAbsolute, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as z from "zod"
 import {
-  AtomicError, AtomicWorkspaceDescriptorSchema, checkAtomicRecordingHealth, createAtomicWorkspaceService, type AtomicWorkspaceDescriptor,
+  AtomicError,
+  AtomicWorkspaceDescriptorSchema,
+  checkAtomicRecordingHealth,
+  createAtomicWorkspaceService,
+  type AtomicWorkspaceDescriptor,
 } from "../../../../../atomic-core/src/index"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
 import { capability, startManagedCodex } from "./managed-codex"
-import { codexManagedRecordingReceipts, createLaunchReceipt, readLaunchReceipt, recordManagedHook } from "./managed-recording"
+import {
+  codexManagedRecordingReceipts,
+  createLaunchReceipt,
+  readLaunchReceipt,
+  recordManagedHook,
+} from "./managed-recording"
 import { probeCodexAtomic } from "./runtime-probe"
 import { runAtomicHook } from "./runtime"
 import { ownsWorkspaceSession, workspaceOwnerSession } from "./workspace-owner"
 
 const owner = {
   team: z.uuid(),
-  member: z.string().min(1).max(128).regex(/^[^\u0000-\u001f\u007f]+$/),
+  member: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[^\u0000-\u001f\u007f]+$/),
 }
 const teamLock = {
   ...owner,
@@ -27,11 +40,16 @@ const request = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("policy") }),
   z.strictObject({ operation: z.literal("validate"), ...owner, descriptor: AtomicWorkspaceDescriptorSchema }),
   z.strictObject({
-    operation: z.literal("run"), ...teamLock, intent: z.string().min(1).max(256),
-    prompt: z.string().min(1).max(32768), transport: z.enum(["codex_app", "multi_agent_v2"]),
+    operation: z.literal("run"),
+    ...teamLock,
+    intent: z.string().min(1).max(256),
+    prompt: z.string().min(1).max(32768),
+    transport: z.enum(["codex_app", "multi_agent_v2"]),
   }),
   z.strictObject({
-    operation: z.enum(["inspect", "promote", "cleanup"]), ...teamLock, descriptor: AtomicWorkspaceDescriptorSchema,
+    operation: z.enum(["inspect", "promote", "cleanup"]),
+    ...teamLock,
+    descriptor: AtomicWorkspaceDescriptorSchema,
   }),
 ])
 
@@ -51,18 +69,22 @@ async function holdsTeamLock(input: { team: string; teamDir: string }) {
 }
 
 function readyDescriptor(value: AtomicWorkspaceDescriptor, actual: AtomicWorkspaceDescriptor) {
-  if (actual.workspace_id !== value.workspace_id || actual.session_id !== value.session_id ||
-      actual.sandbox_dir !== value.sandbox_dir || actual.view !== value.view ||
-      actual.repository_root !== value.repository_root || actual.executor !== "codex") {
+  if (
+    actual.workspace_id !== value.workspace_id ||
+    actual.session_id !== value.session_id ||
+    actual.sandbox_dir !== value.sandbox_dir ||
+    actual.view !== value.view ||
+    actual.repository_root !== value.repository_root ||
+    actual.executor !== "codex"
+  ) {
     throw new AtomicError("ownership_mismatch", { operation: "Codex workspace", sideEffectsPossible: false })
   }
 }
 
-export async function runWorkspace(
-  raw: unknown, allocated: (descriptor: AtomicWorkspaceDescriptor) => Promise<void>,
-) {
+export async function runWorkspace(raw: unknown, allocated: (descriptor: AtomicWorkspaceDescriptor) => Promise<void>) {
   const parsed = request.safeParse(raw)
-  if (!parsed.success) throw new AtomicError("invalid_input", { operation: "Codex workspace", sideEffectsPossible: false })
+  if (!parsed.success)
+    throw new AtomicError("invalid_input", { operation: "Codex workspace", sideEffectsPossible: false })
   const input = parsed.data
   if (input.operation === "validate") {
     assertWorkspaceOwner(input)
@@ -73,7 +95,7 @@ export async function runWorkspace(
   if (input.operation === "run" && input.transport !== "codex_app") {
     throw capability("MultiAgentV2 cannot launch members with an explicit sandbox cwd; select Git explicitly.")
   }
-  if (!await holdsTeamLock(input)) {
+  if (!(await holdsTeamLock(input))) {
     throw new AtomicError("ownership_mismatch", { operation: "Codex team lock", sideEffectsPossible: false })
   }
   const cwd = await realpath(process.cwd())
@@ -83,22 +105,37 @@ export async function runWorkspace(
     throw new AtomicError("unauthorized", { operation: "Codex workspace", sideEffectsPossible: false })
   }
   const repository = await realpath(probe.repositoryRoot)
-  const recorderEligible = policy.settings.recording.enabled && policy.settings.recording.owner !== "external" &&
-    probe.capabilities.recording && !probe.hookInstalledAgents.includes("codex")
+  const recorderEligible =
+    policy.settings.recording.enabled &&
+    policy.settings.recording.owner !== "external" &&
+    probe.capabilities.recording &&
+    !probe.hookInstalledAgents.includes("codex")
   const service = await createAtomicWorkspaceService({
-    home: homedir(), authorization: probe,
+    home: homedir(),
+    authorization: probe,
     recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
       if (!recorderEligible) return false
-      const receipts = workspaceId === undefined ? [] : (await codexManagedRecordingReceipts(repository))
-        .filter((receipt) => receipt.workspace === workspaceId)
-      if (workspaceId !== undefined && receipts.length !== 1 || receipts.some((receipt) => receipt.pending !== undefined)) return false
-      return checkAtomicRecordingHealth(probe.client, { cwd, agent: "codex", sessionId: receipts[0]?.session ?? sessionId })
+      const receipts =
+        workspaceId === undefined
+          ? []
+          : (await codexManagedRecordingReceipts(repository)).filter((receipt) => receipt.workspace === workspaceId)
+      if (
+        (workspaceId !== undefined && receipts.length !== 1) ||
+        receipts.some((receipt) => receipt.pending !== undefined)
+      )
+        return false
+      return checkAtomicRecordingHealth(probe.client, {
+        cwd,
+        agent: "codex",
+        sessionId: receipts[0]?.session ?? sessionId,
+      })
     },
-    invalidateContext: () => undefined, warn: (message) => process.stderr.write(`${message}\n`),
+    invalidateContext: () => undefined,
+    warn: (message) => process.stderr.write(`${message}\n`),
     ownerProbe: {
       async pidAlive(pid, start) {
         // Require the same durable team and active lock holder before answering for its Core owner.
-        return await holdsTeamLock(input) ? processOwnerProbe.pidAlive(pid, start) : "unknown"
+        return (await holdsTeamLock(input)) ? processOwnerProbe.pidAlive(pid, start) : "unknown"
       },
     },
   })
@@ -124,8 +161,13 @@ export async function runWorkspace(
     await inventory.close()
   }
   const { descriptor, cwd: sandbox } = await service.prepare({
-    cwd: repository, sourceView: probe.currentView, targetView: probe.currentView,
-    sessionId: workspaceOwnerSession(input, nonce), executor: "codex", workItem: input.intent, leaseSeconds: 86400,
+    cwd: repository,
+    sourceView: probe.currentView,
+    targetView: probe.currentView,
+    sessionId: workspaceOwnerSession(input, nonce),
+    executor: "codex",
+    workItem: input.intent,
+    leaseSeconds: 86400,
   })
   await allocated(descriptor)
   const codex = startManagedCodex({ cwd: sandbox, nonce, bundle })
@@ -137,8 +179,13 @@ export async function runWorkspace(
     await service.setChild(descriptor.workspace_id, { kind: "process", pid: codex.pid })
     thread = await codex.open(sandbox)
     await createLaunchReceipt({
-      team: input.team, member: input.member, workspace: descriptor.workspace_id, nonce,
-      cwd: sandbox, repository, session: thread,
+      team: input.team,
+      member: input.member,
+      workspace: descriptor.workspace_id,
+      nonce,
+      cwd: sandbox,
+      repository,
+      session: thread,
     })
     turn = await codex.turn(thread, `${input.prompt}\n\nYour assigned working directory is ${sandbox}.`)
   } finally {
@@ -148,16 +195,29 @@ export async function runWorkspace(
   const stopped = await service.stop(descriptor.workspace_id, async () => {
     const receipt = await readLaunchReceipt(thread)
     const status = await probe.client.status({ cwd: descriptor.sandbox_dir })
-    if (!receipt || receipt.nonce !== nonce || receipt.workspace !== descriptor.workspace_id ||
-        receipt.pending || receipt.stoppedTurn !== turn || !status.clean || status.entries.length ||
-        status.view !== descriptor.view || await realpath(status.repository_root) !== descriptor.sandbox_dir) {
-      throw capability(`The Codex member is not settled: its Stop receipt or clean sandbox is missing. Hook events: ${JSON.stringify(codex.events)}`)
+    if (
+      !receipt ||
+      receipt.nonce !== nonce ||
+      receipt.workspace !== descriptor.workspace_id ||
+      receipt.pending ||
+      receipt.stoppedTurn !== turn ||
+      !status.clean ||
+      status.entries.length ||
+      status.view !== descriptor.view ||
+      (await realpath(status.repository_root)) !== descriptor.sandbox_dir
+    ) {
+      throw capability(
+        `The Codex member is not settled: its Stop receipt or clean sandbox is missing. Hook events: ${JSON.stringify(codex.events)}`,
+      )
     }
     // Some app-server builds do not run SessionEnd on archive. We own this
     // server and know it has closed. The recorder receipt deduplicates a native end.
     const end = {
-      hook_event_name: "SessionEnd", session_id: thread, cwd: descriptor.sandbox_dir,
-      transcript_path: null, reason: "other",
+      hook_event_name: "SessionEnd",
+      session_id: thread,
+      cwd: descriptor.sandbox_dir,
+      transcript_path: null,
+      reason: "other",
     } as const
     await recordManagedHook(end, policy, nonce)
     const ended = await readLaunchReceipt(thread)

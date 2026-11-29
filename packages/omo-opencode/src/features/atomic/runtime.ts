@@ -18,15 +18,30 @@ import {
   type AtomicWorkspaceService,
 } from "@oh-my-opencode/atomic-core"
 import { homedir } from "node:os"
-import { OmoAtomicSettingsSchema, type OmoAtomicSettings, type OmoAtomicSettingsLayer } from "@oh-my-opencode/omo-config-core"
+import {
+  OmoAtomicSettingsSchema,
+  type OmoAtomicSettings,
+  type OmoAtomicSettingsLayer,
+} from "@oh-my-opencode/omo-config-core"
 import { log } from "../../shared/logger"
 import { readIntentAssignment, saveIntentAssignment } from "./session-state"
 import type { PluginContext } from "../../plugin/types"
 import { findInstalledOpenCodeRecorder, openCodeRecordingOwner } from "./recorder-inventory"
 
 const ENV_KEYS = [
-  "HOME", "USERPROFILE", "PATH", "Path", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP",
-  "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+  "HOME",
+  "USERPROFILE",
+  "PATH",
+  "Path",
+  "LANG",
+  "LC_ALL",
+  "TMPDIR",
+  "TEMP",
+  "TMP",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_STATE_HOME",
 ] as const
 
 export type ActiveAtomicRuntime = {
@@ -34,7 +49,10 @@ export type ActiveAtomicRuntime = {
   readonly ready: Extract<AtomicProbe, { kind: "ready" }>
   readonly settings: OmoAtomicSettings
   readonly context: AtomicContextService
-  readonly scope: (cwd: string, signal?: AbortSignal) => Promise<AtomicContextScope & { workspace?: AtomicWorkspaceDescriptor }>
+  readonly scope: (
+    cwd: string,
+    signal?: AbortSignal,
+  ) => Promise<AtomicContextScope & { workspace?: AtomicWorkspaceDescriptor }>
   readonly workspaceService: () => Promise<AtomicWorkspaceService>
   readonly workspaceActive: boolean
   readonly recordingJournal: () => ReturnType<typeof openAtomicRecordingJournal>
@@ -43,7 +61,10 @@ export type ActiveAtomicRuntime = {
   readonly leaseSeconds: number
   readonly isSandbox: boolean
   readonly checkoutRoot: string
-  readonly recordingOwner: (client: PluginContext["client"], cwd: string) => Promise<ReturnType<typeof openCodeRecordingOwner>>
+  readonly recordingOwner: (
+    client: PluginContext["client"],
+    cwd: string,
+  ) => Promise<ReturnType<typeof openCodeRecordingOwner>>
   readonly sessionOperations: (sessionId: string) => Promise<ReturnType<typeof createAtomicOperations>>
   readonly mutationRefusal: AtomicErrorCode | undefined
   readonly displaceGit: boolean
@@ -51,7 +72,8 @@ export type ActiveAtomicRuntime = {
   readonly forgetSession: (sessionId: string) => void
 }
 
-export type OpenCodeAtomicRuntime = ActiveAtomicRuntime | { readonly kind: "uninitialized"; readonly error: AtomicError }
+export type OpenCodeAtomicRuntime =
+  ActiveAtomicRuntime | { readonly kind: "uninitialized"; readonly error: AtomicError }
 
 export function atomicProcessOptions(): Pick<AtomicProbeOptions, "environment" | "platform" | "spawn"> {
   const environment: Record<string, string> = {}
@@ -64,12 +86,16 @@ export function atomicProcessOptions(): Pick<AtomicProbeOptions, "environment" |
 
 /** `layer` is read only from the post-authorization plugin config. */
 export async function createOpenCodeAtomicRuntime(
-  cwd: string, layer: OmoAtomicSettingsLayer | undefined, recordingHookEnabled = true,
+  cwd: string,
+  layer: OmoAtomicSettingsLayer | undefined,
+  recordingHookEnabled = true,
 ): Promise<OpenCodeAtomicRuntime | undefined> {
   if (layer?.enabled !== true) return undefined
   const settings = OmoAtomicSettingsSchema.parse(layer)
   const ready = await probeAtomic({
-    cwd, policy: { authorized: true, settings }, ...atomicProcessOptions(),
+    cwd,
+    policy: { authorized: true, settings },
+    ...atomicProcessOptions(),
   })
   if (ready.kind !== "ready") {
     if (ready.kind !== "unavailable") return undefined
@@ -89,33 +115,43 @@ export async function createOpenCodeAtomicRuntime(
   const operations = new Map<string, Promise<ReturnType<typeof createAtomicOperations>>>()
   let service: Promise<AtomicWorkspaceService> | undefined
   let journal: ReturnType<typeof openAtomicRecordingJournal> | undefined
-  const recordingJournal = () => journal ??= openAtomicRecordingJournal(atomicRecordingJournalPath("opencode"))
+  const recordingJournal = () => (journal ??= openAtomicRecordingJournal(atomicRecordingJournalPath("opencode")))
   const recordingHealth = new Map<string, (sessionId: string, cwd: string) => Promise<boolean>>()
-  const workspaceService = () => service ??= createAtomicWorkspaceService({
-    authorization: { ...ready, repositoryRoot },
-    home,
-    recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
-      if (!settings.recording.enabled || !recordingHookEnabled) return false
-      const scope = { cwd, agent: "opencode", sessionId, view: workspaceId } as const
-      const check = recordingHealth.get(sessionId) ?? recordingHealth.get(repositoryRoot)
-      if (!(check === undefined || workspaceId !== undefined
-        ? await checkAtomicRecordingHealth(client, scope) : await check(sessionId, cwd))) return false
-      return !(await recordingJournal()).entries(repositoryRoot).some((entry) =>
-        workspaceId === undefined
-          ? entry.session.sessionId === sessionId && entry.state === "in_flight" && !entry.dispatchingHere
-          : entry.session.checkout === cwd,
-      )
-    },
-    invalidateContext: context.invalidate,
-    warn: (message) => log("[atomic] OpenCode workspace", { message }),
-  })
+  const workspaceService = () =>
+    (service ??= createAtomicWorkspaceService({
+      authorization: { ...ready, repositoryRoot },
+      home,
+      recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
+        if (!settings.recording.enabled || !recordingHookEnabled) return false
+        const scope = { cwd, agent: "opencode", sessionId, view: workspaceId } as const
+        const check = recordingHealth.get(sessionId) ?? recordingHealth.get(repositoryRoot)
+        if (
+          !(check === undefined || workspaceId !== undefined
+            ? await checkAtomicRecordingHealth(client, scope)
+            : await check(sessionId, cwd))
+        )
+          return false
+        return !(await recordingJournal())
+          .entries(repositoryRoot)
+          .some((entry) =>
+            workspaceId === undefined
+              ? entry.session.sessionId === sessionId && entry.state === "in_flight" && !entry.dispatchingHere
+              : entry.session.checkout === cwd,
+          )
+      },
+      invalidateContext: context.invalidate,
+      warn: (message) => log("[atomic] OpenCode workspace", { message }),
+    }))
 
   async function scope(directory: string, signal?: AbortSignal) {
     const resolved = await resolveAtomicWorkspaceForCwd({ home, cwd: directory, client })
     if (resolved.kind === "registered" && resolved.descriptor.repository_root === repositoryRoot) {
       return {
-        cwd: directory, repository: repositoryRoot, view: resolved.status.view,
-        needsReindex: resolved.status.needs_reindex, workspace: resolved.descriptor,
+        cwd: directory,
+        repository: repositoryRoot,
+        view: resolved.status.view,
+        needsReindex: resolved.status.needs_reindex,
+        workspace: resolved.descriptor,
       }
     }
     if (resolved.kind === "registered" || resolved.sandbox) {
@@ -140,24 +176,43 @@ export async function createOpenCodeAtomicRuntime(
   }
 
   const mutationRefusal: AtomicErrorCode | undefined = !ready.capabilities.mutations
-    ? process.platform === "win32" ? "unsupported_platform" : "version_unsupported"
-    : ready.identity === "missing" ? "identity_missing" : undefined
+    ? process.platform === "win32"
+      ? "unsupported_platform"
+      : "version_unsupported"
+    : ready.identity === "missing"
+      ? "identity_missing"
+      : undefined
 
   const isolation = readTeamIsolation(settings)
   return {
-    kind: "active" as const, ready: { ...ready, repositoryRoot }, settings, context, scope, sessionOperations, mutationRefusal,
-    workspaceService, recordingJournal, recordingHealth: (key, check) => { recordingHealth.set(key, check) },
-    leaseSeconds: isolation.leaseSeconds, isSandbox: binding.kind === "registered",
+    kind: "active" as const,
+    ready: { ...ready, repositoryRoot },
+    settings,
+    context,
+    scope,
+    sessionOperations,
+    mutationRefusal,
+    workspaceService,
+    recordingJournal,
+    recordingHealth: (key, check) => {
+      recordingHealth.set(key, check)
+    },
+    leaseSeconds: isolation.leaseSeconds,
+    isSandbox: binding.kind === "registered",
     checkoutRoot: binding.kind === "registered" ? binding.descriptor.sandbox_dir : repositoryRoot,
     teamIsolation: isolation.enabled,
-    workspaceActive: isolation.enabled && settings.recording.enabled && recordingHookEnabled && mutationRefusal === undefined,
+    workspaceActive:
+      isolation.enabled && settings.recording.enabled && recordingHookEnabled && mutationRefusal === undefined,
     async recordingOwner(hostClient, directory) {
-      const host = await hostClient.config.get({
-        query: { directory }, signal: AbortSignal.timeout(1000),
-      }).catch(() => undefined)
+      const host = await hostClient.config
+        .get({
+          query: { directory },
+          signal: AbortSignal.timeout(1000),
+        })
+        .catch(() => undefined)
       return openCodeRecordingOwner({
         preference: settings.recording.owner,
-        registered: host?.data === undefined ? undefined : host.data.plugin ?? [],
+        registered: host?.data === undefined ? undefined : (host.data.plugin ?? []),
         installed: ready.hookInstalledAgents,
         installedFiles: findInstalledOpenCodeRecorder(directory),
       })
@@ -171,9 +226,11 @@ export async function createOpenCodeAtomicRuntime(
   }
 }
 
-function readTeamIsolation(settings: OmoAtomicSettings & {
-  readonly isolation?: { readonly enabled?: boolean; readonly teams?: boolean; readonly lease_seconds?: number }
-}) {
+function readTeamIsolation(
+  settings: OmoAtomicSettings & {
+    readonly isolation?: { readonly enabled?: boolean; readonly teams?: boolean; readonly lease_seconds?: number }
+  },
+) {
   return {
     enabled: settings.isolation?.enabled !== false && settings.isolation?.teams !== false,
     leaseSeconds: settings.isolation?.lease_seconds ?? 86_400,

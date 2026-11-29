@@ -8,40 +8,50 @@ import { AtomicError } from "./errors"
 import type { AtomicPendingRecording, AtomicRecordingJournal } from "./recording"
 import { openAtomicDatabase } from "./sqlite"
 
-const Event = z.discriminatedUnion("agent", [
-  z.object({ agent: z.literal("pi"), verb: z.enum(ATOMIC_HOOK_VERBS.pi) }),
-  z.object({ agent: z.literal("opencode"), verb: z.enum(ATOMIC_HOOK_VERBS.opencode) }),
-  z.object({ agent: z.literal("codex"), verb: z.enum(ATOMIC_HOOK_VERBS.codex) }),
-]).and(z.object({
-  payload: z.record(z.string(), z.unknown()),
-  turnId: z.string().optional(),
-  toolCallId: z.string().optional(),
-}))
+const Event = z
+  .discriminatedUnion("agent", [
+    z.object({ agent: z.literal("pi"), verb: z.enum(ATOMIC_HOOK_VERBS.pi) }),
+    z.object({ agent: z.literal("opencode"), verb: z.enum(ATOMIC_HOOK_VERBS.opencode) }),
+    z.object({ agent: z.literal("codex"), verb: z.enum(ATOMIC_HOOK_VERBS.codex) }),
+  ])
+  .and(
+    z.object({
+      payload: z.record(z.string(), z.unknown()),
+      turnId: z.string().optional(),
+      toolCallId: z.string().optional(),
+    }),
+  )
 
-const Pending = z.object({
-  session: z.object({
-    agent: z.enum(["pi", "opencode", "codex"]),
-    generation: z.number().int(),
-    sessionId: z.string().min(1),
-    cwd: z.string().min(1),
-    checkout: z.string().min(1),
-    repository: z.string().min(1),
-    timeoutMs: z.number().int().positive(),
-    owner: z.literal("omo"),
-  }),
-  event: Event,
-  state: z.enum(["queued", "in_flight"]),
-}).refine(({ session, event }) =>
-  session.agent === event.agent && session.sessionId === event.payload.session_id,
-)
+const Pending = z
+  .object({
+    session: z.object({
+      agent: z.enum(["pi", "opencode", "codex"]),
+      generation: z.number().int(),
+      sessionId: z.string().min(1),
+      cwd: z.string().min(1),
+      checkout: z.string().min(1),
+      repository: z.string().min(1),
+      timeoutMs: z.number().int().positive(),
+      owner: z.literal("omo"),
+    }),
+    event: Event,
+    state: z.enum(["queued", "in_flight"]),
+  })
+  .refine(({ session, event }) => session.agent === event.agent && session.sessionId === event.payload.session_id)
 
 const Row = z.object({
-  id: z.number().int().positive(), state: Pending.shape.state, data: z.string(), owner: z.number().nullable(),
+  id: z.number().int().positive(),
+  state: Pending.shape.state,
+  data: z.string(),
+  owner: z.number().nullable(),
 })
 
 function decode(row: unknown) {
   const { id, state, data, owner } = Row.parse(row)
-  const pending: AtomicPendingRecording = Pending.parse({ ...z.record(z.string(), z.unknown()).parse(JSON.parse(data)), state })
+  const pending: AtomicPendingRecording = Pending.parse({
+    ...z.record(z.string(), z.unknown()).parse(JSON.parse(data)),
+    state,
+  })
   return { id, ...pending, dispatchingHere: owner === process.pid }
 }
 
@@ -76,21 +86,27 @@ export async function openAtomicRecordingJournal(path: string, legacy: string | 
       CREATE TABLE IF NOT EXISTS imported (path TEXT PRIMARY KEY);
     `)
     const add = db.prepare("INSERT INTO pending(repository, session, state, data) VALUES (?, ?, ?, ?)")
-    const append = (entry: AtomicPendingRecording) => Number(add.run(
-      entry.session.repository, entry.session.sessionId, entry.state, JSON.stringify(entry),
-    ).lastInsertRowid)
+    const append = (entry: AtomicPendingRecording) =>
+      Number(
+        add.run(entry.session.repository, entry.session.sessionId, entry.state, JSON.stringify(entry)).lastInsertRowid,
+      )
     const seen = db.prepare("SELECT path FROM imported WHERE path = ?")
     const remember = db.prepare("INSERT INTO imported VALUES (?)")
-    const files = legacy === null ? [] : (await readdir(legacy, { withFileTypes: true }).catch((error: unknown) => {
-      if (absent(error)) return []
-      throw error
-    })).filter((file) =>
-      file.isFile() && /^[0-9a-f-]{36}\.json$/.test(file.name),
+    const files =
+      legacy === null
+        ? []
+        : (
+            await readdir(legacy, { withFileTypes: true }).catch((error: unknown) => {
+              if (absent(error)) return []
+              throw error
+            })
+          ).filter((file) => file.isFile() && /^[0-9a-f-]{36}\.json$/.test(file.name))
+    const batches = await Promise.all(
+      files.map(async ({ name }) => {
+        const file = join(legacy ?? dirname(path), name)
+        return { file, order: (await stat(file)).mtimeMs }
+      }),
     )
-    const batches = await Promise.all(files.map(async ({ name }) => {
-      const file = join(legacy ?? dirname(path), name)
-      return { file, order: (await stat(file)).mtimeMs }
-    }))
     for (const { file } of batches.sort((a, b) => a.order - b.order || a.file.localeCompare(b.file))) {
       if (seen.get(file)) continue
       const entries = z.array(Pending).parse(JSON.parse(await readFile(file, "utf8")))
@@ -118,9 +134,11 @@ export async function openAtomicRecordingJournal(path: string, legacy: string | 
     const discard = db.prepare("DELETE FROM pending WHERE id = ? AND state = 'in_flight' AND owner IS ?")
     const journal = {
       append,
-      entries: (repository: string) => db.prepare(
-        "SELECT id, state, data, owner FROM pending WHERE repository = ? ORDER BY id",
-      ).all(repository).map(decode),
+      entries: (repository: string) =>
+        db
+          .prepare("SELECT id, state, data, owner FROM pending WHERE repository = ? ORDER BY id")
+          .all(repository)
+          .map(decode),
       claim(id: number) {
         if (claim.run(process.pid, id).changes === 1) return "claimed"
         return get.get(id) == null ? "acknowledged" : "blocked"
@@ -128,20 +146,33 @@ export async function openAtomicRecordingJournal(path: string, legacy: string | 
       state(id: number) {
         return Row.nullish().parse(get.get(id))?.state
       },
-      requeue(id: number) { requeue.run(id, process.pid) },
-      acknowledge(id: number) { done.run(id) },
-      release(id: number) { release.run(id, process.pid) },
+      requeue(id: number) {
+        requeue.run(id, process.pid)
+      },
+      acknowledge(id: number) {
+        done.run(id)
+      },
+      release(id: number) {
+        release.run(id, process.pid)
+      },
       async resolve(id: number) {
         const row = z.object({ owner: z.number().nullable() }).nullish().parse(owner.get(id))
-        if (row == null || (row.owner !== null && await processOwnerProbe.pidAlive(row.owner, null) !== "dead")) return false
+        if (row == null || (row.owner !== null && (await processOwnerProbe.pidAlive(row.owner, null)) !== "dead"))
+          return false
         return discard.run(id, row.owner).changes === 1
       },
-      close() { db.close() },
+      close() {
+        db.close()
+      },
     } satisfies AtomicRecordingJournal & { resolve(id: number): Promise<boolean>; close(): void }
     return journal
   } catch (error) {
     db.close()
-    throw new AtomicError("operation_indeterminate", { operation: "recording journal", sideEffectsPossible: false, diagnostic: String(error) })
+    throw new AtomicError("operation_indeterminate", {
+      operation: "recording journal",
+      sideEffectsPossible: false,
+      diagnostic: String(error),
+    })
   }
 }
 
@@ -153,7 +184,10 @@ export async function inspectAtomicRecordingJournal(path: string, repository: st
   if (info === undefined) return []
   const db = await openAtomicDatabase(path, true)
   try {
-    return db.prepare("SELECT id, state, data, owner FROM pending WHERE repository = ? ORDER BY id").all(repository).map(decode)
+    return db
+      .prepare("SELECT id, state, data, owner FROM pending WHERE repository = ? ORDER BY id")
+      .all(repository)
+      .map(decode)
   } finally {
     db.close()
   }

@@ -37,27 +37,31 @@ test("refuses an implicit second primary intent", async () => {
   const { execute, requests } = setup(() => exited("unexpected spawn"), intentId)
   // when / then
   await expect(execute("atomic_intent", { operation: "new", title: "Duplicate" })).rejects.toMatchObject({
-    code: "ownership_mismatch", sideEffectsPossible: false,
+    code: "ownership_mismatch",
+    sideEffectsPossible: false,
   })
   expect(requests).toHaveLength(0)
 })
 
-test.each(["review", "remediation"] as const)("authors a %s intent without replacing the primary assignment", async (kind) => {
-  // given
-  const primary = "FIXT::fixture-author::7"
-  const { execute, assignedIntent, requests } = setup(({ args }) => {
-    if (args[1] === "new" && args.includes(`--kind=${kind}`)) return exited(readFixture("intent-new.txt"))
-    if (args[1] === "list") return exited(readFixture("intent-list-json.txt").replace('"feature"', `"${kind}"`))
-    return exited(readFixture("vault-context-json.txt"))
-  }, primary)
-  // when
-  const result = await execute("atomic_intent", { operation: "new", title: "Fixture intent", kind })
-  await execute("atomic_context", {})
-  // then
-  expect(result).toMatchObject({ id: intentId, kind })
-  expect(assignedIntent()).toBe(primary)
-  expect(requests.at(-1)?.args).toContain(`--intent=${primary}`)
-})
+test.each(["review", "remediation"] as const)(
+  "authors a %s intent without replacing the primary assignment",
+  async (kind) => {
+    // given
+    const primary = "FIXT::fixture-author::7"
+    const { execute, assignedIntent, requests } = setup(({ args }) => {
+      if (args[1] === "new" && args.includes(`--kind=${kind}`)) return exited(readFixture("intent-new.txt"))
+      if (args[1] === "list") return exited(readFixture("intent-list-json.txt").replace('"feature"', `"${kind}"`))
+      return exited(readFixture("vault-context-json.txt"))
+    }, primary)
+    // when
+    const result = await execute("atomic_intent", { operation: "new", title: "Fixture intent", kind })
+    await execute("atomic_context", {})
+    // then
+    expect(result).toMatchObject({ id: intentId, kind })
+    expect(assignedIntent()).toBe(primary)
+    expect(requests.at(-1)?.args).toContain(`--intent=${primary}`)
+  },
+)
 
 test("concurrent intent creation assigns exactly one intent and context reuses it", async () => {
   // given
@@ -84,13 +88,20 @@ test("submitting a review allows pinned signature omissions and only advances af
   let status = "backlog"
   const { execute, requests } = setup(({ args }) => {
     switch (args[1]) {
-      case "sync": return exited("")
+      case "sync":
+        return exited("")
       case "validate":
         return exited(readFixture(attested ? "intent-validate-conforming.txt" : "intent-validate-nonconforming.txt"))
-      case "attest": attested = true; return exited(readFixture("intent-attest.txt"))
-      case "update": status = args[2]?.split("=")[1] ?? status; return exited("")
-      case "list": return exited(readFixture("intent-list-json.txt").replace("backlog", status))
-      default: return exited("unexpected operation", 4)
+      case "attest":
+        attested = true
+        return exited(readFixture("intent-attest.txt"))
+      case "update":
+        status = args[2]?.split("=")[1] ?? status
+        return exited("")
+      case "list":
+        return exited(readFixture("intent-list-json.txt").replace("backlog", status))
+      default:
+        return exited("unexpected operation", 4)
     }
   })
   // when
@@ -103,7 +114,10 @@ test("submitting a review allows pinned signature omissions and only advances af
 test("submitting a review stops before attestation on an unrelated violation", async () => {
   // given
   const { execute, requests } = setup(({ args }) =>
-    args[1] === "sync" ? exited("") : exited("conforms: no (1 violation(s))\n  ✗ [IntentShape] target (title): missing title\n"))
+    args[1] === "sync"
+      ? exited("")
+      : exited("conforms: no (1 violation(s))\n  ✗ [IntentShape] target (title): missing title\n"),
+  )
   // when / then
   await expect(execute("atomic_intent", { operation: "submit_review", intent_id: intentId })).rejects.toMatchObject({
     code: "review_blocked",
@@ -113,8 +127,11 @@ test("submitting a review stops before attestation on an unrelated violation", a
 
 test("submitting a review refuses a report that omits one of its stated findings", async () => {
   // given
-  const { execute, requests } = setup(({ args }) => args[1] === "sync" ? exited("") :
-    exited(readFixture("intent-validate-nonconforming.txt").replace("2 violation", "3 violation")))
+  const { execute, requests } = setup(({ args }) =>
+    args[1] === "sync"
+      ? exited("")
+      : exited(readFixture("intent-validate-nonconforming.txt").replace("2 violation", "3 violation")),
+  )
   // when / then
   await expect(execute("atomic_intent", { operation: "submit_review", intent_id: intentId })).rejects.toMatchObject({
     code: "invalid_response",
@@ -125,18 +142,28 @@ test("submitting a review refuses a report that omits one of its stated findings
 test("returns the created memory ID when its attestation fails and invalidates cached context", async () => {
   // given
   const { execute, requests } = setup(({ args }) =>
-    args[0] === "vault" ? exited(readFixture("vault-context-json.txt")) :
-      args[1] === "new" ? exited(readFixture("memory-new-json.txt")) : exited("", 4, "attestation failed"))
+    args[0] === "vault"
+      ? exited(readFixture("vault-context-json.txt"))
+      : args[1] === "new"
+        ? exited(readFixture("memory-new-json.txt"))
+        : exited("", 4, "attestation failed"),
+  )
   await execute("atomic_context", {})
   // when
   const result = await execute("atomic_memory", { kind: "decision", text: "Use the verified repository." })
   await execute("atomic_context", {})
   // then
   expect(result).toMatchObject({
-    kind: "partial", stage: "attest", memory: { id: memoryId }, error: { code: "command_failed" },
+    kind: "partial",
+    stage: "attest",
+    memory: { id: memoryId },
+    error: { code: "command_failed" },
   })
   expect(requests.map(({ args }) => args.slice(0, 2))).toEqual([
-    ["vault", "context"], ["memory", "new"], ["memory", "attest"], ["vault", "context"],
+    ["vault", "context"],
+    ["memory", "new"],
+    ["memory", "attest"],
+    ["vault", "context"],
   ])
 })
 
@@ -160,9 +187,14 @@ test("validates the newly attested memory and sync refreshes a previously cached
 test("memory reads neither serialize behind mutations nor invalidate cached context", async () => {
   // given
   const { execute, requests } = setup(({ args }) =>
-    args[0] === "vault" ? exited(readFixture("vault-context-json.txt")) :
-      args[1] === "list" ? exited(readFixture("memory-list-json.txt")) :
-        args[1] === "show" ? exited(readFixture("memory-show-json.txt")) : exited(readFixture("memory-verify.txt")))
+    args[0] === "vault"
+      ? exited(readFixture("vault-context-json.txt"))
+      : args[1] === "list"
+        ? exited(readFixture("memory-list-json.txt"))
+        : args[1] === "show"
+          ? exited(readFixture("memory-show-json.txt"))
+          : exited(readFixture("memory-verify.txt")),
+  )
   await execute("atomic_context", {})
   // when
   const listed = await execute("atomic_memory", { operation: "list" })
@@ -174,7 +206,10 @@ test("memory reads neither serialize behind mutations nor invalidate cached cont
   expect(shown).toMatchObject({ memoryKind: "constraint", status: "active" })
   expect(verified).toMatchObject({ id: memoryId })
   expect(requests.map(({ args }) => args.slice(0, 2))).toEqual([
-    ["vault", "context"], ["memory", "list"], ["memory", "show"], ["memory", "verify"],
+    ["vault", "context"],
+    ["memory", "list"],
+    ["memory", "show"],
+    ["memory", "verify"],
   ])
 })
 

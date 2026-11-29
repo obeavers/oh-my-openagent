@@ -12,7 +12,11 @@ import {
   type AtomicRecordingLock,
   type AtomicRecordingSession,
 } from "@oh-my-opencode/atomic-core"
-import { buildLockRecord, forgetLockRecord, markLockRecordReleased } from "@oh-my-opencode/team-core/team-state-store/lock-record"
+import {
+  buildLockRecord,
+  forgetLockRecord,
+  markLockRecordReleased,
+} from "@oh-my-opencode/team-core/team-state-store/lock-record"
 import { publishLockRecord } from "@oh-my-opencode/team-core/team-state-store/lock-publish"
 import { removeLockRecordIfUnchanged } from "@oh-my-opencode/team-core/team-state-store/lock-reclaim"
 import { reapStaleLock } from "@oh-my-opencode/team-core/team-state-store/locks"
@@ -32,15 +36,17 @@ function recordingLock(logger: ComponentLogger): AtomicRecordingLock {
     signal.throwIfAborted()
     const record = await buildLockRecord("omo-atomic")
     signal.throwIfAborted()
-    if (performance.now() >= deadline || !await publishLockRecord(path, record)) {
+    if (performance.now() >= deadline || !(await publishLockRecord(path, record))) {
       if (!signal.aborted && performance.now() < deadline) await reapStaleLock(path, STALE_LOCK_MS)
       throw new AtomicError("lock_timeout", { operation: "recording lock", sideEffectsPossible: false })
     }
     return () => {
       markLockRecordReleased(record)
-      void removeLockRecordIfUnchanged(path, record, STALE_LOCK_MS).then((result) => {
-        if (result === "removed" || result === "absent" || result === "changed") forgetLockRecord(record)
-      }).catch(() => logger.warn("Atomic recording lock release failed"))
+      void removeLockRecordIfUnchanged(path, record, STALE_LOCK_MS)
+        .then((result) => {
+          if (result === "removed" || result === "absent" || result === "changed") forgetLockRecord(record)
+        })
+        .catch(() => logger.warn("Atomic recording lock release failed"))
     }
   }
 }
@@ -50,41 +56,51 @@ export function atomicRecordingOwner(
   installed: readonly string[],
   loaded: readonly string[] | undefined,
 ) {
-  const candidates = loaded?.filter((path) =>
-    /^atomic(?:[.-]|$)/i.test(basename(path)) || /^pi-atomic(?:[.-]|$)/i.test(basename(dirname(path))),
+  const candidates = loaded?.filter(
+    (path) => /^atomic(?:[.-]|$)/i.test(basename(path)) || /^pi-atomic(?:[.-]|$)/i.test(basename(dirname(path))),
   )
   const known = candidates?.length === 1 && /^atomic-hooks\.[cm]?[jt]s$/i.test(basename(candidates[0] ?? ""))
-  return resolveAtomicRecordingOwner(preference,
-    candidates === undefined ? "ambiguous" :
-      candidates.length === 0 ? "none" :
-        known && installed.includes("pi") ? "one" : "ambiguous",
+  return resolveAtomicRecordingOwner(
+    preference,
+    candidates === undefined
+      ? "ambiguous"
+      : candidates.length === 0
+        ? "none"
+        : known && installed.includes("pi")
+          ? "one"
+          : "ambiguous",
   )
 }
 
 type Surface = NonNullable<ReturnType<typeof readAtomicSession>>
 
 export function fields(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {}
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : {}
 }
 
 function numeric(value: unknown): number | undefined {
   return typeof value === "number" ? value : undefined
 }
 
-export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, options: {
-  readonly client: AtomicClient
-  readonly context: AtomicContextService
-  readonly logger: ComponentLogger
-  readonly checkout: string
-  readonly repository: string
-  readonly expectedCwd?: string
-  readonly timeoutMs: number
-  readonly journal: AtomicRecordingJournal
-  readonly resolveOwner: (surface: Surface) => AtomicRecordingSession["owner"]
-  readonly acquireLock?: AtomicRecordingLock
-  readonly awaitShutdown?: boolean
-  readonly receipt?: ReturnType<typeof workspaceRecordingReceipt>
-}) {
+export function registerPiRecording(
+  pi: Pick<SenpiExtensionAPI, "on" | "cwd">,
+  options: {
+    readonly client: AtomicClient
+    readonly context: AtomicContextService
+    readonly logger: ComponentLogger
+    readonly checkout: string
+    readonly repository: string
+    readonly expectedCwd?: string
+    readonly timeoutMs: number
+    readonly journal: AtomicRecordingJournal
+    readonly resolveOwner: (surface: Surface) => AtomicRecordingSession["owner"]
+    readonly acquireLock?: AtomicRecordingLock
+    readonly awaitShutdown?: boolean
+    readonly receipt?: ReturnType<typeof workspaceRecordingReceipt>
+  },
+) {
   const outerLock = recordingLock(options.logger)
   const coordinator = createAtomicRecordingCoordinator({
     client: options.client,
@@ -95,18 +111,23 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
       if (options.acquireLock === undefined) return release
       try {
         const mutation = await options.acquireLock({
-          ...request, timeoutMs: Math.max(0, request.timeoutMs - (performance.now() - start)),
+          ...request,
+          timeoutMs: Math.max(0, request.timeoutMs - (performance.now() - start)),
         })
-        return () => { mutation(); release() }
+        return () => {
+          mutation()
+          release()
+        }
       } catch (error) {
         release()
         throw error
       }
     },
     invalidateContext: options.context.invalidate,
-    warn: ({ error }) => options.logger.warn("Atomic recording failed", {
-      code: error instanceof AtomicError ? error.code : "unexpected_error",
-    }),
+    warn: ({ error }) =>
+      options.logger.warn("Atomic recording failed", {
+        code: error instanceof AtomicError ? error.code : "unexpected_error",
+      }),
   })
   let session: AtomicRecordingSession | undefined
   let turnId: string | undefined
@@ -121,7 +142,10 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
     if (session?.sessionId !== surface.id || session.cwd !== surface.cwd) return
     options.receipt?.invalidate()
     coordinator.enqueue(session, {
-      agent: "pi", verb, turnId, toolCallId,
+      agent: "pi",
+      verb,
+      turnId,
+      toolCallId,
       payload: { session_id: surface.id, cwd: surface.cwd, timestamp: new Date().toISOString(), ...data },
     })
   }
@@ -140,7 +164,8 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
 
   pi.on("session_start", (event, ctx) => {
     const surface = readAtomicSession(ctx)
-    if (surface === undefined || surface.id === session?.sessionId || surface.cwd !== (options.expectedCwd ?? pi.cwd)) return
+    if (surface === undefined || surface.id === session?.sessionId || surface.cwd !== (options.expectedCwd ?? pi.cwd))
+      return
     const owner = options.resolveOwner(surface)
     if (owner === "conflict" || owner === "unavailable") {
       options.logger.warn("Atomic recording unavailable", {
@@ -148,8 +173,14 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
       })
     }
     session = {
-      agent: "pi", generation: 1, sessionId: surface.id, cwd: surface.cwd, checkout: options.checkout,
-      repository: options.repository, timeoutMs: options.timeoutMs, owner,
+      agent: "pi",
+      generation: 1,
+      sessionId: surface.id,
+      cwd: surface.cwd,
+      checkout: options.checkout,
+      repository: options.repository,
+      timeoutMs: options.timeoutMs,
+      owner,
     }
     if (owner === "omo") coordinator.restore(options.repository, options.checkout)
     coordinator.open(session)
@@ -157,14 +188,19 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
     enqueue("session-start", surface, { source, model: surface.model, provider: surface.provider })
   })
 
-  pi.on("before_agent_start", (event, ctx) => {
-    const surface = readAtomicSession(ctx)
-    const { trigger, preview, prompt } = fields(event)
-    if (preview === true || surface === undefined || session?.owner !== "omo") return
-    pendingPrompt = trigger === "prompt" && typeof prompt === "string"
-      ? { text: prompt, previousId: surface.userTurn()?.id }
-      : undefined
-  }, { previewSafe: true, runs: "brain" })
+  pi.on(
+    "before_agent_start",
+    (event, ctx) => {
+      const surface = readAtomicSession(ctx)
+      const { trigger, preview, prompt } = fields(event)
+      if (preview === true || surface === undefined || session?.owner !== "omo") return
+      pendingPrompt =
+        trigger === "prompt" && typeof prompt === "string"
+          ? { text: prompt, previousId: surface.userTurn()?.id }
+          : undefined
+    },
+    { previewSafe: true, runs: "brain" },
+  )
 
   function admitPersistedPrompt(surface: Surface): void {
     if (pendingPrompt === undefined) return
@@ -182,8 +218,10 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
     const reported = fields(message["usage"])
     const stopReason = message["stopReason"]
     usage.record(`assistant-${++assistantMessages}`, {
-      input: numeric(reported["input"]), output: numeric(reported["output"]),
-      cacheRead: numeric(reported["cacheRead"]), cacheWrite: numeric(reported["cacheWrite"]),
+      input: numeric(reported["input"]),
+      output: numeric(reported["output"]),
+      cacheRead: numeric(reported["cacheRead"]),
+      cacheWrite: numeric(reported["cacheWrite"]),
       costUsd: numeric(fields(reported["cost"])["total"]),
       finishReason: typeof stopReason === "string" ? stopReason : undefined,
     })
@@ -209,24 +247,38 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
     if (surface === undefined || typeof toolName !== "string") return
     const id = typeof toolCallId === "string" ? toolCallId : undefined
     const start = id === undefined ? undefined : toolStarts.get(id)
-    enqueue("after-tool", surface, {
-      tool_name: toolName, tool_call_id: id, status: isError === true ? "failed" : "completed",
-      duration: start === undefined ? undefined : Math.round(performance.now() - start),
-      modified_files: ["edit", "write", "bash"].includes(toolName),
-    }, id)
+    enqueue(
+      "after-tool",
+      surface,
+      {
+        tool_name: toolName,
+        tool_call_id: id,
+        status: isError === true ? "failed" : "completed",
+        duration: start === undefined ? undefined : Math.round(performance.now() - start),
+        modified_files: ["edit", "write", "bash"].includes(toolName),
+      },
+      id,
+    )
   })
-  pi.on("agent_settled", (_event, ctx) => {
-    const surface = readAtomicSession(ctx)
-    if (surface === undefined) return
-    admitPersistedPrompt(surface)
-    enqueue("stop", surface, {
-      turn_number: turnNumber, model: surface.model, provider: surface.provider, ...usage.stopFields(),
-    })
-    turnId = undefined
-    toolStarts.clear()
-    usage.clear()
-    if (options.awaitShutdown === true && session !== undefined) return flushSession(session)
-  }, { hookLabel: "atomic.recording", settleDelivery: true })
+  pi.on(
+    "agent_settled",
+    (_event, ctx) => {
+      const surface = readAtomicSession(ctx)
+      if (surface === undefined) return
+      admitPersistedPrompt(surface)
+      enqueue("stop", surface, {
+        turn_number: turnNumber,
+        model: surface.model,
+        provider: surface.provider,
+        ...usage.stopFields(),
+      })
+      turnId = undefined
+      toolStarts.clear()
+      usage.clear()
+      if (options.awaitShutdown === true && session !== undefined) return flushSession(session)
+    },
+    { hookLabel: "atomic.recording", settleDelivery: true },
+  )
   pi.on("session_shutdown", (event, ctx) => {
     const { reason, closed } = fields(event)
     // Senpi also uses reason=quit for an explicit session close on a surviving host.
@@ -244,7 +296,10 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
         await Promise.race([
           issueReceipt(session, controller.signal),
           new Promise<void>((resolve) => {
-            timer = setTimeout(() => { controller.abort(); resolve() }, remaining)
+            timer = setTimeout(() => {
+              controller.abort()
+              resolve()
+            }, remaining)
           }),
         ])
       } finally {
@@ -255,8 +310,12 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
   })
   return {
     finish: () => closing,
-    isHealthy: (sessionId: string, cwd: string) => coordinator.isHealthy({
-      repository: options.repository, agent: "pi", sessionId, cwd,
-    }),
+    isHealthy: (sessionId: string, cwd: string) =>
+      coordinator.isHealthy({
+        repository: options.repository,
+        agent: "pi",
+        sessionId,
+        cwd,
+      }),
   }
 }

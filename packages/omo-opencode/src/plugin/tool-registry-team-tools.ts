@@ -27,9 +27,16 @@ export function createTeamModeToolsRecord(args: {
   const deleteDeps: [deps?: undefined, workspace?: TeamAtomicWorkspaces] = atomic ? [undefined, atomic] : []
 
   return {
-    ...(runtime?.workspaceActive && atomic ? {
-      atomic_workspace: createAtomicWorkspaceTool({ runtime, atomic, config: pluginConfig.team_mode, background: managers.backgroundManager }),
-    } : {}),
+    ...(runtime?.workspaceActive && atomic
+      ? {
+          atomic_workspace: createAtomicWorkspaceTool({
+            runtime,
+            atomic,
+            config: pluginConfig.team_mode,
+            background: managers.backgroundManager,
+          }),
+        }
+      : {}),
     team_create: factories.createTeamCreateTool(
       pluginConfig.team_mode,
       ctx.client,

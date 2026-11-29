@@ -28,8 +28,18 @@ export { atomicOperationInputs, atomicOperationMutates } from "./operation-input
 export { createAtomicOperations } from "./operations"
 export { type AtomicProbe, type AtomicProbeOptions, probeAtomic } from "./probe"
 export { type AtomicSpawn, type AtomicSpawnOutcome, type AtomicSpawnRequest, spawnAtomicProcess } from "./process"
-export { type AtomicPendingRecording, type AtomicRecordingLock, type AtomicRecordingJournal, checkAtomicRecordingHealth, createAtomicRecordingCoordinator } from "./recording"
-export { atomicRecordingJournalPath, inspectAtomicRecordingJournal, openAtomicRecordingJournal } from "./recording-journal"
+export {
+  type AtomicPendingRecording,
+  type AtomicRecordingLock,
+  type AtomicRecordingJournal,
+  checkAtomicRecordingHealth,
+  createAtomicRecordingCoordinator,
+} from "./recording"
+export {
+  atomicRecordingJournalPath,
+  inspectAtomicRecordingJournal,
+  openAtomicRecordingJournal,
+} from "./recording-journal"
 export { type AtomicTurnUsage, type AtomicUsageLedger, createAtomicUsageLedger } from "./recording-usage"
 export {
   type AtomicRecorderInventory,
@@ -41,7 +51,6 @@ export {
   resolveAtomicRecordingOwner,
 } from "./recording-session"
 export { OMO_ATOMIC_SKILL_PATH } from "./skill"
-export { createAtomicMutationLock } from "./mutation-lock"
 export type { AtomicPromotionResult } from "./promotion"
 export { createAtomicWorkspaceService, type AtomicWorkspaceOptions, type AtomicWorkspaceService } from "./workspace"
 export type { AtomicWorkspaceRequest } from "./workspace-allocation"

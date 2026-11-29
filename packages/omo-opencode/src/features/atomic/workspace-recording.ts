@@ -27,7 +27,12 @@ export function takeWorkspaceBootstrap(sessionId: string, text: readonly string[
   return prompt
 }
 
-function createLane(runtime: ActiveAtomicRuntime, session: AtomicRecordingSession, workspace: AtomicWorkspaceDescriptor, journal: Awaited<ReturnType<ActiveAtomicRuntime["recordingJournal"]>>) {
+function createLane(
+  runtime: ActiveAtomicRuntime,
+  session: AtomicRecordingSession,
+  workspace: AtomicWorkspaceDescriptor,
+  journal: Awaited<ReturnType<ActiveAtomicRuntime["recordingJournal"]>>,
+) {
   const verbs: AtomicRecordingEvent["verb"][] = []
   let draining: Promise<DrainReceipt> | undefined
   let turnOpen = false
@@ -46,19 +51,27 @@ function createLane(runtime: ActiveAtomicRuntime, session: AtomicRecordingSessio
       const start = performance.now()
       const release = await acquireOpenCodeAtomicRecordingLock(request)
       try {
-        const lock = await (await runtime.workspaceService()).acquireRecordingLock({
-          ...request, timeoutMs: Math.max(0, request.timeoutMs - (performance.now() - start)),
+        const lock = await (
+          await runtime.workspaceService()
+        ).acquireRecordingLock({
+          ...request,
+          timeoutMs: Math.max(0, request.timeoutMs - (performance.now() - start)),
         })
-        return () => { lock(); release() }
+        return () => {
+          lock()
+          release()
+        }
       } catch (error) {
         release()
         throw error
       }
     },
     invalidateContext: runtime.context.invalidate,
-    warn: ({ error }) => log("[atomic] sandbox recording failed", {
-      workspaceId: workspace.workspace_id, error: error instanceof Error ? error.name : "unknown",
-    }),
+    warn: ({ error }) =>
+      log("[atomic] sandbox recording failed", {
+        workspaceId: workspace.workspace_id,
+        error: error instanceof Error ? error.name : "unknown",
+      }),
   })
   coordinator.restore(session.repository, session.checkout)
   coordinator.open(session)
@@ -75,13 +88,22 @@ function createLane(runtime: ActiveAtomicRuntime, session: AtomicRecordingSessio
     drain({ timeoutMs }: { readonly timeoutMs: number }): Promise<DrainReceipt> {
       if (draining === undefined && !turnOpen && !ended) {
         coordinator.enqueue(session, {
-          agent: "opencode", verb: "session-end",
-          payload: { session_id: session.sessionId, cwd: session.cwd, timestamp: new Date().toISOString(), reason: "workspace-settled" },
+          agent: "opencode",
+          verb: "session-end",
+          payload: {
+            session_id: session.sessionId,
+            cwd: session.cwd,
+            timestamp: new Date().toISOString(),
+            reason: "workspace-settled",
+          },
         })
       }
       draining ??= coordinator.drain(timeoutMs).then((pending) => {
         if (pending.length > 0) return { kind: "not_settled", reason: "recorder_timeout" }
-        if (coordinator.failure(session.repository, session.sessionId) || coordinator.correlation(session) !== "complete") {
+        if (
+          coordinator.failure(session.repository, session.sessionId) ||
+          coordinator.correlation(session) !== "complete"
+        ) {
           return { kind: "not_settled", reason: "recorder_failed" }
         }
         if (turnOpen || !verbs.includes("session-start") || !verbs.includes("session-end")) {
@@ -95,7 +117,9 @@ function createLane(runtime: ActiveAtomicRuntime, session: AtomicRecordingSessio
 }
 
 export async function bindWorkspaceRecording(
-  runtime: ActiveAtomicRuntime, session: AtomicRecordingSession, workspace: AtomicWorkspaceDescriptor,
+  runtime: ActiveAtomicRuntime,
+  session: AtomicRecordingSession,
+  workspace: AtomicWorkspaceDescriptor,
 ) {
   const existing = lanes.get(session.sessionId)
   if (existing !== undefined) return existing.workspaceId === workspace.workspace_id ? existing : undefined
@@ -107,9 +131,7 @@ export async function bindWorkspaceRecording(
   return lane
 }
 
-export function drainSession(
-  sessionId: string, options: { readonly timeoutMs: number },
-): Promise<DrainReceipt> {
+export function drainSession(sessionId: string, options: { readonly timeoutMs: number }): Promise<DrainReceipt> {
   return lanes.get(sessionId)?.drain(options) ?? Promise.resolve({ kind: "not_settled", reason: "missing_recorder" })
 }
 

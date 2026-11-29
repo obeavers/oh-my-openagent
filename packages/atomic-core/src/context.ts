@@ -82,8 +82,9 @@ export function createAtomicContextService(options: ContextOptions) {
     const { scope, sessionId, intentId, signal } = request
     if (signal?.aborted) return undefined
     const query = request.query?.trim().replace(/\s+/g, " ")
-    const files = [...new Set((request.files ?? []).map((file) => requireRepositoryRelativePath(file, "vault context")))]
-      .sort()
+    const files = [
+      ...new Set((request.files ?? []).map((file) => requireRepositoryRelativePath(file, "vault context"))),
+    ].sort()
     const limit = requestedCap(request.limit, policy.limit)
     const budgetChars = requestedCap(request.budgetChars, policy.budget_chars)
     const key = JSON.stringify([scope.view, intentId, query || undefined, files, limit, budgetChars])
@@ -101,21 +102,24 @@ export function createAtomicContextService(options: ContextOptions) {
     if (pending === undefined) {
       // Atomic 0.22.1 ranks --files only by graph references it does not yet extract; paths as terms do match.
       const terms = [...(query ? [query] : []), ...files]
-      pending = client.vaultContext({
-        cwd: scope.cwd,
-        query: terms.length === 0 ? undefined : terms,
-        intentId,
-        files,
-        limit,
-        budgetChars,
-        timeoutMs: policy.timeout_ms,
-      }).then((context) => {
-        const reference = context.memories.length === 0 ? "" : context.context_markdown.slice(0, budgetChars).trim()
-        if (reference && policy.cache_ttl_ms > 0 && generations.get(scope.repository) === generation) {
-          generation.cache.set(key, { reference, expires: now() + policy.cache_ttl_ms })
-        }
-        return reference
-      }).finally(() => generation.pending.delete(key))
+      pending = client
+        .vaultContext({
+          cwd: scope.cwd,
+          query: terms.length === 0 ? undefined : terms,
+          intentId,
+          files,
+          limit,
+          budgetChars,
+          timeoutMs: policy.timeout_ms,
+        })
+        .then((context) => {
+          const reference = context.memories.length === 0 ? "" : context.context_markdown.slice(0, budgetChars).trim()
+          if (reference && policy.cache_ttl_ms > 0 && generations.get(scope.repository) === generation) {
+            generation.cache.set(key, { reference, expires: now() + policy.cache_ttl_ms })
+          }
+          return reference
+        })
+        .finally(() => generation.pending.delete(key))
       generation.pending.set(key, pending)
     }
 
@@ -147,8 +151,12 @@ export function createAtomicContextService(options: ContextOptions) {
       }
     },
     /** Sync, intent or memory changes, settles, and promotions invalidate all views in this repository. */
-    invalidate: (repository: string) => { generations.delete(repository) },
-    forgetSession: (sessionId: string) => { warned.delete(sessionId) },
+    invalidate: (repository: string) => {
+      generations.delete(repository)
+    },
+    forgetSession: (sessionId: string) => {
+      warned.delete(sessionId)
+    },
   }
 }
 

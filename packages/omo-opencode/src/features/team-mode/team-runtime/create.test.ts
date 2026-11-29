@@ -111,11 +111,25 @@ function ownedWorkspace(baseDir: string) {
   const id = "atomic-00000000000000000000000000000001"
   const tree = path.join(baseDir, "owned", id, "tree")
   const descriptor: AtomicWorkspaceDescriptor = {
-    schema_version: 1, provider: "atomic", workspace_id: id, repository_root: baseDir, source_view: "dev",
-    view: id, target_view: "dev", base_dir: path.dirname(tree), sandbox_dir: tree, relative_cwd: "",
-    owner: { host: { pid: process.pid } }, phase: "running", session_id: "lead-session:team:fixture",
-    executor: "opencode", work_item: "REPO::owner::1", lease_seconds: 3600,
-    lifecycle_ended: false, base_state: "A".repeat(52), operation_id: randomUUID(),
+    schema_version: 1,
+    provider: "atomic",
+    workspace_id: id,
+    repository_root: baseDir,
+    source_view: "dev",
+    view: id,
+    target_view: "dev",
+    base_dir: path.dirname(tree),
+    sandbox_dir: tree,
+    relative_cwd: "",
+    owner: { host: { pid: process.pid } },
+    phase: "running",
+    session_id: "lead-session:team:fixture",
+    executor: "opencode",
+    work_item: "REPO::owner::1",
+    lease_seconds: 3600,
+    lifecycle_ended: false,
+    base_state: "A".repeat(52),
+    operation_id: randomUUID(),
   }
   const cleanup = mock(async () => ({ kind: "retained" as const, workspaceId: id, reason: "unpromoted_changes" }))
   const atomic: TeamAtomicWorkspaces = {
@@ -128,10 +142,22 @@ function ownedWorkspace(baseDir: string) {
         },
       }
     },
-    async attach(item) { return item },
-    async stop() { await readFile(path.join(tree, "changed.txt")) },
+    async attach(item) {
+      return item
+    },
+    async stop() {
+      await readFile(path.join(tree, "changed.txt"))
+    },
     async service() {
-      return { async load() { return descriptor }, async promote() { return { kind: "promoted", descriptor } }, cleanup }
+      return {
+        async load() {
+          return descriptor
+        },
+        async promote() {
+          return { kind: "promoted", descriptor }
+        },
+        cleanup,
+      }
     },
   }
   return { atomic, descriptor, cleanup, tree }
@@ -163,9 +189,18 @@ describe("createTeamRun", () => {
     const config = createConfig(baseDir)
 
     // when
-    const state = await createTeamRun(spec, "lead-session", createContext(baseDir, manager), config, manager, undefined, {
-      atomic, callerAgentTypeId: "sisyphus",
-    })
+    const state = await createTeamRun(
+      spec,
+      "lead-session",
+      createContext(baseDir, manager),
+      config,
+      manager,
+      undefined,
+      {
+        atomic,
+        callerAgentTypeId: "sisyphus",
+      },
+    )
     const deleted = await deleteTeam(state.teamRunId, config, undefined, undefined, { atomic, force: true })
 
     // then
@@ -176,7 +211,8 @@ describe("createTeamRun", () => {
     expect(state.members[2]?.atomic_workspace).toBeUndefined()
     expect(await pathExists(path.join(baseDir, "worktrees", "member-2"))).toBe(false)
     expect(deleted).toMatchObject({
-      removedWorktrees: [], retainedWorkspaces: [{ id: descriptor.workspace_id, reason: "unpromoted_changes" }],
+      removedWorktrees: [],
+      retainedWorkspaces: [{ id: descriptor.workspace_id, reason: "unpromoted_changes" }],
     })
     expect(await pathExists(path.join(baseDir, "runtime", state.teamRunId))).toBe(false)
     expect(await readFile(path.join(tree, "changed.txt"), "utf8")).toBe("unpromoted\n")
@@ -194,12 +230,22 @@ describe("createTeamRun", () => {
     })
 
     // when
-    const run = createTeamRun(createSpec(1, true), "lead-session", createContext(baseDir, manager), createConfig(baseDir),
-      manager, undefined, { atomic })
+    const run = createTeamRun(
+      createSpec(1, true),
+      "lead-session",
+      createContext(baseDir, manager),
+      createConfig(baseDir),
+      manager,
+      undefined,
+      { atomic },
+    )
 
     // then
     await expect(run).rejects.toMatchObject({
-      cleanupReport: { removedWorktrees: [], retainedWorkspaces: [{ id: descriptor.workspace_id, reason: "unpromoted_changes" }] },
+      cleanupReport: {
+        removedWorktrees: [],
+        retainedWorkspaces: [{ id: descriptor.workspace_id, reason: "unpromoted_changes" }],
+      },
     })
     expect(await readFile(path.join(tree, "changed.txt"), "utf8")).toBe("unpromoted\n")
   })

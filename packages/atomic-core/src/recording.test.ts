@@ -50,12 +50,15 @@ test.each([
   ["none", "omo", "omo", "unavailable"],
   ["one", "external", "conflict", "external"],
   ["ambiguous", "unavailable", "conflict", "unavailable"],
-] as const)("classifies %s active recorders according to each explicit preference", (inventory, auto, omo, external) => {
-  // given the effective registration inventory, when each preference is resolved
-  const owners = (["auto", "omo", "external"] as const).map((mode) => resolveAtomicRecordingOwner(mode, inventory))
-  // then
-  expect(owners).toEqual([auto, omo, external])
-})
+] as const)(
+  "classifies %s active recorders according to each explicit preference",
+  (inventory, auto, omo, external) => {
+    // given the effective registration inventory, when each preference is resolved
+    const owners = (["auto", "omo", "external"] as const).map((mode) => resolveAtomicRecordingOwner(mode, inventory))
+    // then
+    expect(owners).toEqual([auto, omo, external])
+  },
+)
 
 test("deduplicates native dispatch and keeps out-of-order results incomplete", async () => {
   // given
@@ -101,14 +104,22 @@ test("ignores late results from retired generations without reactivating them", 
   // then
   expect(reopened).toBe(false)
   expect(requests.map(({ args }) => args[3])).toEqual([
-    "session-start", "user-prompt", "session-end", "session-start", "user-prompt", "stop",
+    "session-start",
+    "user-prompt",
+    "session-end",
+    "session-start",
+    "user-prompt",
+    "stop",
   ])
 })
 
 test("external ownership makes no lock acquisitions or recording spawns", async () => {
   // given
   let locks = 0
-  const { coordinator, requests } = setup(async () => { locks += 1; return () => {} })
+  const { coordinator, requests } = setup(async () => {
+    locks += 1
+    return () => {}
+  })
   coordinator.open({ ...session, owner: "external" })
   // when
   coordinator.enqueue(session, { ...base, verb: "session-start" })
@@ -141,15 +152,23 @@ test("lock retries stay inside the event budget and preserve the head before 100
   await coordinator.drain()
   // then
   expect(acquisitions.length).toBe(202)
-  expect(acquisitions.every(({ checkout, timeoutMs }) => checkout === session.checkout && timeoutMs <= session.timeoutMs)).toBe(true)
+  expect(
+    acquisitions.every(({ checkout, timeoutMs }) => checkout === session.checkout && timeoutMs <= session.timeoutMs),
+  ).toBe(true)
   expect(requests.map(({ args, stdin }) => [args[3], JSON.parse(stdin ?? "{}").turnId])).toEqual([
-    ["session-start", undefined], ...turns.flatMap((turnId) => [["user-prompt", turnId], ["stop", turnId]]),
+    ["session-start", undefined],
+    ...turns.flatMap((turnId) => [
+      ["user-prompt", turnId],
+      ["stop", turnId],
+    ]),
   ])
 })
 
 test("a bounded drain hands off queued work while a checkout stays locked", async () => {
   // given
-  const { coordinator, requests } = setup(async () => { throw lockTimeout() })
+  const { coordinator, requests } = setup(async () => {
+    throw lockTimeout()
+  })
   coordinator.open(session)
   // when
   coordinator.enqueue(session, { ...base, verb: "session-start" })
@@ -161,7 +180,9 @@ test("a bounded drain hands off queued work while a checkout stays locked", asyn
 
 test("exhausted lock contention reports lock_timeout without dropping the head", async () => {
   // given
-  const { coordinator, requests, warnings } = setup(async () => { throw lockTimeout() })
+  const { coordinator, requests, warnings } = setup(async () => {
+    throw lockTimeout()
+  })
   const limited = { ...session, timeoutMs: 40 }
   coordinator.open(limited)
 
@@ -192,7 +213,9 @@ test("an uncertain dispatch leaves the failed head and its followers pending in 
   expect(invalidations).toEqual([])
   expect(requests.map(({ args }) => args[3])).toEqual(["session-start"])
   expect(pending.map(({ event, state }) => [event.verb, state])).toEqual([
-    ["session-start", "in_flight"], ["user-prompt", "queued"], ["stop", "queued"],
+    ["session-start", "in_flight"],
+    ["user-prompt", "queued"],
+    ["stop", "queued"],
   ])
 })
 
@@ -200,10 +223,15 @@ test("the successful retry clears a safe failure for the affected session", asyn
   // given
   const failed = Promise.withResolvers<void>()
   let attempts = 0
-  const { coordinator } = setup(async () => {
-    if (++attempts === 1) throw new AtomicError("spawn_failed", { operation: "test dispatch", sideEffectsPossible: false })
-    return () => {}
-  }, ({ args }) => args[1] === "status" ? exited(readFixture("agent-status-session-json.txt")) : exited(""), failed.resolve)
+  const { coordinator } = setup(
+    async () => {
+      if (++attempts === 1)
+        throw new AtomicError("spawn_failed", { operation: "test dispatch", sideEffectsPossible: false })
+      return () => {}
+    },
+    ({ args }) => (args[1] === "status" ? exited(readFixture("agent-status-session-json.txt")) : exited("")),
+    failed.resolve,
+  )
   coordinator.open(session)
 
   // when
@@ -223,10 +251,14 @@ test("native hook failures affect the matching session until the verb reports su
   if (observed === undefined) throw new Error("Missing native hook session fixture")
   let outcome = "error"
   const affected = { ...session, agent: "codex", sessionId: observed.session_id } as const
-  const { coordinator } = setup(undefined, () => exited(JSON.stringify({
-    ...source,
-    hook_sessions: [{ ...observed, health: { ...observed.health, verbs: { stop: { outcome } } } }],
-  })))
+  const { coordinator } = setup(undefined, () =>
+    exited(
+      JSON.stringify({
+        ...source,
+        hook_sessions: [{ ...observed, health: { ...observed.health, verbs: { stop: { outcome } } } }],
+      }),
+    ),
+  )
 
   // when
   const failing = await coordinator.isHealthy(affected)

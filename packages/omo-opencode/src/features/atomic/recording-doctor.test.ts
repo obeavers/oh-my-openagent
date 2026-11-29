@@ -2,7 +2,11 @@ import { expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { atomicRecordingJournalPath, openAtomicRecordingJournal, type AtomicPendingRecording } from "@oh-my-opencode/atomic-core"
+import {
+  atomicRecordingJournalPath,
+  openAtomicRecordingJournal,
+  type AtomicPendingRecording,
+} from "@oh-my-opencode/atomic-core"
 import { atomicRecordingDetails } from "../../cli/doctor/checks/atomic-recording"
 import { resolveAtomicRecording } from "./session-state"
 
@@ -15,7 +19,16 @@ test("doctor counts pending states for the requested repository and follows disc
     const file = atomicRecordingJournalPath("opencode")
     const journal = await openAtomicRecordingJournal(file)
     const pending = {
-      session: { agent: "opencode", sessionId: "qa", generation: 1, cwd, checkout: cwd, repository: cwd, owner: "omo", timeoutMs: 1000 },
+      session: {
+        agent: "opencode",
+        sessionId: "qa",
+        generation: 1,
+        cwd,
+        checkout: cwd,
+        repository: cwd,
+        owner: "omo",
+        timeoutMs: 1000,
+      },
       event: { agent: "opencode", verb: "stop", payload: { session_id: "qa", cwd } },
       state: "in_flight",
     } satisfies AtomicPendingRecording

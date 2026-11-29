@@ -21,8 +21,13 @@ export function workspaceRecordingReceipt(client: AtomicClient, workspace: Atomi
   let revision = 0
   async function observation(signal?: AbortSignal) {
     const status = await client.status({ cwd: workspace.sandbox_dir, signal })
-    if (!status.clean || status.entries.length !== 0 || status.repository_root !== workspace.sandbox_dir ||
-        status.view !== workspace.view || workspace.lifecycle_run_id === undefined) {
+    if (
+      !status.clean ||
+      status.entries.length !== 0 ||
+      status.repository_root !== workspace.sandbox_dir ||
+      status.view !== workspace.view ||
+      workspace.lifecycle_run_id === undefined
+    ) {
       throw new Error("Atomic member sandbox is not clean and bound to its workspace.")
     }
     return { workspaceId: workspace.workspace_id, lifecycleRunId: workspace.lifecycle_run_id, state: status.state }
@@ -53,12 +58,17 @@ export function workspaceRecordingReceipt(client: AtomicClient, workspace: Atomi
     async verify(sessionId: string | undefined, verifyRecorderStopped: (pid: number) => Promise<void>) {
       const receipt = ReceiptSchema.parse(JSON.parse(await readFile(path, "utf8")))
       const child = workspace.owner.child
-      const processMatches = child?.kind === "process" &&
-        (child.pid === receipt.recorderPid || child.pid === receipt.launcherPid)
-      const identityMatches = sessionId === undefined ? processMatches
-        : sessionId === receipt.sessionId && (child?.kind !== "process" || processMatches)
-      if (!identityMatches || receipt.workspaceId !== workspace.workspace_id ||
-          receipt.lifecycleRunId !== workspace.lifecycle_run_id) {
+      const processMatches =
+        child?.kind === "process" && (child.pid === receipt.recorderPid || child.pid === receipt.launcherPid)
+      const identityMatches =
+        sessionId === undefined
+          ? processMatches
+          : sessionId === receipt.sessionId && (child?.kind !== "process" || processMatches)
+      if (
+        !identityMatches ||
+        receipt.workspaceId !== workspace.workspace_id ||
+        receipt.lifecycleRunId !== workspace.lifecycle_run_id
+      ) {
         throw new Error("Atomic member recording receipt does not match the stopped session and clean state.")
       }
       await verifyRecorderStopped(receipt.recorderPid)

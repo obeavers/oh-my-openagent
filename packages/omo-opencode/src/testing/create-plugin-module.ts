@@ -232,11 +232,16 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
     deps.injectServerAuthIntoClient(input.client)
 
     const authorizedConfig = startupValidation.config
-    const atomicRuntime = authorizedConfig.atomic?.enabled === true
-      ? await (await import("../features/atomic/runtime")).createOpenCodeAtomicRuntime(
-          input.directory, authorizedConfig.atomic, !authorizedConfig.disabled_hooks?.includes("atomic-recording"),
-        )
-      : undefined
+    const atomicRuntime =
+      authorizedConfig.atomic?.enabled === true
+        ? await (
+            await import("../features/atomic/runtime")
+          ).createOpenCodeAtomicRuntime(
+            input.directory,
+            authorizedConfig.atomic,
+            !authorizedConfig.disabled_hooks?.includes("atomic-recording"),
+          )
+        : undefined
     const activeAtomic = atomicRuntime?.kind === "active" ? atomicRuntime : undefined
     const pluginConfig = activeAtomic?.displaceGit
       ? { ...authorizedConfig, disabled_skills: [...(authorizedConfig.disabled_skills ?? []), "git-master"] }
@@ -305,13 +310,16 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
     const disabledHooks = new Set(pluginConfig.disabled_hooks ?? [])
 
     const isHookEnabled = (hookName: HookName): boolean => !disabledHooks.has(hookName)
-    const atomicHooks = activeAtomic === undefined ? undefined
-      : (await import("../features/atomic/hooks")).createOpenCodeAtomicHooks({
-          runtime: activeAtomic, ctx: input,
-          contextEnabled: isHookEnabled("atomic-context"),
-          recordingEnabled: activeAtomic.settings.recording.enabled && isHookEnabled("atomic-recording"),
-          teamIsolationEnabled: pluginConfig.team_mode?.enabled,
-        })
+    const atomicHooks =
+      activeAtomic === undefined
+        ? undefined
+        : (await import("../features/atomic/hooks")).createOpenCodeAtomicHooks({
+            runtime: activeAtomic,
+            ctx: input,
+            contextEnabled: isHookEnabled("atomic-context"),
+            recordingEnabled: activeAtomic.settings.recording.enabled && isHookEnabled("atomic-recording"),
+            teamIsolationEnabled: pluginConfig.team_mode?.enabled,
+          })
     const safeHookEnabled = pluginConfig.experimental?.safe_hook_creation ?? true
 
     const firstMessageVariantGate = deps.createFirstMessageVariantGate()
@@ -371,18 +379,20 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
 
     const pluginHooks: HooksWithRuntimeLifecycle = {
       ...pluginInterface,
-      ...(hasAtomicSkill && runtimeSkillSource !== undefined ? {
-        config: async (config: Parameters<NonNullable<Hooks["config"]>>[0]) => {
-          await pluginInterface.config?.(config)
-          const url = runtimeSkillSource?.url
-          if (url === undefined) return
-          const host: Record<string, unknown> = config
-          const skills = isPlainRecord(host.skills) ? host.skills : {}
-          const urls: unknown = skills["urls"]
-          const list = Array.isArray(urls) ? urls.filter((entry): entry is string => typeof entry === "string") : []
-          if (!list.includes(url)) host.skills = { ...skills, urls: [...list, url] }
-        },
-      } : {}),
+      ...(hasAtomicSkill && runtimeSkillSource !== undefined
+        ? {
+            config: async (config: Parameters<NonNullable<Hooks["config"]>>[0]) => {
+              await pluginInterface.config?.(config)
+              const url = runtimeSkillSource?.url
+              if (url === undefined) return
+              const host: Record<string, unknown> = config
+              const skills = isPlainRecord(host.skills) ? host.skills : {}
+              const urls: unknown = skills["urls"]
+              const list = Array.isArray(urls) ? urls.filter((entry): entry is string => typeof entry === "string") : []
+              if (!list.includes(url)) host.skills = { ...skills, urls: [...list, url] }
+            },
+          }
+        : {}),
 
       "experimental.session.compacting": createSessionCompactingHandler(hooks),
 

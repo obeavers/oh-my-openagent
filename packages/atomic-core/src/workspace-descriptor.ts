@@ -2,7 +2,11 @@ import * as z from "zod"
 
 export const workspaceId = z.string().regex(/^atomic-[0-9a-f]{32}$/)
 export const atomicHash = z.string().regex(/^[A-Z2-7]{52}$/)
-const name = z.string().min(1).max(256).regex(/^[^\u0000-\u001f\u007f]+$/)
+const name = z
+  .string()
+  .min(1)
+  .max(256)
+  .regex(/^[^\u0000-\u001f\u007f]+$/)
 const pid = z.number().int().positive()
 const markerHash = z.string().regex(/^[0-9a-f]{64}$/)
 const executor = z.enum(["pi", "opencode", "codex"])
@@ -20,18 +24,22 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
   relative_cwd: z.string(),
   owner: z.strictObject({
     host: z.strictObject({ pid }),
-    child: z.discriminatedUnion("kind", [
-      z.strictObject({ kind: z.literal("process"), pid }),
-      z.strictObject({ kind: z.literal("host-session"), socket: name, session_path: name }),
-    ]).optional(),
+    child: z
+      .discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("process"), pid }),
+        z.strictObject({ kind: z.literal("host-session"), socket: name, session_path: name }),
+      ])
+      .optional(),
   }),
   owner_marker_hash: markerHash.optional(),
-  pending_adoption: z.strictObject({
-    host_pid: pid,
-    marker_hash: markerHash,
-    session_id: name,
-    executor,
-  }).optional(),
+  pending_adoption: z
+    .strictObject({
+      host_pid: pid,
+      marker_hash: markerHash,
+      session_id: name,
+      executor,
+    })
+    .optional(),
   session_id: name,
   executor,
   work_item: name,
@@ -39,14 +47,25 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
   lifecycle_run_id: z.uuid().optional(),
   lifecycle_ended: z.boolean(),
   base_state: atomicHash,
-  stopped_source: z.strictObject({
-    state: atomicHash,
-    hashes: z.array(atomicHash),
-    files: z.array(z.tuple([z.string(), z.string()])),
-  }).optional(),
+  stopped_source: z
+    .strictObject({
+      state: atomicHash,
+      hashes: z.array(atomicHash),
+      files: z.array(z.tuple([z.string(), z.string()])),
+    })
+    .optional(),
   phase: z.enum([
-    "allocating", "created", "running", "stopped", "reviewing", "promoting", "promoted",
-    "retained", "cleanup_pending", "cleaned", "indeterminate",
+    "allocating",
+    "created",
+    "running",
+    "stopped",
+    "reviewing",
+    "promoting",
+    "promoted",
+    "retained",
+    "cleanup_pending",
+    "cleaned",
+    "indeterminate",
   ]),
   operation_id: z.uuid(),
   promoted_generation: atomicHash.optional(),

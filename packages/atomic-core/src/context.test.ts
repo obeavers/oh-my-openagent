@@ -50,8 +50,17 @@ test("seeds edited files both as file candidates and as search terms", async () 
   await service.inject(request)
   // then
   expect(requests[0]?.args).toEqual([
-    "vault", "context", "--json", "--files=a.ts", "--files=b.ts", "--limit=5", "--budget-chars=256",
-    "--", "type checker", "a.ts", "b.ts",
+    "vault",
+    "context",
+    "--json",
+    "--files=a.ts",
+    "--files=b.ts",
+    "--limit=5",
+    "--budget-chars=256",
+    "--",
+    "type checker",
+    "a.ts",
+    "b.ts",
   ])
 })
 

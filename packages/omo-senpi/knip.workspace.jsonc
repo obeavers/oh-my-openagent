@@ -3,6 +3,13 @@
   "workspaces": {
     "packages/omo-senpi": {
       "includeEntryExports": true,
+      // Generated outputs whose source modules are checked separately. The sidecars
+      // are resolved relative to the installed plugin and the SDK by eval clients.
+      "ignore": [
+        "plugin/extensions/omo-onboarding-scan.js",
+        "plugin/extensions/omo-side-panel.js",
+        "plugin/runtime/agent-toolkit-sdk/sdk.js",
+      ],
       // knip's default entry patterns (an explicit "entry" replaces them), files run by path from package.json scripts or CI
       // workflows, and the test, config and helper files plugins report with exports unchecked: listing them export-checks
       // them too (script/knip-entry-exports.test.ts probes every knip entry and fails on one that is missing).

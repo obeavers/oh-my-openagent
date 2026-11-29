@@ -7,8 +7,12 @@ import { openWorkspaceStore } from "./workspace-store"
 import { workspaceFixture } from "./workspace-test-fixture"
 
 let fixture: Awaited<ReturnType<typeof workspaceFixture>>
-beforeEach(async () => { fixture = await workspaceFixture() })
-afterEach(async () => { await fixture.dispose() })
+beforeEach(async () => {
+  fixture = await workspaceFixture()
+})
+afterEach(async () => {
+  await fixture.dispose()
+})
 
 async function settledMember() {
   const { descriptor } = await fixture.prepare()
@@ -83,18 +87,19 @@ for (const fault of ["conflict", "conflict-output", "timeout", "missing-hash", "
   })
 }
 
-test.each([["reviewed", "promoted", 1], ["unreviewed", "blocked", 0]] as const)(
-  "handles %s closure additions as %s", async (closure, kind, inserted) => {
-    // given
-    const member = await settledMember()
-    fixture.faults.closure = closure
-    // when
-    const result = await fixture.service.promote(member.workspace_id)
-    // then
-    expect(result.kind).toBe(kind)
-    expect(fixture.insertCount()).toBe(inserted)
-  },
-)
+test.each([
+  ["reviewed", "promoted", 1],
+  ["unreviewed", "blocked", 0],
+] as const)("handles %s closure additions as %s", async (closure, kind, inserted) => {
+  // given
+  const member = await settledMember()
+  fixture.faults.closure = closure
+  // when
+  const result = await fixture.service.promote(member.workspace_id)
+  // then
+  expect(result.kind).toBe(kind)
+  expect(fixture.insertCount()).toBe(inserted)
+})
 
 test("rejects an unsettled workspace without affecting completed or later workspaces", async () => {
   // given
