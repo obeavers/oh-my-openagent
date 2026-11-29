@@ -224,7 +224,6 @@ describe("validatePluginConfig", () => {
         enabled: true,
         why_timeout_ms: 1500,
         context: { enabled: true, limit: 2, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
-        why_timeout_ms: 1500,
         recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
         isolation: {
           enabled: true,
@@ -233,6 +232,8 @@ describe("validatePluginConfig", () => {
           timeout_ms: 120_000,
           lease_seconds: 3600,
           promotion: "manual",
+          remote: { enabled: false, ttl_seconds: 7200, capabilities: [] },
+          oci: { enabled: false },
         },
         displacement: { git_master: false, memory_recall: true, memory_tool: true },
       })
