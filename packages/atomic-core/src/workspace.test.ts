@@ -260,6 +260,34 @@ test("reconstructs the child receipt after a crash between exact insert and run 
   expect(fixture.insertCount()).toBe(2)
 })
 
+test("a manual run verifies its children and leaves the lead view for the human", async () => {
+  // given
+  const binding = {
+    cwd: fixture.repository,
+    sessionId: "lead",
+    workItem: fixture.intent,
+    runId: "manual",
+    promotion: "manual" as const,
+  }
+  await fixture.service.createRun(binding)
+  const prepare = (sessionId: string) =>
+    fixture.service.prepare({ ...binding, sessionId, recorderSessionId: "lead", executor: "pi", leaseSeconds: 60 })
+  const id = (await prepare("worker")).descriptor.workspace_id
+  await fixture.writeChange(id)
+  const stopped = await stop(id)
+  await fixture.service.integrate(id)
+  const unsettled = (await prepare("sibling")).descriptor.workspace_id
+  // when
+  const finished = await fixture.service.finishRun({ ...binding, workspaces: [id] })
+  // then
+  expect(finished).toBe("manual")
+  expect(fixture.insertCount()).toBe(1)
+  expect(fixture.branches.get("dev")?.hashes).not.toContain(stopped.lifecycle_receipt?.change_hashes[0])
+  await expect(fixture.service.finishRun({ ...binding, workspaces: [id, unsettled] })).rejects.toMatchObject({
+    code: "ownership_mismatch",
+  })
+})
+
 for (const [fault, phase] of [
   ["failCreate", "allocating"],
   ["badMarker", "allocating"],
