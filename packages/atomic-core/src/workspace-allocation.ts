@@ -20,44 +20,75 @@ export type AtomicWorkspaceRequest = {
   readonly leaseSeconds: number
 }
 
-export async function allocateWorkspace(context: {
-  readonly client: AtomicClient
-  readonly store: WorkspaceStore
-  readonly warn: (message: string) => void
-}, request: AtomicWorkspaceRequest) {
+export async function allocateWorkspace(
+  context: {
+    readonly client: AtomicClient
+    readonly store: WorkspaceStore
+    readonly warn: (message: string) => void
+  },
+  request: AtomicWorkspaceRequest,
+) {
   const { client, store } = context
   const { home, repository } = store.roots
   const cwd = await realpath(request.cwd)
   if (cwd === home || !contains(repository, cwd)) {
-    throw workspaceError("unsafe_path", "allocate", "The source cwd must be inside the canonical repository and distinct from HOME.")
+    throw workspaceError(
+      "unsafe_path",
+      "allocate",
+      "The source cwd must be inside the canonical repository and distinct from HOME.",
+    )
   }
   const source = await client.status({ cwd })
   const sourceView = request.sourceView ?? source.view
-  if (await realpath(source.repository_root) !== repository || source.view !== sourceView) {
+  if ((await realpath(source.repository_root)) !== repository || source.view !== sourceView) {
     throw workspaceError("ownership_mismatch", "allocate", "The source working copy does not match its assigned view.")
   }
   if (!source.clean || source.entries.length !== 0) {
-    throw workspaceError("invalid_input", "allocate",
-      `Atomic source has ${source.entries.length} unrecorded entries. Adopt intended files with atomic add then atomic record, or atomic git import for history.`)
+    throw workspaceError(
+      "invalid_input",
+      "allocate",
+      `Atomic source has ${source.entries.length} unrecorded entries. Adopt intended files with atomic add then atomic record, or atomic git import for history.`,
+    )
   }
   const views = await client.viewList({ cwd: repository })
   const targetView = request.targetView ?? sourceView
   if (views.current_view !== targetView || !views.views.some((view) => view.name === targetView)) {
-    throw workspaceError("ownership_mismatch", "allocate", "The canonical working copy is not on the assigned target view.")
+    throw workspaceError(
+      "ownership_mismatch",
+      "allocate",
+      "The canonical working copy is not on the assigned target view.",
+    )
   }
   const intents = await client.intentList({ cwd: repository })
   if (!intents.some((intent) => intent.id === request.workItem && intent.status === "in_progress")) {
-    throw workspaceError("invalid_input", "allocate", "Use atomic_intent new and start before allocating member workspaces.")
+    throw workspaceError(
+      "invalid_input",
+      "allocate",
+      "Use atomic_intent new and start before allocating member workspaces.",
+    )
   }
   const id = `atomic-${digest(JSON.stringify([repository, request.sessionId, request.workItem, randomBytes(16).toString("hex")])).slice(0, 32)}`
   const { base_dir, sandbox_dir } = store.paths(id)
   let descriptor = await store.save({
-    schema_version: 1, provider: "atomic", workspace_id: id, view: id, source_view: sourceView,
-    target_view: targetView, repository_root: repository, base_dir, sandbox_dir,
-    relative_cwd: relative(repository, cwd), owner: { host: { pid: process.pid } },
-    phase: "allocating", operation_id: randomUUID(), base_state: source.state,
-    session_id: request.sessionId, executor: request.executor, work_item: request.workItem,
-    lease_seconds: request.leaseSeconds, lifecycle_ended: false,
+    schema_version: 1,
+    provider: "atomic",
+    workspace_id: id,
+    view: id,
+    source_view: sourceView,
+    target_view: targetView,
+    repository_root: repository,
+    base_dir,
+    sandbox_dir,
+    relative_cwd: relative(repository, cwd),
+    owner: { host: { pid: process.pid } },
+    phase: "allocating",
+    operation_id: randomUUID(),
+    base_state: source.state,
+    session_id: request.sessionId,
+    executor: request.executor,
+    work_item: request.workItem,
+    lease_seconds: request.leaseSeconds,
+    lifecycle_ended: false,
   })
   if ((await stat(repository)).dev !== (await stat(store.roots.sandboxes)).dev) {
     context.warn("Atomic sandboxes are on a different filesystem; creation may use a full copy.")
@@ -65,16 +96,36 @@ export async function allocateWorkspace(context: {
   await directory(store.roots.sandboxes)
   await mkdir(base_dir, { mode: 0o700 })
   descriptor = await store.save({ ...descriptor, owner_marker_hash: await markWorkspace(descriptor) })
-  await client[workspaceCommands].sandboxCreate({ cwd: repository, view: id, source: sourceView, destination: sandbox_dir })
+  await client[workspaceCommands].sandboxCreate({
+    cwd: repository,
+    view: id,
+    source: sourceView,
+    destination: sandbox_dir,
+  })
   const status = await verifiedSandbox(client, descriptor)
   const executionCwd = sandboxCwd(sandbox_dir, descriptor.relative_cwd)
-  if (!await directory(executionCwd) || !status.clean || status.entries.length !== 0 || status.state !== source.state) {
-    throw workspaceError("operation_indeterminate", "allocate", "New workspace does not match the captured source.", true)
+  if (
+    !(await directory(executionCwd)) ||
+    !status.clean ||
+    status.entries.length !== 0 ||
+    status.state !== source.state
+  ) {
+    throw workspaceError(
+      "operation_indeterminate",
+      "allocate",
+      "New workspace does not match the captured source.",
+      true,
+    )
   }
   descriptor = await store.save({ ...descriptor, phase: "created" })
   const run = await client[workspaceCommands].lifecycleBegin({
-    cwd: repository, view: id, workdir: sandbox_dir, session: request.sessionId,
-    executor: request.executor, workItem: request.workItem, ttlSeconds: request.leaseSeconds,
+    cwd: repository,
+    view: id,
+    workdir: sandbox_dir,
+    session: request.sessionId,
+    executor: request.executor,
+    workItem: request.workItem,
+    ttlSeconds: request.leaseSeconds,
   })
   if (!lifecycleMatches(run, descriptor)) {
     throw workspaceError("operation_indeterminate", "lifecycle begin", "Atomic returned an unrelated lifecycle.", true)

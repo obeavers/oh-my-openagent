@@ -69,7 +69,8 @@ export function createTeamDeleteTool(
         teamName: runtimeState.teamName,
         deleted: true,
         ...(await deps.deleteTeam(args.teamRunId, config, tmuxMgr, backgroundManager, {
-          force: args.force, ...(atomic ? { atomic } : {}),
+          force: args.force,
+          ...(atomic ? { atomic } : {}),
         })),
       })
     },

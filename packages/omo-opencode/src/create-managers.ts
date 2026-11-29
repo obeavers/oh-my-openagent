@@ -8,7 +8,10 @@ import type { MonitorManager } from "./features/monitor"
 import { createMonitorManager } from "./features/monitor"
 import { SkillMcpManager } from "./features/skill-mcp-manager"
 import { cleanupSessionTeamRuns } from "./features/team-mode/team-runtime/session-cleanup"
-import { createTeamAtomicWorkspaces, type TeamAtomicWorkspaces } from "./features/team-mode/team-runtime/atomic-member-workspace"
+import {
+  createTeamAtomicWorkspaces,
+  type TeamAtomicWorkspaces,
+} from "./features/team-mode/team-runtime/atomic-member-workspace"
 import type { ActiveAtomicRuntime } from "./features/atomic/runtime"
 import { lookupTeamSession } from "./features/team-mode/team-session-registry"
 import { TuiStateMirror } from "./features/tui-sidebar/mirror-manager"
@@ -74,9 +77,10 @@ export function createManagers(args: {
   const { ctx, pluginConfig, tmuxConfig, modelCacheState, backgroundNotificationHookEnabled, runtimeSkillSourceUrl } =
     args
   const deps = { ...defaultCreateManagersDeps, ...args.deps }
-  const atomicTeamWorkspaces = args.atomicRuntime && pluginConfig.team_mode?.enabled
-    ? createTeamAtomicWorkspaces(args.atomicRuntime, ctx)
-    : undefined
+  const atomicTeamWorkspaces =
+    args.atomicRuntime && pluginConfig.team_mode?.enabled
+      ? createTeamAtomicWorkspaces(args.atomicRuntime, ctx)
+      : undefined
   const unsubscribeSkillDiagnostics = subscribeSkillDiagnostics((diagnostic) =>
     showSkillSecurityNotice(ctx, diagnostic.message, diagnostic.category),
   )

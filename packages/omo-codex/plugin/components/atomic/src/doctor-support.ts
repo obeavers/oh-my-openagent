@@ -3,10 +3,16 @@ import { codexAtomicEnvironment } from "./runtime-probe"
 
 async function gitFiles(cwd: string, args: readonly string[]): Promise<Set<string> | undefined> {
   const result = await spawnAtomicProcess({
-    executable: "git", args: ["ls-files", "-z", ...args], cwd,
-    environment: codexAtomicEnvironment(), timeoutMs: 2000, outputLimitBytes: 2 * 1024 * 1024,
+    executable: "git",
+    args: ["ls-files", "-z", ...args],
+    cwd,
+    environment: codexAtomicEnvironment(),
+    timeoutMs: 2000,
+    outputLimitBytes: 2 * 1024 * 1024,
   })
-  return result.kind === "exited" && result.exitCode === 0 ? new Set(result.stdout.split("\0").filter(Boolean)) : undefined
+  return result.kind === "exited" && result.exitCode === 0
+    ? new Set(result.stdout.split("\0").filter(Boolean))
+    : undefined
 }
 
 export async function inspectCodexAtomicAdoption(cwd: string, status: Awaited<ReturnType<AtomicClient["status"]>>) {

@@ -33,7 +33,8 @@ test("continues a persisted list so a new edit moves ahead of earlier ones", () 
 test("reads every file named by an apply_patch envelope", () => {
   // given
   const edited = createAtomicEditedFiles()
-  const patch = "*** Begin Patch\n*** Update File: src/one.ts\n@@\n*** Add File: two.md\n*** Update File: old.ts\n*** Move to: new.ts\n*** End Patch"
+  const patch =
+    "*** Begin Patch\n*** Update File: src/one.ts\n@@\n*** Add File: two.md\n*** Update File: old.ts\n*** Move to: new.ts\n*** End Patch"
   // when
   edited.note({ repository, cwd: "/repo", tool: "apply_patch", input: { input: patch } })
   // then

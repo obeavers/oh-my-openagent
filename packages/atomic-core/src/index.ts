@@ -40,7 +40,6 @@ export {
   resolveAtomicRecordingOwner,
 } from "./recording-session"
 export { OMO_ATOMIC_SKILL_PATH } from "./skill"
-export { createAtomicMutationLock } from "./mutation-lock"
 export type { AtomicPromotionResult } from "./promotion"
 export { createAtomicWorkspaceService, type AtomicWorkspaceOptions, type AtomicWorkspaceService } from "./workspace"
 export type { AtomicWorkspaceRequest } from "./workspace-allocation"

@@ -26,7 +26,10 @@ export type AtomicClient = AtomicVcsOperations &
     readonly compatibility: Exclude<AtomicCompatibility, "unsupported">
   }
 
-export async function readAtomicVersion(binding: AtomicProcessBinding, call: AtomicCallOptions): Promise<AtomicVersion> {
+export async function readAtomicVersion(
+  binding: AtomicProcessBinding,
+  call: AtomicCallOptions,
+): Promise<AtomicVersion> {
   const run = createAtomicRunner({ ...binding, compatibility: "degraded" })
   const stdout = await run({ operation: "version", args: ["--version"], mutation: false }, call)
   const version = parseAtomicVersion(stdout)

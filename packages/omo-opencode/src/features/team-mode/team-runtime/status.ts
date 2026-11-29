@@ -152,12 +152,15 @@ export async function aggregateStatus(
       status: member.status,
       color: member.color,
       worktreePath: member.worktreePath,
-        ...(member.atomic_workspace ? {
-          atomic_workspace: {
-            id: member.atomic_workspace.workspace_id, view: member.atomic_workspace.view,
-            directory: memberWorkspaceDirectory(member) ?? member.atomic_workspace.sandbox_dir,
-          },
-        } : {}),
+      ...(member.atomic_workspace
+        ? {
+            atomic_workspace: {
+              id: member.atomic_workspace.workspace_id,
+              view: member.atomic_workspace.view,
+              directory: memberWorkspaceDirectory(member) ?? member.atomic_workspace.sandbox_dir,
+            },
+          }
+        : {}),
       unreadMessages,
       paneId: member.tmuxPaneId,
     })),
