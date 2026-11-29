@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:bb1c282c536bb151f0b794647c5ad4123830e8265f40ec5d2945180ad9f30733:4882196ff2a5d7e3bab5a9682675ed3f67bc88ad9bb5bf0f8ce26e1627c1fff6
+// omo-codex-install:4cb5403aa559b7105bd55404763f44dcb31d1b626b5854f89e52fdc6e36c6fc2:40f442bdf31286c72ef1bb5c55db1d41f47c068008c209181ea30d20d34948cb
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6330,7 +6330,7 @@ var init_agent = __esm(() => {
 
 // packages/omo-config-core/src/schema/atomic.ts
 import { posix, win32 } from "node:path";
-var AtomicBinaryPathSchema, OmoAtomicContextShape, OmoAtomicRecordingShape, OmoAtomicDisplacementShape, OmoAtomicIsolationShape, OmoAtomicIsolationLayerSchema, OmoAtomicIsolationSchema, OmoAtomicDisplacementLayerSchema, OmoAtomicDisplacementSchema, OmoAtomicContextSettingsLayerSchema, OmoAtomicContextSettingsSchema, OmoAtomicRecordingSettingsLayerSchema, OmoAtomicRecordingSettingsSchema, OmoAtomicSettingsLayerSchema, OmoAtomicSettingsSchema;
+var AtomicBinaryPathSchema, OmoAtomicContextShape, OmoAtomicRecordingShape, OmoAtomicDisplacementShape, OmoAtomicIsolationShape, OmoAtomicIsolationLayerSchema, OmoAtomicGitBridgeLayerSchema, OmoAtomicGitBridgeSchema, OmoAtomicIsolationSchema, OmoAtomicDisplacementLayerSchema, OmoAtomicDisplacementSchema, OmoAtomicContextSettingsLayerSchema, OmoAtomicContextSettingsSchema, OmoAtomicRecordingSettingsLayerSchema, OmoAtomicRecordingSettingsSchema, OmoAtomicSettingsLayerSchema, OmoAtomicSettingsSchema;
 var init_atomic = __esm(() => {
   init_zod();
   AtomicBinaryPathSchema = string2().min(1).refine((value) => posix.isAbsolute(value) || win32.isAbsolute(value), {
@@ -6362,6 +6362,8 @@ var init_atomic = __esm(() => {
     promotion: _enum(["manual", "on_success"])
   };
   OmoAtomicIsolationLayerSchema = strictObject(OmoAtomicIsolationShape).partial();
+  OmoAtomicGitBridgeLayerSchema = strictObject({ enabled: boolean2().optional() });
+  OmoAtomicGitBridgeSchema = strictObject({ enabled: boolean2().default(false) }).prefault({});
   OmoAtomicIsolationSchema = strictObject({
     enabled: OmoAtomicIsolationShape.enabled.default(true),
     teams: OmoAtomicIsolationShape.teams.default(true),
@@ -6397,6 +6399,7 @@ var init_atomic = __esm(() => {
     why_timeout_ms: number2().int().min(1).max(1500),
     recording: OmoAtomicRecordingSettingsLayerSchema,
     isolation: OmoAtomicIsolationLayerSchema,
+    git_bridge: OmoAtomicGitBridgeLayerSchema,
     displacement: OmoAtomicDisplacementLayerSchema
   }).partial().strict();
   OmoAtomicSettingsSchema = object({
@@ -6406,6 +6409,7 @@ var init_atomic = __esm(() => {
     why_timeout_ms: number2().int().min(1).max(1500).default(1500),
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
     isolation: OmoAtomicIsolationSchema.default(() => OmoAtomicIsolationSchema.parse({})),
+    git_bridge: OmoAtomicGitBridgeSchema,
     displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({}))
   }).strict();
 });
@@ -7988,7 +7992,15 @@ var init_atomic_policy = __esm(() => {
   init_layer_validation();
   init_merge();
   init_resolution();
-  USER_ONLY_KEYS = ["enabled", "binary_path", "recording", "isolation", "displacement", "why_timeout_ms"];
+  USER_ONLY_KEYS = [
+    "enabled",
+    "binary_path",
+    "recording",
+    "isolation",
+    "displacement",
+    "git_bridge",
+    "why_timeout_ms"
+  ];
   NARROWABLE_CONTEXT_LIMITS = ["limit", "budget_chars", "timeout_ms", "cache_ttl_ms"];
 });
 
