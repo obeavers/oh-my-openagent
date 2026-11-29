@@ -1,9 +1,5 @@
 import { atomicRecordingJournalPath, inspectAtomicRecordingJournal } from "@oh-my-opencode/atomic-core"
 
-function quote(value: string) {
-  return `'${value.replaceAll("'", "'\\''")}'`
-}
-
 export async function atomicRecordingDetails(repository: string) {
   const details: string[] = []
   let unresolved = 0
@@ -15,11 +11,10 @@ export async function atomicRecordingDetails(repository: string) {
     details.push(
       `Atomic ${agent} journal for ${repository}: queued=${entries.length - inFlight.length}, in_flight=${inFlight.length}; ${path}`,
     )
-    for (const { id, session } of inFlight) {
+    for (const { id } of inFlight) {
       details.push(
-        `Before discarding, check: cd ${quote(session.cwd)} && atomic session show --json ${quote(session.sessionId)}`,
+        `To discard this in-flight entry, ask an agent in ${repository} to call atomic_workspace with {"operation":"discard_recording","recording_key":"${agent}:${id}"}. The tool verifies the Atomic session before discarding.`,
       )
-      details.push(`cd ${quote(repository)} && omo-agent-toolkit doctor --discard-atomic-recording ${agent}:${id}`)
     }
   }
   return { details, unresolved }

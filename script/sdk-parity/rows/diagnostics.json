@@ -187,7 +187,6 @@
             "--status": "status=true",
             "--verbose": "verbose=true",
             "--json": "render",
-            "--discard-atomic-recording": "process",
             "--platform": "platform"
           },
           "positionals": {},
@@ -216,7 +215,7 @@
       ],
       "cells": [
         "`diagnostics.run({ status?, verbose?, platform? })`",
-        "`doctor [--status] [--verbose] [--json] [--platform]`; `--discard-atomic-recording` is a CLI-only journal recovery action",
+        "`doctor [--status] [--verbose] [--json] [--platform]`",
         "**no**",
         "Planned (OC1a), on the findings shape of C1b",
         "OC1a"
@@ -233,7 +232,7 @@
       ],
       "cells": [
         "`diagnostics.run({ status?, verbose?, platform? })` answering findings as data; `.models()`; `.fixReflectionLock({ dry_run? })`; `.reapStaleEngines({ pids })`",
-        "`omo doctor`; `--models`; `--fix [--dry-run]`; `--reap`. OpenCode edition: `doctor [--status] [--verbose] [--json] [--platform]`, keeping its platform selection and its output-mode precedence; `--discard-atomic-recording` is a CLI-only journal recovery action",
+        "`omo doctor`; `--models`; `--fix [--dry-run]`; `--reap`. OpenCode edition: `doctor [--status] [--verbose] [--json] [--platform]`, keeping its platform selection and its output-mode precedence",
         "none",
         "**no**",
         "Tool omitted: it reads and repairs the installation under the running session; `reapStaleEngines` ends processes and takes explicit pids only",

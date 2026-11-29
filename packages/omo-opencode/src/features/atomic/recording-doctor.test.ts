@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -8,9 +8,8 @@ import {
   type AtomicPendingRecording,
 } from "@oh-my-opencode/atomic-core"
 import { atomicRecordingDetails } from "../../cli/doctor/checks/atomic-recording"
-import { resolveAtomicRecording } from "./session-state"
 
-test("doctor counts pending states for the requested repository and follows discard resolution", async () => {
+test("doctor reports the repository's pending states and recovery key without writing the journal", async () => {
   // given
   const cwd = await mkdtemp(join(tmpdir(), "doctor-atomic-"))
   const previous = process.env.XDG_STATE_HOME
@@ -36,19 +35,18 @@ test("doctor counts pending states for the requested repository and follows disc
     journal.append({ ...pending, state: "queued" })
     journal.append({ ...pending, session: { ...pending.session, repository: join(cwd, "other") } })
     journal.close()
+    const journalBefore = await readFile(file)
 
     // when
-    const before = await atomicRecordingDetails(cwd)
-    const discarded = await resolveAtomicRecording("opencode", cwd, id)
-    const after = await atomicRecordingDetails(cwd)
+    const result = await atomicRecordingDetails(cwd)
 
     // then
-    expect(before.unresolved).toBe(2)
-    expect(before.details.join("\n")).toContain(`queued=1, in_flight=1; ${file}`)
-    expect(before.details.join("\n")).toContain(`--discard-atomic-recording opencode:${id}`)
-    expect(discarded).toBe(true)
-    expect(after.unresolved).toBe(1)
-    expect(after.details.join("\n")).toContain(`queued=1, in_flight=0; ${file}`)
+    expect(result.unresolved).toBe(2)
+    expect(result.details.join("\n")).toContain(`queued=1, in_flight=1; ${file}`)
+    expect(result.details.join("\n")).toContain(
+      `atomic_workspace with {"operation":"discard_recording","recording_key":"opencode:${id}"}`,
+    )
+    expect(await readFile(file)).toEqual(journalBefore)
   } finally {
     if (previous === undefined) delete process.env.XDG_STATE_HOME
     else process.env.XDG_STATE_HOME = previous
