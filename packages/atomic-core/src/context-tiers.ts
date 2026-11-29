@@ -1,6 +1,7 @@
 import type { AtomicIntentDocument, AtomicVaultCandidate } from "./contracts"
 
-const tierCaps = [1200, 3500, 2500] as const
+export const WORK_CONTRACT_CAP = 1200
+const tierCaps = [WORK_CONTRACT_CAP, 3500, 2500] as const
 const headings = ["Work contract", "Vault candidates", "Code neighborhood"] as const
 
 export function renderWorkContract(intent: AtomicIntentDocument, parentTitle?: string): readonly string[] {

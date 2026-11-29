@@ -48,7 +48,7 @@ export type AtomicBackend = {
   scope: (
     cwd: string,
     signal?: AbortSignal,
-  ) => Promise<{ repository: string; cwd: string; view: string; state: string; needsReindex: boolean }>
+  ) => Promise<{ repository: string; cwd: string; view: string; state: string; clean: boolean; needsReindex: boolean }>
   context: (policy: OmoAtomicContextSettings, warn: ContextWarn) => AtomicContextService
   recording?: AtomicRecordingPort
   health: (sessionId?: string) => Promise<AtomicRecorderHealth>
@@ -97,7 +97,14 @@ async function direct(o: Options): Promise<AtomicBackend> {
     recording,
     async scope(cwd, signal) {
       const s = await ready().client.status({ cwd, signal })
-      return { repository: s.repository_root, cwd, view: s.view, state: s.state, needsReindex: s.needs_reindex }
+      return {
+        repository: s.repository_root,
+        cwd,
+        view: s.view,
+        state: s.state,
+        clean: s.clean,
+        needsReindex: s.needs_reindex,
+      }
     },
     context: (policy, warn) => {
       const c = createAtomicContextService({ client: ready().client, policy, warn })

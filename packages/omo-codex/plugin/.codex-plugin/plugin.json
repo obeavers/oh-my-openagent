@@ -45,6 +45,7 @@
 		"./hooks/user-prompt-submit-preparing-atomic-context.json",
 		"./hooks/pre-tool-use-checking-atomic-tool-start.json",
 		"./hooks/post-tool-use-checking-atomic-tool-result.json",
+		"./hooks/post-compact-preparing-atomic-context.json",
 		"./hooks/stop-checking-atomic-turn-finish.json",
 		"./hooks/session-end-closing-atomic-session.json"
 	],

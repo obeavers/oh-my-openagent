@@ -3,6 +3,7 @@ export type { AtomicHookDispatch } from "./client-agent"
 export { createIntentKickoff, intentKickoffReceipts } from "./intent-kickoff"
 export type { AtomicIntentStatusChange } from "./client-intent"
 export type { AtomicCallOptions } from "./client-runner"
+export { buildAtomicCompactionPacket } from "./compaction-packet"
 export type { AtomicMemoryRequest, AtomicVaultContextRequest } from "./client-vault"
 export {
   ATOMIC_STALE_REFERENCE,

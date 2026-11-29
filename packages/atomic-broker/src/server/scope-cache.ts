@@ -2,7 +2,13 @@ import type { AtomicClient } from "@oh-my-opencode/atomic-core"
 export function createScopeCache(client: AtomicClient, now = Date.now) {
   const load = async (cwd: string) => {
     const s = await client.status({ cwd })
-    return { repository: s.repository_root, view: s.view, state: s.state, needsReindex: s.needs_reindex }
+    return {
+      repository: s.repository_root,
+      view: s.view,
+      state: s.state,
+      clean: s.clean,
+      needsReindex: s.needs_reindex,
+    }
   }
   const cache = new Map<string, { expires: number; value: ReturnType<typeof load> }>()
   return {

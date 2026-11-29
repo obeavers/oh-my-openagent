@@ -410,7 +410,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
           }
         : {}),
 
-      "experimental.session.compacting": createSessionCompactingHandler(hooks),
+      "experimental.session.compacting": createSessionCompactingHandler(hooks, atomicHooks?.compactionPacket),
 
       "experimental.compaction.autocontinue": createCompactionAutocontinueHandler(hooks),
 

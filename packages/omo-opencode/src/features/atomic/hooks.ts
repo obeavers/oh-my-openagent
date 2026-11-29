@@ -10,6 +10,7 @@ import type { Hooks } from "@opencode-ai/plugin"
 import type { PluginContext } from "../../plugin/types"
 import { isRealUserTextPart } from "../../shared"
 import { log } from "../../shared/logger"
+import { createAtomicCompactionReader } from "./compaction"
 import { createAtomicContextTransform } from "./context-transform"
 import { createOpenCodeRecordingFiles } from "./recording-files"
 import type { ActiveAtomicRuntime } from "./runtime"
@@ -406,7 +407,8 @@ export function createOpenCodeAtomicHooks(options: {
     return disposing
   }
 
-  return { onPrompt, beforeTool, afterTool, onEvent, contextTransform: context?.transform, dispose }
+  const compactionPacket = context && createAtomicCompactionReader(runtime, (id) => getSession(id)?.directory)
+  return { onPrompt, beforeTool, afterTool, onEvent, contextTransform: context?.transform, compactionPacket, dispose }
 }
 
 export type OpenCodeAtomicHooks = ReturnType<typeof createOpenCodeAtomicHooks>

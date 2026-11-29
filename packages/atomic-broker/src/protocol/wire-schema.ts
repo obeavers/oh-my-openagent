@@ -37,7 +37,13 @@ export const RecordParams = z
   .refine((p) => p.session.agent === p.event.agent && p.session.sessionId === p.event.payload.session_id)
 export const Admission = z.enum(["ignored", "queued", "incomplete", "degraded"]),
   Correlation = z.enum(["complete", "incomplete", "degraded"])
-export const Scope = z.object({ repository: cwd, view: key, state: z.string(), needsReindex: z.boolean() })
+export const Scope = z.object({
+  repository: cwd,
+  view: key,
+  state: z.string(),
+  clean: z.boolean(),
+  needsReindex: z.boolean(),
+})
 const Snapshot = z.object({
   executable: key,
   version: z.object({ major: z.number(), minor: z.number(), patch: z.number(), text: key }),
