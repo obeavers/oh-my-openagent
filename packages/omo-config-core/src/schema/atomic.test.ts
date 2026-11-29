@@ -22,6 +22,8 @@ const DEFAULT_ATOMIC_SETTINGS: OmoAtomicSettings = {
     timeout_ms: 120_000,
     lease_seconds: 86_400,
     promotion: "manual",
+    remote: { enabled: false, ttl_seconds: 7200, capabilities: [] },
+    oci: { enabled: false },
   },
   displacement: { memory_recall: true, memory_tool: true, git_master: false },
 }
@@ -41,13 +43,13 @@ describe("atomic settings schema", () => {
 
   test("#given a partial atomic block #when parsed with the layer schema #then no default is injected", () => {
     // given
-    const block = { context: { limit: 3 } }
+    const block = { context: { limit: 3 }, isolation: { remote: { enabled: true }, oci: { enabled: true } } }
 
     // when
     const parsed = OmoAtomicSettingsLayerSchema.parse(block)
 
     // then
-    expect(parsed).toEqual({ context: { limit: 3 } })
+    expect(parsed).toEqual(block)
   })
 
   test.each([["experimental"], ["unknown_switch"]])(
@@ -82,6 +84,10 @@ describe("atomic settings schema", () => {
     [{ isolation: { timeout_ms: 600_001 } }],
     [{ isolation: { promotion: "always" } }],
     [{ isolation: { backend: "atomic" } }],
+    [{ isolation: { remote: { ttl_seconds: 0 } } }],
+    [{ isolation: { remote: { ttl_seconds: 31_536_001 } } }],
+    [{ isolation: { remote: { capabilities: [""] } } }],
+    [{ isolation: { oci: { out_dir: "relative/layout" } } }],
     [{ binary_path: "" }],
     [{ binary_path: "bin/atomic" }],
   ])("#given the invalid block %j #when parsed #then both schemas reject it", (block) => {
