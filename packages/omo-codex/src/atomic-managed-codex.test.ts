@@ -52,7 +52,9 @@ describe("managed-codex checkRecorder", () => {
   })
 
   test("#given postCompact and sessionEnd omitted from thread hooks #when requireOwn is true #then still accepts required hooks", () => {
-    const requiredOnly = BUNDLED_HOOKS.filter(([eventName]) => eventName !== "postCompact" && eventName !== "sessionEnd")
+    const requiredOnly = BUNDLED_HOOKS.filter(
+      ([eventName]) => eventName !== "postCompact" && eventName !== "sessionEnd",
+    )
     const inventory = bundledInventory(requiredOnly)
 
     expect(() => checkRecorder(inventory, CWD, BUNDLE, true)).not.toThrow()
@@ -73,11 +75,7 @@ describe("managed-codex checkRecorder", () => {
       },
     ])
 
-    expect(() => checkRecorder(inventory, CWD, BUNDLE, false)).toThrow(
-      /external Atomic recorder is visible/,
-    )
-    expect(() => checkRecorder(inventory, CWD, BUNDLE, true)).toThrow(
-      /external Atomic recorder is visible/,
-    )
+    expect(() => checkRecorder(inventory, CWD, BUNDLE, false)).toThrow(/external Atomic recorder is visible/)
+    expect(() => checkRecorder(inventory, CWD, BUNDLE, true)).toThrow(/external Atomic recorder is visible/)
   })
 })
