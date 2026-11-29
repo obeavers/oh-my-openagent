@@ -13,6 +13,8 @@ const checkpoint = Type.Object(
     evidence: Type.String({ minLength: 1 }),
     codexGoalJson: Type.Optional(Type.String()),
     qualityGateJson: Type.Optional(Type.String()),
+    // The SDK's mutation form may say so explicitly; printTemplate:true never reaches the host.
+    printTemplate: Type.Optional(Type.Literal(false)),
   },
   { additionalProperties: false },
 )
