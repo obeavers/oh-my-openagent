@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { constants } from "node:fs"
-import { lstat, open, realpath } from "node:fs/promises"
+import { lstat, open, readlink, realpath } from "node:fs/promises"
 import { dirname } from "node:path"
 import type { AtomicClient } from "./client"
 import type { AtomicWorkspaceDescriptor } from "./workspace-descriptor"
@@ -154,11 +154,14 @@ export async function fileProjection(root: string, paths: readonly string[]) {
     if (path === root) throw workspaceError("unsafe_path", "file projection", "A change names the root directory.")
     try {
       const info = await lstat(path)
-      if ((await realpath(dirname(path))) !== dirname(path) || info.isSymbolicLink()) {
+      if ((await realpath(dirname(path))) !== dirname(path)) {
         throw workspaceError("unsafe_path", "file projection", "A reviewed file is reached through a symlink.")
       }
       const mode = info.mode & 0o111
-      if (info.isDirectory()) {
+      // A tracked link is content: record its target text and never follow it out of the root.
+      if (info.isSymbolicLink()) {
+        result.set(name, `symlink:${await readlink(path)}`)
+      } else if (info.isDirectory()) {
         result.set(name, `directory:${mode}`)
       } else if (info.isFile()) {
         await using file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
