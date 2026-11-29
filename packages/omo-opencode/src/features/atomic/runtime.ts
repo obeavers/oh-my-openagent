@@ -1,9 +1,11 @@
 import {
   AtomicError,
+  atomicMutationRefusal,
   atomicRecordingJournalPath,
   checkAtomicRecordingHealth,
   createAtomicContextService,
   createAtomicOperations,
+  createGitDisplacementGate,
   createIntentKickoff,
   intentKickoffReceipts,
   createAtomicWorkspaceService,
@@ -197,15 +199,19 @@ export async function createOpenCodeAtomicRuntime(
     return entry
   }
 
-  const mutationRefusal: AtomicErrorCode | undefined = !ready.capabilities.mutations
-    ? process.platform === "win32"
-      ? "unsupported_platform"
-      : "version_unsupported"
-    : ready.identity === "missing"
-      ? "identity_missing"
-      : undefined
+  const mutationRefusal = atomicMutationRefusal(ready, process.platform)
 
   const isolation = readTeamIsolation(settings)
+  const gitDisplacement = await createGitDisplacementGate(client)({
+    settings,
+    repository: repositoryRoot,
+    view: ready.currentView,
+    mutationRefusal,
+    signal: AbortSignal.timeout(5000),
+  })
+  if (!gitDisplacement.active && settings.displacement.git_master) {
+    log("[atomic] Git displacement inactive", { reason: gitDisplacement.reason })
+  }
   return {
     kind: "active" as const,
     ready: { ...ready, repositoryRoot },
@@ -264,7 +270,7 @@ export async function createOpenCodeAtomicRuntime(
         installedFiles: findInstalledOpenCodeRecorder(directory),
       })
     },
-    displaceGit: mutationRefusal === undefined && settings.displacement.git_master,
+    displaceGit: gitDisplacement.active,
     saveIntent: (sessionId: string, intentId: string) => saveIntentAssignment(repositoryRoot, sessionId, intentId),
     forgetSession: (sessionId: string) => {
       context.forgetSession(sessionId)

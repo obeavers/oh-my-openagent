@@ -7,7 +7,7 @@ const text = schema.string()
 const list = schema.array(text)
 const limit = schema.number().int().min(1).max(100).optional()
 
-function failure(error: AtomicError) {
+export function atomicToolFailure(error: AtomicError) {
   return {
     error: {
       code: error.code,
@@ -29,7 +29,7 @@ export function createAtomicToolsRecord(
       description,
       args,
       async execute(input, ctx) {
-        if (runtime.kind === "uninitialized") return JSON.stringify(failure(runtime.error))
+        if (runtime.kind === "uninitialized") return JSON.stringify(atomicToolFailure(runtime.error))
         try {
           const writes = atomicOperationMutates(name, input)
           if (writes) {
@@ -64,7 +64,7 @@ export function createAtomicToolsRecord(
             } catch {
               return JSON.stringify({
                 result,
-                ...failure(
+                ...atomicToolFailure(
                   new AtomicError("operation_indeterminate", {
                     operation: "persist intent assignment",
                     sideEffectsPossible: true,
@@ -74,12 +74,12 @@ export function createAtomicToolsRecord(
             }
           }
           if (result && typeof result === "object" && "error" in result && result.error instanceof AtomicError) {
-            return JSON.stringify({ ...result, ...failure(result.error) })
+            return JSON.stringify({ ...result, ...atomicToolFailure(result.error) })
           }
           return JSON.stringify(result ?? null)
         } catch (error) {
           if (!(error instanceof AtomicError)) throw error
-          return JSON.stringify(failure(error))
+          return JSON.stringify(atomicToolFailure(error))
         }
       },
     })

@@ -1,6 +1,12 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
-import { AtomicError, probeAtomic } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicError,
+  atomicMutationRefusal,
+  createGitDisplacementGate,
+  probeAtomic,
+  type AtomicGitDisplacement,
+} from "@oh-my-opencode/atomic-core"
 import { atomicProcessOptions } from "../../../features/atomic/runtime"
 import { findInstalledOpenCodeRecorder, openCodeRecordingOwner } from "../../../features/atomic/recorder-inventory"
 import { loadOmoOpenCodeConfigChain } from "../../../plugin-config/omo-config-chain"
@@ -10,6 +16,12 @@ import { atomicRecordingDetails } from "./atomic-recording"
 
 const name = "Atomic"
 const run = promisify(execFile)
+
+function gitDisplacementDetail(displacement: AtomicGitDisplacement): string {
+  return displacement.active
+    ? `Git displacement (displacement.git_master): active, verified for view ${displacement.view}`
+    : `Git displacement (displacement.git_master): inactive (${displacement.reason})`
+}
 
 async function gitAdoption(cwd: string, untracked: Set<string>): Promise<string[]> {
   const flags = { cwd, timeout: 1500, maxBuffer: 8 * 1024 * 1024 }
@@ -50,6 +62,8 @@ export async function checkAtomic(): Promise<CheckResult> {
     return { name, status: "skip", message: "Atomic is not enabled in the user configuration.", issues: [] }
   }
   const authorization = `Authorization: ${policy.authorization_source ?? "user configuration"}`
+  const bridgeEnabled = policy.settings.git_bridge.enabled
+  const bridge = `Git causal bridge: ${bridgeEnabled ? "enabled (user opt-in)" : "disabled"}`
   const signal = AbortSignal.timeout(5000)
   const ready = await probeAtomic({ cwd, policy, signal, ...atomicProcessOptions() })
   if (ready.kind !== "ready") {
@@ -61,8 +75,26 @@ export async function checkAtomic(): Promise<CheckResult> {
       name,
       status: "warn",
       message: `Atomic configured but unavailable (${error.code}).`,
-      details: [authorization],
-      issues: [{ title: error.code, description: error.recovery, severity: "warning" }],
+      details: [
+        authorization,
+        bridge,
+        ...(bridgeEnabled && error.code === "not_repository"
+          ? [
+              "Git bridge onboarding: call atomic_git_bridge with operation preview, then import with confirm: true only after approval.",
+            ]
+          : []),
+        gitDisplacementDetail({ active: false, reason: error.code }),
+      ],
+      issues: [
+        {
+          title: error.code,
+          description:
+            bridgeEnabled && error.code === "not_repository"
+              ? "Git history has not been adopted into Atomic."
+              : error.recovery,
+          severity: "warning",
+        },
+      ],
     }
   }
 
@@ -105,6 +137,22 @@ export async function checkAtomic(): Promise<CheckResult> {
       description: `${recording.unresolved} Atomic recording entries remain in the journals. Run doctor --verbose for details.`,
       severity: "warning",
     })
+  const bridgeVerification = bridgeEnabled
+    ? await ready.client.gitShimVerify({ cwd: ready.repositoryRoot, signal }).then(
+        () => "Git bridge verification: Git HEAD matches the current Atomic view.",
+        (error: unknown) => {
+          if (!(error instanceof AtomicError)) throw error
+          return `Git bridge verification failed: ${error.code}.`
+        },
+      )
+    : undefined
+  const displacement = await createGitDisplacementGate(ready.client)({
+    settings: policy.settings,
+    repository: ready.repositoryRoot,
+    view: status?.view ?? ready.currentView,
+    mutationRefusal: atomicMutationRefusal(ready, process.platform),
+    signal,
+  })
   return {
     name,
     status: issues.length === 0 ? "pass" : "warn",
@@ -112,6 +160,9 @@ export async function checkAtomic(): Promise<CheckResult> {
     issues,
     details: [
       authorization,
+      bridge,
+      ...(bridgeVerification === undefined ? [] : [bridgeVerification]),
+      gitDisplacementDetail(displacement),
       `Binary: ${ready.executable} (${ready.version.text})`,
       `Repository: ${ready.repositoryRoot}`,
       `View: ${status?.view ?? ready.currentView}`,
