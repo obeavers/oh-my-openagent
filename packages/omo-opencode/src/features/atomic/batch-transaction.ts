@@ -16,9 +16,19 @@ function note(result: NonNullable<Settled>): string {
   return `\n\n<atomic-op>The batch failed. ${result.restored.length} paths were restored to their content before it ran.${leftover}</atomic-op>`
 }
 
-function exitCode(metadata: unknown): number | undefined {
-  if (typeof metadata !== "object" || metadata === null || !("exit" in metadata)) return undefined
-  return typeof metadata.exit === "number" ? metadata.exit : undefined
+/** Native tools hand the hook `{ output, metadata }`; MCP tools hand it the raw `{ content, isError }` call result. */
+type ToolResult = { output?: string; metadata?: unknown; content?: unknown; isError?: unknown }
+
+function toolFailed(result: ToolResult): boolean {
+  if (result.isError === true) return true
+  const { metadata } = result
+  if (typeof metadata !== "object" || metadata === null || !("exit" in metadata)) return false
+  return typeof metadata.exit === "number" && metadata.exit !== 0
+}
+
+function appendNote(result: ToolResult, text: string) {
+  if (Array.isArray(result.content)) result.content.push({ type: "text", text })
+  else if (typeof result.output === "string") result.output += text
 }
 
 export function createOpenCodeBatchTransactions(
@@ -61,10 +71,9 @@ export function createOpenCodeBatchTransactions(
         })
       }
     },
-    async after(input: ToolCall, output: { output: string; metadata?: unknown }): Promise<void> {
-      const exit = exitCode(output.metadata)
-      const result = await settle(input.callID, exit !== undefined && exit !== 0 ? "failed" : "applied")
-      if (result !== undefined) output.output += note(result)
+    async after(input: ToolCall, output: ToolResult): Promise<void> {
+      const result = await settle(input.callID, toolFailed(output) ? "failed" : "applied")
+      if (result !== undefined) appendNote(output, note(result))
     },
     failed: (callID: string) => settle(callID, "failed"),
   }
