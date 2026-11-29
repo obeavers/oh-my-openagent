@@ -1,14 +1,15 @@
+import { connectAtomicBackend, type AtomicBackend } from "@oh-my-opencode/atomic-broker"
+import { fileURLToPath } from "node:url"
 import {
   AtomicError,
   atomicRecordingJournalPath,
-  checkAtomicRecordingHealth,
-  createAtomicContextService,
+  atomicEnvironment,
+  inspectAtomicRecordingJournal,
+  openAtomicRecordingJournal,
   createAtomicOperations,
   createIntentKickoff,
   intentKickoffReceipts,
   createAtomicWorkspaceService,
-  probeAtomic,
-  openAtomicRecordingJournal,
   resolveAtomicWorkspaceForCwd,
   spawnAtomicProcess,
   type AtomicErrorCode,
@@ -30,22 +31,6 @@ import { readIntentAssignment, saveIntentAssignment } from "./session-state"
 import type { PluginContext } from "../../plugin/types"
 import { findInstalledOpenCodeRecorder, openCodeRecordingOwner } from "./recorder-inventory"
 
-const ENV_KEYS = [
-  "HOME",
-  "USERPROFILE",
-  "PATH",
-  "Path",
-  "LANG",
-  "LC_ALL",
-  "TMPDIR",
-  "TEMP",
-  "TMP",
-  "XDG_CONFIG_HOME",
-  "XDG_DATA_HOME",
-  "XDG_CACHE_HOME",
-  "XDG_STATE_HOME",
-] as const
-
 export type ActiveAtomicRuntime = {
   readonly kind: "active"
   readonly ready: Extract<AtomicProbe, { kind: "ready" }>
@@ -57,8 +42,7 @@ export type ActiveAtomicRuntime = {
   ) => Promise<AtomicContextScope & { workspace?: AtomicWorkspaceDescriptor }>
   readonly workspaceService: () => Promise<AtomicWorkspaceService>
   readonly workspaceActive: boolean
-  readonly recordingJournal: () => ReturnType<typeof openAtomicRecordingJournal>
-  readonly recordingHealth: (key: string, check: (sessionId: string, cwd: string) => Promise<boolean>) => void
+  readonly backend: AtomicBackend
   readonly teamIsolation: boolean
   readonly leaseSeconds: number
   readonly isSandbox: boolean
@@ -85,11 +69,7 @@ export type OpenCodeAtomicRuntime =
   ActiveAtomicRuntime | { readonly kind: "uninitialized"; readonly error: AtomicError }
 
 export function atomicProcessOptions(): Pick<AtomicProbeOptions, "environment" | "platform" | "spawn"> {
-  const environment: Record<string, string> = {}
-  for (const key of ENV_KEYS) {
-    const value = process.env[key]
-    if (value !== undefined) environment[key] = value
-  }
+  const environment = atomicEnvironment(process.env)
   return { environment, platform: process.platform, spawn: spawnAtomicProcess }
 }
 
@@ -101,12 +81,27 @@ export async function createOpenCodeAtomicRuntime(
 ): Promise<OpenCodeAtomicRuntime | undefined> {
   if (layer?.enabled !== true) return undefined
   const settings = OmoAtomicSettingsSchema.parse(layer)
-  const ready = await probeAtomic({
+  const daemon = import.meta.url.endsWith(".ts")
+    ? import.meta.resolve("@oh-my-opencode/atomic-broker/cli")
+    : new URL("./atomic-broker.js", import.meta.url)
+  const connection = await connectAtomicBackend({
+    brokerDirectory: process.env.OMO_ATOMIC_BROKER_DIR,
+    localJournal: () => openAtomicRecordingJournal(atomicRecordingJournalPath("opencode")),
+    daemon: { executable: process.execPath, args: [fileURLToPath(daemon), "daemon"] },
     cwd,
     policy: { authorized: true, settings },
     ...atomicProcessOptions(),
+  }).catch((error: unknown) => {
+    log("[atomic] OpenCode connection unavailable", {
+      code: error instanceof AtomicError ? error.code : "broker_unavailable",
+    })
+    return undefined
   })
+  if (!connection) return
+  const backend = connection
+  const ready = backend.probe
   if (ready.kind !== "ready") {
+    await backend.close({ timeoutMs: 0 })
     if (ready.kind !== "unavailable") return undefined
     log("[atomic] OpenCode capability unavailable", { code: ready.error.code })
     return ready.error.code === "not_repository" ? { kind: "uninitialized" as const, error: ready.error } : undefined
@@ -114,13 +109,14 @@ export async function createOpenCodeAtomicRuntime(
   const { client } = ready
   const home = homedir()
   const binding = await resolveAtomicWorkspaceForCwd({ home, cwd, client })
-  if (binding.kind === "not_registered" && binding.sandbox) return undefined
+  if (binding.kind === "not_registered" && binding.sandbox) {
+    await backend.close({ timeoutMs: 0 })
+    return undefined
+  }
   const repositoryRoot = binding.kind === "registered" ? binding.descriptor.repository_root : ready.repositoryRoot
-  const context = createAtomicContextService({
-    client,
-    policy: settings.context,
-    warn: ({ sessionId, code }) => log("[atomic] vault context unavailable", { sessionId, code }),
-  })
+  const context = backend.context(settings.context, ({ sessionId, code }) =>
+    log("[atomic] vault context unavailable", { sessionId, code }),
+  )
   const kickoff = createIntentKickoff(
     client,
     (sessionId, code) => log("[atomic] intent kickoff skipped", { sessionId, code }),
@@ -128,30 +124,19 @@ export async function createOpenCodeAtomicRuntime(
   )
   const operations = new Map<string, Promise<ReturnType<typeof createAtomicOperations>>>()
   let service: Promise<AtomicWorkspaceService> | undefined
-  let journal: ReturnType<typeof openAtomicRecordingJournal> | undefined
-  const recordingJournal = () => (journal ??= openAtomicRecordingJournal(atomicRecordingJournalPath("opencode")))
-  const recordingHealth = new Map<string, (sessionId: string, cwd: string) => Promise<boolean>>()
   const workspaceService = () =>
     (service ??= createAtomicWorkspaceService({
       authorization: { ...ready, repositoryRoot },
       home,
       recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
         if (!settings.recording.enabled || !recordingHookEnabled) return false
-        const scope = { cwd, agent: "opencode", sessionId, view: workspaceId } as const
-        const check = recordingHealth.get(sessionId) ?? recordingHealth.get(repositoryRoot)
-        if (
-          !(check === undefined || workspaceId !== undefined
-            ? await checkAtomicRecordingHealth(client, scope)
-            : await check(sessionId, cwd))
-        )
-          return false
-        return !(await recordingJournal())
-          .entries(repositoryRoot)
-          .some((entry) =>
+        if (!(await backend.health(workspaceId === undefined ? sessionId : undefined)).healthy) return false
+        return !(await inspectAtomicRecordingJournal(atomicRecordingJournalPath("opencode"), repositoryRoot)).some(
+          (entry) =>
             workspaceId === undefined
               ? entry.session.sessionId === sessionId && entry.state === "in_flight" && !entry.dispatchingHere
               : entry.session.checkout === cwd,
-          )
+        )
       },
       invalidateContext: context.invalidate,
       warn: (message) => log("[atomic] OpenCode workspace", { message }),
@@ -171,11 +156,11 @@ export async function createOpenCodeAtomicRuntime(
     if (resolved.kind === "registered" || resolved.sandbox) {
       throw new AtomicError("ownership_mismatch", { operation: "workspace binding", sideEffectsPossible: false })
     }
-    const status = await client.status({ cwd: directory, signal })
-    if (status.repository_root !== repositoryRoot) {
+    const status = await backend.scope(directory, signal)
+    if (status.repository !== repositoryRoot) {
       throw new AtomicError("ownership_mismatch", { operation: "repository binding", sideEffectsPossible: false })
     }
-    return { cwd: directory, repository: repositoryRoot, view: status.view, needsReindex: status.needs_reindex }
+    return status
   }
 
   function sessionOperations(sessionId: string) {
@@ -232,10 +217,7 @@ export async function createOpenCodeAtomicRuntime(
       : {}),
     mutationRefusal,
     workspaceService,
-    recordingJournal,
-    recordingHealth: (key, check) => {
-      recordingHealth.set(key, check)
-    },
+    backend,
     leaseSeconds: isolation.leaseSeconds,
     isSandbox: binding.kind === "registered",
     checkoutRoot: binding.kind === "registered" ? binding.descriptor.sandbox_dir : repositoryRoot,
