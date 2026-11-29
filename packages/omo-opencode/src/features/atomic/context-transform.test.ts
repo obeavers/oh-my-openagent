@@ -21,7 +21,7 @@ function message(id: string, synthetic: boolean): Body["messages"][number] {
   }
 }
 
-function setup() {
+function setup(needsReindex = false) {
   const settings = OmoAtomicSettingsSchema.parse({ enabled: true })
   const requests: { readonly files?: readonly string[] }[] = []
   const stop = new Error("Probe ran for ineligible context")
@@ -60,7 +60,7 @@ function setup() {
     {
       settings,
       context,
-      scope: async (cwd) => ({ cwd, repository: cwd, view: "dev", needsReindex: false }),
+      scope: async (cwd) => ({ cwd, repository: cwd, view: "dev", needsReindex }),
       sessionOperations: async () => ({
         assignedIntent: () => undefined,
         execute: async () => {
@@ -85,6 +85,35 @@ test("#given a real prompt #when OpenCode transforms it twice #then the model re
     "prt_msg_real",
   ])
   expect(requests.map(({ files }) => files)).toEqual([["src/edited.ts"]])
+})
+
+function atomicText(output: Body) {
+  return output.messages
+    .flatMap(({ parts }) => parts)
+    .flatMap((part) => (part.type === "text" && part.id.startsWith("prt_synthetic_atomic") ? [part.text] : []))
+}
+
+test("#given a stale index #when OpenCode transforms a prompt #then the reference is injected with the stale marker", async () => {
+  const { transform, requests } = setup(true)
+  const output = { messages: [message("msg_real", false)] }
+
+  await transform({}, output)
+
+  expect(requests).toHaveLength(1)
+  const [text] = atomicText(output)
+  expect(text).toContain('<atomic-vault-reference stale="true">')
+  expect(text).toContain("The Atomic index is stale.")
+})
+
+test("#given a fresh index #when OpenCode transforms a prompt #then the reference carries no stale marker", async () => {
+  const { transform } = setup(false)
+  const output = { messages: [message("msg_real", false)] }
+
+  await transform({}, output)
+
+  const [text] = atomicText(output)
+  expect(text).toContain("<atomic-vault-reference>")
+  expect(text).not.toContain("stale")
 })
 
 test("#given a synthetic latest prompt #when OpenCode transforms the history #then Atomic does not retrieve", async () => {
