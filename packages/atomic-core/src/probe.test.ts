@@ -7,6 +7,7 @@ import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
 import { type AtomicProbe, type AtomicProbeOptions, type AtomicSpawnOutcome, probeAtomic } from "./index"
+import { createCliTransport, probeAtomicTransport, readyProbeFromSnapshot, locateAtomicRepository } from "./index"
 import type { AtomicSpawnRequest } from "./process"
 
 const tempDirs: string[] = []
@@ -207,4 +208,35 @@ describe("probeAtomic", () => {
       { mutations: false, recording: false },
     ])
   })
+})
+
+test("given a wire snapshot when rebound then commands use the receiving transport and the fresh view", async () => {
+  const fixture = cliOutput()
+  const transport = createCliTransport({ executable: "atomic", spawn: fixture.spawn, environment: {} })
+  const {
+    client: _client,
+    currentView: _view,
+    kind: _kind,
+    ...snapshot
+  } = await probeAtomicTransport({ transport, executable: "atomic", cwd: "/", platform: "darwin" })
+  expect(fixture.requests.map((r) => r.args[0])).toEqual(["--version", "status", "identity", "agent"])
+  const second = cliOutput()
+  const ready = readyProbeFromSnapshot(
+    snapshot,
+    "next",
+    createCliTransport({ executable: "atomic", spawn: second.spawn, environment: {} }),
+  )
+  await ready.client.status({ cwd: "/" })
+  expect(ready.currentView).toBe("next")
+  expect(second.requests.map((r) => r.args[0])).toEqual(["status"])
+})
+test("given nested checkouts when locating then markers distinguish canonical and sandbox roots from Git", async () => {
+  const { repository } = layout()
+  const nested = join(repository, "nested")
+  mkdirSync(nested)
+  expect(await locateAtomicRepository(nested)).toBeUndefined()
+  mkdirSync(join(repository, ".atomic"))
+  expect(await locateAtomicRepository(nested)).toEqual({ checkout: repository, repository })
+  writeFileSync(join(nested, ".atomic-sandbox"), JSON.stringify({ canonical: repository, view: "topic" }))
+  expect(await locateAtomicRepository(nested)).toEqual({ checkout: nested, repository })
 })

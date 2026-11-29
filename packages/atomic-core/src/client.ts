@@ -7,14 +7,8 @@ import { type AtomicVcsOperations, createVcsOperations } from "./client-vcs"
 import { type AtomicWorkspaceCommands, createWorkspaceCommands, workspaceCommands } from "./client-workspace"
 import { type AtomicCompatibility, type AtomicVersion, classifyAtomicVersion, parseAtomicVersion } from "./contracts"
 import { AtomicError } from "./errors"
-import type { AtomicSpawn } from "./process"
-
-export type AtomicProcessBinding = {
-  readonly executable: string
-  readonly spawn: AtomicSpawn
-  readonly environment: Readonly<Record<string, string>>
-}
-
+import { createCliTransport, type AtomicProcessBinding, type AtomicTransport } from "./transport"
+export type { AtomicProcessBinding } from "./transport"
 export type AtomicClient = AtomicVcsOperations &
   AtomicQueryOperations &
   AtomicVaultOperations &
@@ -27,10 +21,13 @@ export type AtomicClient = AtomicVcsOperations &
   }
 
 export async function readAtomicVersion(
-  binding: AtomicProcessBinding,
+  binding: AtomicTransport | AtomicProcessBinding,
   call: AtomicCallOptions,
 ): Promise<AtomicVersion> {
-  const run = createAtomicRunner({ ...binding, compatibility: "degraded" })
+  const run = createAtomicRunner({
+    transport: "kind" in binding ? binding : createCliTransport(binding),
+    compatibility: "degraded",
+  })
   const stdout = await run({ operation: "version", args: ["--version"], mutation: false }, call)
   const version = parseAtomicVersion(stdout)
   if (version === undefined) {
@@ -44,7 +41,11 @@ export async function readAtomicVersion(
   return version
 }
 
-export function createAtomicClient(options: AtomicProcessBinding & { readonly version: AtomicVersion }): AtomicClient {
+export function createAtomicClient(
+  options: (AtomicProcessBinding | { readonly executable: string; readonly transport: AtomicTransport }) & {
+    readonly version: AtomicVersion
+  },
+): AtomicClient {
   const compatibility = classifyAtomicVersion(options.version)
   if (compatibility === "unsupported") {
     throw new AtomicError("version_unsupported", {
@@ -53,7 +54,10 @@ export function createAtomicClient(options: AtomicProcessBinding & { readonly ve
       message: `atomic ${options.version.text} is older than the supported 0.22.1`,
     })
   }
-  const run = createAtomicRunner({ ...options, compatibility })
+  const run = createAtomicRunner({
+    transport: "transport" in options ? options.transport : createCliTransport(options),
+    compatibility,
+  })
   return {
     executable: options.executable,
     version: options.version,

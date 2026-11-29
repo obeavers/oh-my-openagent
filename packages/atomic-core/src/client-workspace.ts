@@ -83,6 +83,19 @@ export function createWorkspaceCommands(run: AtomicRunner) {
       ])
       return parseJsonContract(LifecycleRunSchema, stdout, { operation, sideEffectsPossible: true })
     },
+    async lifecycleResume(call: Lease) {
+      await mutate(call, "agent lifecycle resume", [
+        "agent",
+        "lifecycle",
+        "resume",
+        "--json",
+        `--run-id=${call.run}`,
+        `--ttl-seconds=${call.ttlSeconds}`,
+      ])
+    },
+    async lifecycleAbandon(call: Omit<Lease, "ttlSeconds">) {
+      await mutate(call, "agent lifecycle abandon", ["agent", "lifecycle", "abandon", "--json", `--run-id=${call.run}`])
+    },
     async lifecycleEnd(call: Omit<Lease, "ttlSeconds">) {
       const operation = "agent lifecycle end"
       const stdout = await mutate(call, operation, ["agent", "lifecycle", "end", "--json", `--run-id=${call.run}`])

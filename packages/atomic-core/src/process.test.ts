@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, rmSync, watch } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { createServer } from "node:net"
+import { once } from "node:events"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -126,19 +128,25 @@ describe("spawnAtomicProcess", () => {
     const dir = makeTempDir("atomic-core-abort-")
     const pidFile = join(dir, "pid")
     const termFile = join(dir, "term")
+    const controller = new AbortController()
+    const ready = createServer((socket) => {
+      socket.end()
+      controller.abort()
+    })
+    const listening = once(ready, "listening", { signal: AbortSignal.timeout(2000) })
+    ready.listen(0, "127.0.0.1")
+    await listening
+    const address = ready.address()
+    if (!address || typeof address === "string") throw new Error("Expected a TCP port")
     const source = [
       `process.on("SIGTERM",()=>require("fs").writeFileSync(${JSON.stringify(termFile)},"term"))`,
       `require("fs").writeFileSync(${JSON.stringify(pidFile)},String(process.pid))`,
+      `require("node:net").connect(${address.port},"127.0.0.1")`,
       "setInterval(()=>{},1000)",
     ].join(";")
-    const controller = new AbortController()
-    const watcher = watch(dir, (_event, name) => {
-      if (name === "pid") controller.abort()
-    })
 
     // when
-    const outcome = await spawnAtomicProcess(script(source, { signal: controller.signal }))
-    watcher.close()
+    const outcome = await spawnAtomicProcess(script(source, { signal: controller.signal })).finally(() => ready.close())
 
     // then
     expect(outcome).toEqual({ kind: "cancelled" })
@@ -158,4 +166,13 @@ describe("spawnAtomicProcess", () => {
     // then
     expect(outcome).toEqual({ kind: "cancelled" })
   })
+})
+
+test("given a process-backed call when it starts then the reported pid belongs to that child", async () => {
+  const pids: number[] = []
+  const result = await spawnAtomicProcess(
+    script("process.stdout.write(String(process.pid))", { onSpawn: (pid) => pids.push(pid) }),
+  )
+  expect(result.kind).toBe("exited")
+  if (result.kind === "exited") expect(pids).toEqual([Number(result.stdout)])
 })

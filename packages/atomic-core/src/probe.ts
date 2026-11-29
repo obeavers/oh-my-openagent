@@ -5,6 +5,7 @@ import { type AtomicCallOptions, createAtomicRunner } from "./client-runner"
 import type { AtomicVersion } from "./contracts"
 import { AtomicError } from "./errors"
 import { resolveAtomicExecutable } from "./executable"
+import { createCliTransport, type AtomicTransport } from "./transport"
 import type { AtomicSpawn } from "./process"
 
 export type AtomicCapabilities = {
@@ -42,10 +43,18 @@ export type AtomicProbeOptions = {
   readonly platform: NodeJS.Platform
 }
 
+export type AtomicProbeSnapshot = Omit<AtomicReadyProbe, "kind" | "client" | "currentView">
+export function readyProbeFromSnapshot(
+  snapshot: AtomicProbeSnapshot,
+  currentView: string,
+  transport: AtomicTransport,
+): AtomicReadyProbe {
+  return { ...snapshot, kind: "ready", currentView, client: createAtomicClient({ ...snapshot, transport }) }
+}
 const CURRENT_IDENTITY = /^Current identity: \S/m
 
-async function readIdentity(binding: Parameters<typeof readAtomicVersion>[0], call: AtomicCallOptions) {
-  const run = createAtomicRunner({ ...binding, compatibility: "degraded" })
+async function readIdentity(transport: AtomicTransport, call: AtomicCallOptions) {
+  const run = createAtomicRunner({ transport, compatibility: "degraded" })
   const stdout = await run({ operation: "identity whoami", args: ["identity", "whoami"], mutation: false }, call)
   return CURRENT_IDENTITY.test(stdout) ? "present" : "missing"
 }
@@ -62,11 +71,17 @@ async function probeReady(options: AtomicProbeOptions): Promise<AtomicReadyProbe
   }
 
   const binding = { executable, spawn: options.spawn, environment: options.environment }
+  return probeAtomicTransport({ ...options, executable, transport: createCliTransport(binding) })
+}
+export async function probeAtomicTransport(
+  options: Pick<AtomicProbeOptions, "cwd" | "signal" | "platform"> & { executable: string; transport: AtomicTransport },
+): Promise<AtomicReadyProbe> {
+  const { executable, transport } = options
   const call = { cwd: options.cwd, signal: options.signal }
-  const version = await readAtomicVersion(binding, call)
-  const client = createAtomicClient({ ...binding, version })
+  const version = await readAtomicVersion(transport, call)
+  const client = createAtomicClient({ executable, transport, version })
   const status = await client.status(call)
-  const identity = await readIdentity(binding, call)
+  const identity = await readIdentity(transport, call)
   const agents = await client.agentStatus(call)
   const fullySupported = client.compatibility === "supported" && options.platform !== "win32"
 

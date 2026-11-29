@@ -1,6 +1,8 @@
 import { lstat, realpath } from "node:fs/promises"
 import { dirname, join, relative, resolve, sep } from "node:path"
-import * as z from "zod"
+import { AtomicSandboxMarker } from "./repository-locator"
+import { atomicEnvironment } from "./environment"
+import { createCliTransport } from "./transport"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import { createAtomicClient, readAtomicVersion, type AtomicClient } from "./client"
 import { resolveAtomicExecutable } from "./executable"
@@ -9,8 +11,6 @@ import { AtomicWorkspaceDescriptorSchema, workspaceId } from "./workspace-descri
 import { verifiedSandbox, workspaceOwner } from "./workspace-owner"
 import { absent, contains, digest, directory, sandboxCwd } from "./workspace-paths"
 import { readWorkspaceFile } from "./workspace-store"
-
-const Marker = z.object({ canonical: z.string(), view: workspaceId })
 
 async function hasSandboxMarker(cwd: string): Promise<boolean> {
   for (let at = cwd; ; at = dirname(at)) {
@@ -25,11 +25,7 @@ async function hasSandboxMarker(cwd: string): Promise<boolean> {
 }
 
 async function defaultClient(home: string, cwd: string) {
-  const environment: Record<string, string> = { HOME: home, USERPROFILE: home }
-  for (const key of ["PATH", "Path", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP"]) {
-    const value = process.env[key]
-    if (value !== undefined) environment[key] = value
-  }
+  const environment = atomicEnvironment({ ...process.env, HOME: home, USERPROFILE: home })
   const executable = await resolveAtomicExecutable({
     cwd,
     platform: process.platform,
@@ -38,7 +34,8 @@ async function defaultClient(home: string, cwd: string) {
   })
   if (!executable) return
   const binding = { executable, environment, spawn: spawnAtomicProcess }
-  return createAtomicClient({ ...binding, version: await readAtomicVersion(binding, { cwd }) })
+  const transport = createCliTransport(binding)
+  return createAtomicClient({ executable, transport, version: await readAtomicVersion(transport, { cwd }) })
 }
 
 /** Resolve only registered workspaces. A sandbox-looking miss must not bind as an independent checkout. */
@@ -64,7 +61,7 @@ export async function resolveAtomicWorkspaceForCwd(input: {
     const sandboxes = join(worktrees, key)
     const sandboxDir = join(sandboxes, id, "tree")
     await directory(sandboxDir)
-    const marker = Marker.parse(JSON.parse(await readWorkspaceFile(join(sandboxDir, ".atomic-sandbox"))))
+    const marker = AtomicSandboxMarker.parse(JSON.parse(await readWorkspaceFile(join(sandboxDir, ".atomic-sandbox"))))
     const repository = await realpath(marker.canonical)
     if (
       marker.view !== id ||
