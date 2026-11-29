@@ -83,7 +83,7 @@ export interface DagRuntime {
 }
 
 export interface DagRuntimeDeps {
-  readonly createRunView?: (sessionId: string, runId: string) => Promise<string | undefined>
+  readonly createRunView?: (sessionId: string, runId: string, count: number) => Promise<string | undefined>
   readonly kickoffIntent?: (sessionId: string, title: string) => Promise<string | undefined>
   readonly pausedGuidance?: DagGuidanceDelivery
   readonly pausedChildren?: PausedChildRecoveryPort

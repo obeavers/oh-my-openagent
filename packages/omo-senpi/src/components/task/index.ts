@@ -149,7 +149,8 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
       const dagRuntime = createDagRuntime({
         ...(ctx.atomicWorkspace?.settings.enabled && ctx.atomicWorkspace.settings.tasks
           ? {
-              createRunView: async (sessionId, runId) => engine.manager.startAtomicRun?.(sessionId, runId, "tasks"),
+              createRunView: async (sessionId, runId, count) =>
+                engine.manager.startAtomicRun?.(sessionId, runId, "tasks", count),
             }
           : {}),
         ...(ctx.kickoffIntent ? { kickoffIntent: ctx.kickoffIntent } : {}),

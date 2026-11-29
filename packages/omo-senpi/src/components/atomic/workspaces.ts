@@ -26,6 +26,7 @@ export async function registerAtomicWorkspaces(
     readonly service: WorkspaceOptions
     readonly settings: AtomicTaskWorkspacePort["settings"]
     readonly cwd: string
+    readonly inspectRunChild?: (id: string) => Promise<unknown>
     readonly port: AtomicRecordingPort
     readonly timeoutMs: number
     readonly resolveOwner: (
@@ -67,7 +68,12 @@ export async function registerAtomicWorkspaces(
           }
           const details =
             input.operation === "inspect"
-              ? item
+              ? {
+                  ...item,
+                  ...(item.run_id && options.inspectRunChild
+                    ? { mergeQueue: await options.inspectRunChild(item.workspace_id) }
+                    : {}),
+                }
               : input.operation === "promote"
                 ? await service.promote(item.workspace_id)
                 : await service.cleanup(item.workspace_id)

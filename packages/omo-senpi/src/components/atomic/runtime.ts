@@ -216,6 +216,7 @@ export async function registerAtomicRuntime(
     const canonical = childWorkspace?.repository_root
     const repository = canonical ?? repositoryRoot
     const serviceOptions: AtomicWorkspaceOptions = {
+      integrateRunChild: backend.integrateRunChild,
       authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
       home,
       flushParent: async (sessionId) => recorder?.flushParent(sessionId) ?? false,
@@ -244,6 +245,7 @@ export async function registerAtomicRuntime(
         ? await registerAtomicWorkspaces(pi, ctx, {
             cwd,
             port: backend.recording,
+            inspectRunChild: backend.inspectRunChild,
             settings: settings.isolation,
             service: serviceOptions,
             timeoutMs: settings.recording.timeout_ms,

@@ -871,11 +871,16 @@ class TaskManagerImpl implements TaskManager {
     return outcome
   }
 
-  async startAtomicRun(sessionId: string, runId: string, kind: "tasks" | "teams"): Promise<string | undefined> {
+  async startAtomicRun(
+    sessionId: string,
+    runId: string,
+    kind: "tasks" | "teams",
+    expectedChildren: number,
+  ): Promise<string | undefined> {
     const atomic = this.#options.atomicWorkspace
     if (!atomic?.settings.enabled || !atomic.settings[kind]) return undefined
     const source = await atomic.resolveSource(this.#options.cwd, sessionId)
-    return atomic.service.createRun({ cwd: source.cwd, sessionId, runId, workItem: source.intent })
+    return atomic.service.createRun({ cwd: source.cwd, sessionId, runId, workItem: source.intent, expectedChildren })
   }
 
   async atomicTeamIsolation(sessionId: string): Promise<boolean> {
