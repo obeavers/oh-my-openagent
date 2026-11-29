@@ -1,7 +1,8 @@
 import type { IsolationOwner, OwnerProbe } from "@oh-my-opencode/isolation-core/owner"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import { createAtomicRecordingGuard } from "./recording-guard"
-import { createRunView, integrateRunChild, type RunBinding } from "./run-view"
+import { integrateRunChild } from "./run-integration"
+import { createRunView, type RunBinding } from "./run-view"
 import { promoteWorkspace } from "./promotion"
 import type { AtomicReadyProbe } from "./probe"
 import { adoptWorkspace, type AtomicWorkspaceAdoption } from "./workspace-adoption"
@@ -14,6 +15,7 @@ import { stoppedSourceProjection } from "./workspace-snapshot"
 import { sweepWorkspace } from "./workspace-sweep"
 
 export type AtomicWorkspaceOptions = {
+  readonly integrateRunChild?: (id: string) => Promise<import("./workspace-descriptor").AtomicWorkspaceDescriptor>
   readonly authorization: AtomicReadyProbe
   readonly home: string
   readonly recorderHealthy: (scope: {
@@ -204,6 +206,8 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     },
     integrate(id: string) {
       admission()
+      const enqueue = options.integrateRunChild
+      if (enqueue) return track(() => enqueue(id))
       return track(() =>
         locked(async () => {
           await verifyNoInterruptedInsert()

@@ -39,6 +39,19 @@ export function createWorkspaceCommands(run: AtomicRunner) {
     run({ operation, args, mutation: true, timeoutMs: 30_000 }, call)
 
   return {
+    async updateRunRefs(call: AtomicCallOptions & { id: string; body: string }) {
+      // A started intent requires this flag for body updates. It is not an insertion flag.
+      await run(
+        {
+          operation: "update run file references",
+          args: ["intent", "update", "--body-stdin", "--force", "--", call.id],
+          mutation: true,
+          stdin: call.body,
+          timeoutMs: 30000,
+        },
+        call,
+      )
+    },
     async stageParentFiles(call: AtomicCallOptions & { files: readonly string[] }) {
       await mutate(call, "stage parent files", [
         "add",
@@ -127,6 +140,26 @@ export function createWorkspaceCommands(run: AtomicRunner) {
         // A failed probe is not evidence that a fallback is safe.
         throw workspaceError("unsupported_capability", "insert change help", String(error))
       }
+    },
+    async insertRemediation(call: View & { hashes: readonly string[] }) {
+      if (
+        !/^omo-remediate-[0-9a-f-]{36}$/.test(call.view) ||
+        !z.array(atomicHash).min(1).safeParse(call.hashes).success
+      )
+        throw workspaceError(
+          "invalid_input",
+          "remediation preview",
+          "Expected exact changes and a disposable remediation view.",
+        )
+      await mutate(call, "remediation preview", [
+        "insert",
+        "change",
+        `--to-view=${call.view}`,
+        "--deps=false",
+        "--allow-conflicts",
+        "--",
+        ...call.hashes,
+      ])
     },
     async insertReviewed(call: Transfer & { readonly exact: boolean; readonly hashes: readonly string[] }) {
       if (!z.array(atomicHash).min(1).safeParse(call.hashes).success) {

@@ -12,6 +12,7 @@ import type { WorkspaceStore } from "./workspace-store"
 
 export type AtomicWorkspaceRequest = {
   readonly cwd: string
+  readonly remediates?: string
   readonly runId?: string
   readonly predecessorWorkspaces?: readonly string[]
   readonly sourceView?: string
@@ -108,6 +109,7 @@ export async function allocateWorkspace(
     phase: "allocating",
     operation_id: randomUUID(),
     base_state: run?.run.state ?? source.state,
+    ...(request.remediates ? { remediates: request.remediates } : {}),
     ...(request.runId ? { run_id: request.runId } : {}),
     session_id: request.sessionId,
     executor: request.executor,

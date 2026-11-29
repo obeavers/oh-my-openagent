@@ -83,3 +83,7 @@ export type {
 } from "./recording-port"
 export { admitRecordingEvent, type RecordingSessionState } from "./recording-session"
 export { ownsRunCheckout } from "./run-view"
+export { integrateRunChild } from "./run-integration"
+export { RunMergeConflict } from "./run-materialization"
+export { readOwnedRun } from "./run-view"
+export { updateRunLead } from "./run-lead-update"

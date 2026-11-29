@@ -1,3 +1,4 @@
+import { RunMergeConflict } from "./run-materialization"
 import { basename, dirname, join } from "node:path"
 import { mkdir } from "node:fs/promises"
 import * as z from "zod"
@@ -6,16 +7,20 @@ import { workspaceCommands } from "./client-workspace"
 import { atomicHash, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 import { verifiedSandbox } from "./workspace-owner"
 import { directory, workspaceError, workspaceRoots } from "./workspace-paths"
-import { fileProjection, reviewedPaths, sameSet, sourceFilesVerified, viewSnapshot } from "./workspace-snapshot"
+import { fileProjection, sameSet, viewSnapshot } from "./workspace-snapshot"
 import { readWorkspaceFile, writeDurable, type WorkspaceStore } from "./workspace-store"
 
 const Run = z.object({
   id: z.string(),
   owner: z.string(),
+  expectedChildren: z.number().int().positive().optional(),
   intent: z.string(),
   lead: z.string(),
   state: atomicHash,
   hashes: z.array(atomicHash),
+  history: z
+    .array(z.object({ hashes: z.array(atomicHash), before: z.array(z.tuple([z.string(), z.string()])) }))
+    .default([]),
   files: z.array(z.tuple([z.string(), z.string()])),
 })
 type Run = z.infer<typeof Run>
@@ -41,7 +46,7 @@ export async function ownsRunCheckout(input: { home: string; repository: string;
   return run.id === id && run.lead !== name && marker.success
 }
 
-export type RunBinding = { runId: string; sessionId: string; workItem: string; cwd: string }
+export type RunBinding = { runId: string; sessionId: string; workItem: string; cwd: string; expectedChildren?: number }
 
 export async function createRunView(client: AtomicClient, store: WorkspaceStore, input: RunBinding) {
   const path = paths(store, input.runId)
@@ -65,6 +70,7 @@ export async function createRunView(client: AtomicClient, store: WorkspaceStore,
   await writeDurable(path.file, {
     id: input.runId,
     owner: input.sessionId,
+    expectedChildren: input.expectedChildren,
     intent: input.workItem,
     lead: lead.view,
     ...graph,
@@ -74,7 +80,7 @@ export async function createRunView(client: AtomicClient, store: WorkspaceStore,
   return path.view
 }
 
-export async function loadRunView(client: AtomicClient, store: WorkspaceStore, id: string) {
+export async function readOwnedRun(client: AtomicClient, store: WorkspaceStore, id: string) {
   const path = paths(store, id)
   const repo = store.roots.repository
   if (!(await directory(path.base)) || !(await directory(path.cwd))) refuse("The owned run checkout is missing.")
@@ -91,22 +97,27 @@ export async function loadRunView(client: AtomicClient, store: WorkspaceStore, i
     listing.current_view === path.view ||
     listing.repository_root !== repo ||
     entry?.scope !== "draft" ||
-    entry.parent !== run.lead ||
-    entry.state !== run.state
+    entry.parent !== run.lead
   )
     refuse("The integration target is not the registered OMO draft.")
-  const graph = await viewSnapshot(client, repo, path.view, { ...run })
+  return { ...path, run }
+}
+export async function loadRunView(client: AtomicClient, store: WorkspaceStore, id: string) {
+  const path = await readOwnedRun(client, store, id)
+  const { run } = path
+  const graph = await viewSnapshot(client, store.roots.repository, path.view, { ...run })
   const status = await client.status({ cwd: path.cwd })
+  await verifyProjection(path.cwd, run)
   if (
     status.repository_root !== path.cwd ||
     status.view !== path.view ||
     status.state !== run.state ||
+    graph.state !== run.state ||
     !status.clean ||
     status.entries.length ||
     !sameSet(run.hashes, graph.hashes)
   )
     refuse("Run history or checkout drifted from its receipt.")
-  await verifyProjection(path.cwd, run)
   return { ...path, run }
 }
 
@@ -132,12 +143,8 @@ async function verifyProjection(cwd: string, run: Run) {
     cwd,
     run.files.map(([name]) => name),
   )
-  if (run.files.some(([path, value]) => actual.get(path) !== value))
-    throw workspaceError(
-      "promotion_conflict",
-      "run materialization",
-      "The checkout does not contain the integrated predecessor files.",
-    )
+  const lost = run.files.find(([path, value]) => actual.get(path) !== value)
+  if (lost) throw new RunMergeConflict("materialization", lost[0])
 }
 
 export async function admitRunChild(client: AtomicClient, descriptor: AtomicWorkspaceDescriptor, run: Run) {
@@ -161,81 +168,4 @@ export async function admitRunChild(client: AtomicClient, descriptor: AtomicWork
   }
   await verifyProjection(descriptor.sandbox_dir, run)
   return status
-}
-
-export async function integrateRunChild(client: AtomicClient, store: WorkspaceStore, item: AtomicWorkspaceDescriptor) {
-  const receipt = item.lifecycle_receipt
-  const source = item.stopped_source
-  if (!item.run_id || !item.lifecycle_ended || item.phase !== "stopped" || !receipt || !source)
-    refuse("Run integration requires a settled child receipt.")
-  const target = await loadRunView(client, store, item.run_id)
-  if (item.target_view !== target.view || item.source_view !== target.view || item.work_item !== target.run.intent)
-    refuse("Child belongs to a different run.")
-  const cwd = item.repository_root
-  const commands = client[workspaceCommands]
-  const graph = await viewSnapshot(client, cwd, item.view, source)
-  const status = await verifiedSandbox(client, item)
-  const hashes = graph.hashes.filter((h) => !target.run.hashes.includes(h)).reverse()
-  const targetOnly = target.run.hashes.filter((h) => !source.hashes.includes(h))
-  const siblingPaths = new Set(await reviewedPaths(client, cwd, targetOnly))
-  const files = await fileProjection(
-    item.sandbox_dir,
-    source.files.map(([path]) => path),
-  )
-  if (
-    graph.state !== source.state ||
-    status.state !== source.state ||
-    !sourceFilesVerified({ status, receipt: source, files, targetPaths: siblingPaths }) ||
-    !sameSet(graph.hashes, source.hashes) ||
-    !sameSet(hashes, receipt.change_hashes) ||
-    (hashes.length > 0 && !receipt.views.includes(item.view)) ||
-    !sameSet(hashes, [...new Set(receipt.sessions.flatMap((session) => session.change_hashes))]) ||
-    receipt.views.some((v) => v !== item.view) ||
-    receipt.sessions.some((s) => s.view !== item.view) ||
-    source.files.some(([path, value]) => files.get(path) !== value) ||
-    (await commands.conflicts({ cwd: target.cwd })).length
-  )
-    refuse("Source, lifecycle or target evidence changed before insertion.")
-  // A crash after this durable marker requires reconciliation, not a retry against an unknown graph.
-  await store.save({ ...item, phase: "promoting" })
-  if (hashes.length)
-    await commands.insertReviewed({ cwd: target.cwd, target: target.view, view: item.view, exact: true, hashes })
-  const after = await viewSnapshot(client, cwd, target.view)
-  if (
-    !sameSet(after.hashes, [...target.run.hashes, ...hashes]) ||
-    (await commands.conflicts({ cwd: target.cwd })).length
-  )
-    throw workspaceError("operation_indeterminate", "run integration", "Exact insertion could not be verified.", true)
-  const paths = [...new Set([...target.run.files, ...source.files].map(([p]) => p))]
-  const projected = await fileProjection(target.cwd, paths)
-  const unchanged = new Map(target.run.files)
-  for (const [path, value] of source.files) {
-    unchanged.delete(path)
-    if (!siblingPaths.has(path) && projected.get(path) !== value)
-      throw workspaceError(
-        "operation_indeterminate",
-        "run integration",
-        "Run checkout lost child content after insertion.",
-        true,
-      )
-  }
-  if ([...unchanged].some(([path, value]) => projected.get(path) !== value))
-    throw workspaceError(
-      "operation_indeterminate",
-      "run integration",
-      "Insertion changed an unrelated predecessor path.",
-      true,
-    )
-  const next = { ...target.run, ...after, files: [...projected] }
-  const afterStatus = await client.status({ cwd: target.cwd })
-  if (
-    !afterStatus.clean ||
-    afterStatus.entries.length ||
-    afterStatus.state !== after.state ||
-    afterStatus.view !== target.view ||
-    afterStatus.repository_root !== target.cwd
-  )
-    throw workspaceError("operation_indeterminate", "run integration", "Integrated run checkout is not clean.", true)
-  await writeDurable(target.file, next)
-  return store.save({ ...item, phase: "integrated", integrated_generation: graph.state })
 }

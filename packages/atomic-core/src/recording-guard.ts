@@ -12,9 +12,9 @@ export async function createAtomicRecordingGuard(input: {
 }) {
   const store = await openWorkspaceStore(await workspaceRoots(input))
   const acquire = await createAtomicMutationLock(input)
-  async function verifyNoInterruptedInsert() {
+  async function verifyNoInterruptedInsert(recoveringId?: string) {
     for (const id of await store.ids()) {
-      if ((await store.load(id)).phase === "promoting") {
+      if (id !== recoveringId && (await store.load(id)).phase === "promoting") {
         throw workspaceError(
           "operation_indeterminate",
           "repository lock",
