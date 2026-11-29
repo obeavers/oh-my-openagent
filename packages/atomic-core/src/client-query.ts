@@ -1,13 +1,16 @@
 import {
-  type AtomicCodeCaller,
   type AtomicCodeEntity,
   type AtomicCodeMatches,
   type AtomicGraphNode,
   type AtomicNeighbors,
-  AtomicQueryCodeSchema,
+  type AtomicQueryCaller,
+  type AtomicQueryPlan,
+  type AtomicQueryPlanResult,
   AtomicQueryCallersSchema,
+  AtomicQueryCodeSchema,
   AtomicQueryEntitiesSchema,
   AtomicQueryNeighborsSchema,
+  AtomicQueryPlanResultSchema,
   AtomicQuerySearchSchema,
   parseJsonContract,
 } from "./contracts"
@@ -23,10 +26,11 @@ export type AtomicQueryOperations = {
     call: AtomicCallOptions & AtomicCodeFilters & { readonly pattern: string; readonly limit?: number },
   ): Promise<AtomicCodeMatches>
   queryEntities(call: AtomicCallOptions & { readonly filePath: string }): Promise<readonly AtomicCodeEntity[]>
-  queryCallers(call: AtomicCallOptions & { readonly selector: string }): Promise<readonly AtomicCodeCaller[]>
   queryNeighbors(
     call: AtomicCallOptions & { readonly nodeId: string; readonly depth?: 1 | 2 },
   ): Promise<AtomicNeighbors>
+  queryCallers(call: AtomicCallOptions & { readonly symbol: string }): Promise<readonly AtomicQueryCaller[]>
+  queryPlan(call: AtomicCallOptions & { readonly plan: AtomicQueryPlan }): Promise<AtomicQueryPlanResult>
 }
 
 export type AtomicCodeFilters = {
@@ -60,17 +64,24 @@ export function createQueryOperations(run: AtomicRunner): AtomicQueryOperations 
       const stdout = await run({ operation: "query entities", args, mutation: false }, call)
       return parseJsonContract(AtomicQueryEntitiesSchema, stdout, { operation: "query entities", ...READ })
     },
-    async queryCallers(call) {
-      const operation = "query callers"
-      const args = ["query", "callers", "--json", "--", call.selector]
-      const stdout = await run({ operation, args, mutation: false }, call)
-      return parseJsonContract(AtomicQueryCallersSchema, stdout, { operation, ...READ })
-    },
     async queryNeighbors(call) {
       const depth = call.depth === undefined ? [] : [`--depth=${call.depth}`]
       const args = ["query", "neighbors", "--json", ...depth, "--", call.nodeId]
       const stdout = await run({ operation: "query neighbors", args, mutation: false }, call)
       return parseJsonContract(AtomicQueryNeighborsSchema, stdout, { operation: "query neighbors", ...READ })
+    },
+    async queryCallers(call) {
+      const args = ["query", "callers", "--json", "--", call.symbol]
+      const stdout = await run({ operation: "query callers", args, mutation: false }, call)
+      return parseJsonContract(AtomicQueryCallersSchema, stdout, { operation: "query callers", ...READ })
+    },
+    async queryPlan(call) {
+      const args = ["query", "plan", "--json"]
+      const stdout = await run(
+        { operation: "query plan", args, stdin: JSON.stringify(call.plan), mutation: false },
+        call,
+      )
+      return parseJsonContract(AtomicQueryPlanResultSchema, stdout, { operation: "query plan", ...READ })
     },
   }
 }

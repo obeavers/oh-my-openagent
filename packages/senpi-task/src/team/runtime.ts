@@ -59,6 +59,7 @@ export async function createTeam(
 
   const now = deps.now ?? Date.now
   const config = toTeamCoreConfig(deps.taskSettings, teamStorageBaseDir(deps.stateDir))
+  const intentId = deps.kickoffIntent ? await deps.kickoffIntent(deps.leadSessionId, spec.name) : undefined
   const isolate =
     spec.members.some((member) => member.worktreePath !== undefined) &&
     (await deps.manager.atomicTeamIsolation?.(deps.leadSessionId)) === true
@@ -66,7 +67,13 @@ export async function createTeam(
     ? { ...spec, members: spec.members.map(({ worktreePath: _path, ...member }) => member) }
     : spec
   if (isolate) log("Ignoring configured team worktree paths for Atomic isolation", { team: spec.name })
-  const runtimeState = await createRuntimeState(runtimeSpec, deps.leadSessionId, toTeamCoreSpecSource(source), config)
+  const runtimeState = await createRuntimeState(
+    runtimeSpec,
+    deps.leadSessionId,
+    toTeamCoreSpecSource(source),
+    config,
+    intentId,
+  )
   const teamRunId = runtimeState.teamRunId
   await ensureTeamRuntimeDirs(
     deps.stateDir,
@@ -75,6 +82,7 @@ export async function createTeam(
   )
 
   const result = await spawnTeamMembers({
+    ...(intentId ? { intentId } : {}),
     spec,
     teamRunId,
     manager: deps.manager,

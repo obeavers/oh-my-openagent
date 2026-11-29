@@ -1,3 +1,4 @@
+import type { DeclareBoulder } from "./work-initializer"
 import {
   getActiveWorks,
   getPlanProgress,
@@ -26,6 +27,7 @@ export function buildUlwExecuteContextInfo(params: {
   readonly timestamp: string
   readonly activeAgent: string
   readonly worktreePath: string | undefined
+  readonly declareWork?: DeclareBoulder
   readonly worktreeBlock: string
   readonly preferredPlanPath?: string | null
 }): string {
@@ -72,6 +74,7 @@ export function buildUlwExecuteContextInfo(params: {
 
   if (!explicitPlanName && resumeOptions.length === 0 && getActiveWorks(directory).length === 0) {
     return buildPlanDiscoveryContext({
+      ...(params.declareWork ? { declareWork: params.declareWork } : {}),
       contextInfo: "",
       sessionId,
       timestamp,
@@ -84,6 +87,7 @@ export function buildUlwExecuteContextInfo(params: {
   }
 
   const contextInfo = buildSelectedContextInfo({
+    ...(params.declareWork ? { declareWork: params.declareWork } : {}),
     explicitPlanName,
     existingState,
     sessionId,
@@ -97,6 +101,7 @@ export function buildUlwExecuteContextInfo(params: {
 
   if (shouldDiscoverPlans({ existingState, explicitPlanName, preferredPlanPath })) {
     return buildPlanDiscoveryContext({
+      ...(params.declareWork ? { declareWork: params.declareWork } : {}),
       contextInfo,
       sessionId,
       timestamp,
@@ -118,6 +123,7 @@ function buildSelectedContextInfo(params: {
   readonly timestamp: string
   readonly activeAgent: string
   readonly worktreePath: string | undefined
+  readonly declareWork?: DeclareBoulder
   readonly worktreeBlock: string
   readonly directory: string
   readonly preferredPlanPath: string | null
@@ -136,6 +142,7 @@ function buildSelectedContextInfo(params: {
 
   if (explicitPlanName) {
     return buildExplicitPlanContext({
+      ...(params.declareWork ? { declareWork: params.declareWork } : {}),
       explicitPlanName,
       sessionId,
       timestamp,

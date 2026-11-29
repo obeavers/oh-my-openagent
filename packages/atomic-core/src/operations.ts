@@ -4,6 +4,7 @@ import type { AtomicContextScope, AtomicContextService } from "./context"
 import { AtomicError } from "./errors"
 import { requireAtomicConformance, submitAtomicIntentReview } from "./intent-workflow"
 import { atomicOperationInputs as inputs, parseAtomicOperationInput as parse } from "./operation-input"
+import { readAtomicWhy } from "./why"
 
 type OperationsOptions = {
   readonly client: AtomicClient
@@ -69,28 +70,37 @@ export function createAtomicOperations(options: OperationsOptions) {
       }
       case "atomic_query": {
         const args = parse(tool, inputs.atomic_query, input)
-        const { limit, operation } = args
+        const { operation } = args
         switch (operation) {
           case "search":
-            return client.querySearch({ ...call, query: args.query, limit })
+            return client.querySearch({ ...call, query: args.query, limit: args.limit })
           case "code":
             return client.queryCode({
               ...call,
               pattern: args.query,
-              limit,
+              limit: args.limit,
               pathFilter: args.path_filter,
               fileType: args.file_type,
               caseInsensitive: args.case_insensitive,
             })
           case "entities":
-            return (await client.queryEntities({ ...call, filePath: args.file_path })).slice(0, limit)
+            return (await client.queryEntities({ ...call, filePath: args.file_path })).slice(0, args.limit)
+          case "callers":
+            return (await client.queryCallers({ ...call, symbol: args.symbol })).slice(0, args.limit)
+          case "plan":
+            return client.queryPlan({ ...call, plan: args.plan })
           case "neighbors": {
-            const graph = await client.queryNeighbors({ ...call, nodeId: args.node_id })
-            const nodes = graph.nodes.slice(0, limit)
+            const graph = await client.queryNeighbors({ ...call, nodeId: args.node_id, depth: args.depth })
+            const edges =
+              args.predicate === undefined ? graph.edges : graph.edges.filter((edge) => edge.kind === args.predicate)
+            const endpoints = new Set(edges.flatMap((edge) => [edge.from_id, edge.to_id]))
+            const nodes = (
+              args.predicate === undefined ? graph.nodes : graph.nodes.filter((node) => endpoints.has(node.id))
+            ).slice(0, args.limit)
             const returnedIds = new Set([args.node_id, ...nodes.map((node) => node.id)])
             return {
               nodes,
-              edges: graph.edges.filter((edge) => returnedIds.has(edge.from_id) && returnedIds.has(edge.to_id)),
+              edges: edges.filter((edge) => returnedIds.has(edge.from_id) && returnedIds.has(edge.to_id)),
             }
           }
           default: {
@@ -114,6 +124,23 @@ export function createAtomicOperations(options: OperationsOptions) {
           budgetChars: args.budget_chars,
         })
       }
+      case "atomic_session": {
+        const args = parse(tool, inputs.atomic_session, input)
+        switch (args.operation) {
+          case "show":
+            return client.sessionShow({ ...call, sessionId: args.session_id ?? sessionId })
+          case "status":
+            return client.agentStatus(call)
+          case "attest_summary":
+            return client.attestSummary({ ...call, view: args.view ?? scope.view, pending: args.pending })
+          default: {
+            const unreachable: never = args
+            return unreachable
+          }
+        }
+      }
+      case "atomic_why":
+        return readAtomicWhy(client, { ...call, ...parse(tool, inputs.atomic_why, input) })
       case "atomic_sync":
         parse(tool, inputs.atomic_sync, input)
         return serialize(() => mutate(() => client.vaultSync(call)))

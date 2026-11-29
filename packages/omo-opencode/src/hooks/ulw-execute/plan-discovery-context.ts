@@ -1,3 +1,4 @@
+import type { DeclareBoulder } from "./work-initializer"
 import { findPrometheusPlans, getPlanProgress } from "../../features/boulder-state"
 import type { BoulderState, BoulderWorkResumeOption } from "../../features/boulder-state"
 import { buildAutoSelectedPlanContextWithStateInit } from "./work-initializer"
@@ -53,6 +54,7 @@ export function buildPlanDiscoveryContext(params: {
   readonly timestamp: string
   readonly activeAgent: string
   readonly worktreePath: string | undefined
+  readonly declareWork?: DeclareBoulder
   readonly worktreeBlock: string
   readonly directory: string
   readonly preferredPlanPath: string | null
@@ -89,6 +91,7 @@ export function buildPlanDiscoveryContext(params: {
     return (
       contextInfo +
       buildAutoSelectedPlanContextWithStateInit({
+        ...(params.declareWork ? { declareWork: params.declareWork } : {}),
         planPath: preferredIncompletePlan,
         sessionId,
         timestamp,
@@ -105,6 +108,7 @@ export function buildPlanDiscoveryContext(params: {
     return (
       contextInfo +
       buildAutoSelectedPlanContextWithStateInit({
+        ...(params.declareWork ? { declareWork: params.declareWork } : {}),
         planPath: incompletePlans[0],
         sessionId,
         timestamp,

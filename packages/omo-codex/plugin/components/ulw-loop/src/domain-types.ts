@@ -63,6 +63,7 @@ export interface UlwLoopValidationBatch {
 }
 
 export interface UlwLoopPlan {
+	intent_id?: string;
 	version: 1;
 	revision?: number;
 	brief?: string;

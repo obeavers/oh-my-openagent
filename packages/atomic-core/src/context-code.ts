@@ -32,7 +32,7 @@ export async function renderCodeNeighborhood(
   return (
     await Promise.all(
       symbols.map(async ({ file, name, line, signature }) => {
-        const callers = await client.queryCallers({ ...call, selector: `${file}#${name}` })
+        const callers = await client.queryCallers({ ...call, symbol: `${file}#${name}` })
         return [
           `${file}:${line} ${signature || name}`,
           ...callers.slice(0, MAX_CALLERS).map((caller) => `  caller: ${caller.path}:${caller.line} ${caller.name}`),

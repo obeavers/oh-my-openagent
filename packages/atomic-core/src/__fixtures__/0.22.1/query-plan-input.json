@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "steps": [
+    {
+      "type": "kg_search",
+      "query": "create-hooks.ts",
+      "limit": 1,
+      "bind": "found"
+    },
+    {
+      "type": "kg_neighbors",
+      "node_id": "$found",
+      "depth": 2,
+      "bind": "nearby"
+    }
+  ]
+}

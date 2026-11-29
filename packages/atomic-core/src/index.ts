@@ -1,5 +1,6 @@
 export { type AtomicClient, type AtomicProcessBinding, createAtomicClient } from "./client"
 export type { AtomicHookDispatch } from "./client-agent"
+export { createIntentKickoff, intentKickoffReceipts } from "./intent-kickoff"
 export type { AtomicIntentStatusChange } from "./client-intent"
 export type { AtomicCallOptions } from "./client-runner"
 export type { AtomicMemoryRequest, AtomicVaultContextRequest } from "./client-vault"
@@ -24,13 +25,24 @@ export {
   type AtomicMemoryKind,
   type AtomicVersion,
 } from "./contracts"
-export { type AtomicEditedFiles, createAtomicEditedFiles } from "./edited-files"
+export { type AtomicEditedFiles, atomicEditPaths, createAtomicEditedFiles } from "./edited-files"
 export { AtomicError, type AtomicErrorCode } from "./errors"
 export { atomicOperationInputs, atomicOperationMutates } from "./operation-input"
 export { createAtomicOperations } from "./operations"
 export { type AtomicProbe, type AtomicProbeOptions, probeAtomic } from "./probe"
 export { type AtomicSpawn, type AtomicSpawnOutcome, type AtomicSpawnRequest, spawnAtomicProcess } from "./process"
-export { type AtomicPendingRecording, type AtomicRecordingLock, createAtomicRecordingCoordinator } from "./recording"
+export {
+  type AtomicPendingRecording,
+  type AtomicRecordingLock,
+  type AtomicRecordingJournal,
+  checkAtomicRecordingHealth,
+  createAtomicRecordingCoordinator,
+} from "./recording"
+export {
+  atomicRecordingJournalPath,
+  inspectAtomicRecordingJournal,
+  openAtomicRecordingJournal,
+} from "./recording-journal"
 export { type AtomicTurnUsage, type AtomicUsageLedger, createAtomicUsageLedger } from "./recording-usage"
 export {
   type AtomicRecorderInventory,
@@ -50,3 +62,4 @@ export { AtomicWorkspaceDescriptorSchema, type AtomicWorkspaceDescriptor } from 
 export type { AtomicCleanupResult } from "./workspace-sweep"
 export { resolveAtomicWorkspaceCheckout } from "./workspace-owner"
 export { resolveAtomicWorkspaceForCwd } from "./workspace-resolve"
+export { createAtomicWhyInjector, loadAtomicWhyCard, withinAtomicWhyBudget } from "./why-injector"

@@ -12,6 +12,7 @@ import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src
 import { serializeAtomicPointer } from "./hook-output"
 import { codexRecordingState, probeCodexAtomic } from "./runtime-probe"
 import { digest, type SessionState, withSession, writePrivate } from "./runtime-state"
+import { runCodexWhyInjector } from "./why-injector"
 
 type Policy = ResolvedOmoAtomicPolicy
 type Hook = {
@@ -47,6 +48,7 @@ async function scopeFor(cwd: string, policy: Policy) {
 export async function runAtomicHook(hook: Hook, policy: Policy, managedRecording = false): Promise<string> {
   if (!policy.authorized || !isAbsolute(hook.cwd)) return ""
   const { hook_event_name: event, session_id: sessionId, turn_id: turnId } = hook
+  if (event === "PreToolUse") return runCodexWhyInjector(hook, policy)
   if (event === "SessionEnd") {
     return withSession(sessionId, async (store) => {
       const state = await store.read()

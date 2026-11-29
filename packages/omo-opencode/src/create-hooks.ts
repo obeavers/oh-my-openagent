@@ -36,6 +36,7 @@ export function disposeCreatedHooks(hooks: DisposableCreatedHooks): void {
 }
 
 export function createHooks(args: {
+  kickoffIntent?: (id: string, title: string) => Promise<string | undefined>
   ctx: PluginContext
   pluginConfig: OhMyOpenCodeConfig
   modelCacheState: ModelCacheState
@@ -61,6 +62,7 @@ export function createHooks(args: {
   } = args
 
   const core = createCoreHooks({
+    ...(args.kickoffIntent ? { kickoffIntent: args.kickoffIntent } : {}),
     ctx,
     pluginConfig,
     modelCacheState,

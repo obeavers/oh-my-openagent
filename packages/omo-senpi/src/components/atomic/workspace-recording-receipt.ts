@@ -19,8 +19,8 @@ export function workspaceRecordingReceipt(client: AtomicClient, workspace: Atomi
   const path = join(workspace.base_dir, "senpi-recording-receipt.json")
   const launcherPid = process.ppid
   let revision = 0
-  async function observation() {
-    const status = await client.status({ cwd: workspace.sandbox_dir })
+  async function observation(signal?: AbortSignal) {
+    const status = await client.status({ cwd: workspace.sandbox_dir, signal })
     if (
       !status.clean ||
       status.entries.length !== 0 ||
@@ -37,14 +37,16 @@ export function workspaceRecordingReceipt(client: AtomicClient, workspace: Atomi
       revision++
       rmSync(path, { force: true })
     },
-    async issue(sessionId: string) {
+    async issue(sessionId: string, signal?: AbortSignal) {
       const observedRevision = revision
-      const observed = await observation()
+      const observed = await observation(signal)
+      signal?.throwIfAborted()
       const bytes = JSON.stringify({ version: 1, ...observed, sessionId, recorderPid: process.pid, launcherPid })
       if (revision !== observedRevision) return
       const temporary = `${path}.${randomUUID()}`
       try {
         await writeFile(temporary, bytes, { mode: 0o600, flag: "wx" })
+        signal?.throwIfAborted()
         if (revision === observedRevision) await rename(temporary, path)
         else await rm(temporary)
         if (revision !== observedRevision) rmSync(path, { force: true })

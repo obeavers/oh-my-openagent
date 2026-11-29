@@ -68,6 +68,7 @@ export function buildRecordInput(input: {
     // The spawn-time mode. A foreground task later handed off with promoteToBackground becomes
     // "promoted", which notify_on_terminal alone cannot distinguish from a background spawn.
     background_mode: runInBackground ? "background" : "foreground",
+    ...(spec.intent_id ? { intent_id: spec.intent_id } : {}),
     parent_session_id: spec.parent_session_id,
     root_session_id: spec.root_session_id ?? spec.parent_session_id,
     depth: spec.depth,

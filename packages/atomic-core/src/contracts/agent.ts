@@ -29,14 +29,55 @@ export const AtomicAgentStatusSchema = z.object({
   agents: z.array(
     z.object({ name: z.string(), display_name: z.string(), detected: z.boolean(), hooks_installed: z.boolean() }),
   ),
-  sessions: z.array(z.looseObject({ session_id: z.string(), agent_display_name: z.string(), active: z.boolean() })),
+  sessions: z.array(
+    z.looseObject({
+      session_id: z.string(),
+      agent_display_name: z.string(),
+      active: z.boolean(),
+      view: z.string().optional(),
+    }),
+  ),
   totals: z.object({ sessions: z.number(), turns: z.number(), files_touched: z.number() }),
   hook_health: z
-    .array(z.looseObject({ name: z.string(), last_fired: z.string().nullable(), last_error: z.string().nullable() }))
+    .array(
+      z.looseObject({
+        name: z.string(),
+        last_fired: z.string().nullable(),
+        last_error: z.string().nullable(),
+        failing_verbs: z.array(z.string()).optional(),
+      }),
+    )
     .optional(),
-  hook_sessions: z.array(z.looseObject({ agent: z.string(), session_id: z.string() })).optional(),
+  hook_sessions: z
+    .array(
+      z.looseObject({
+        agent: z.string(),
+        session_id: z.string(),
+        health: z.looseObject({
+          verbs: z.record(z.string(), z.looseObject({ outcome: z.string() })),
+        }),
+      }),
+    )
+    .optional(),
   silent_agents: z.array(z.string()).optional(),
 })
+
+export function atomicSessionHooksHealthy(
+  status: AtomicAgentStatus,
+  scope: { readonly agent: AtomicHookAgent; readonly sessionId: string; readonly view?: string },
+): boolean {
+  // The agent-wide rollup may include a failure from a different session.
+  const ids = new Set([scope.sessionId])
+  if (scope.view !== undefined) {
+    for (const session of status.sessions) if (session.view === scope.view) ids.add(session.session_id)
+  }
+  return (status.hook_sessions ?? []).every(
+    (session) =>
+      session.agent !== scope.agent ||
+      !ids.has(session.session_id) ||
+      Object.values(session.health.verbs).every((verb) => verb.outcome === "ok"),
+  )
+}
 
 export const AtomicLifecycleStatusSchema = z.object({
   active: z.boolean(),
@@ -46,5 +87,50 @@ export const AtomicLifecycleStatusSchema = z.object({
   turns: z.array(z.record(z.string(), z.unknown())),
 })
 
+export const AtomicSessionLedgerSchema = z.tuple([
+  z.looseObject({
+    session_id: z.string(),
+    turn_count: z.number().int().nonnegative(),
+    view_name: z.string().nullable().optional(),
+    parent_view: z.string().nullable().optional(),
+  }),
+  z.array(
+    z.looseObject({
+      session_id: z.string(),
+      turn_number: z.number().int().nonnegative(),
+      change_hashes: z.array(z.string()),
+      plan_id: z.string().nullable().optional(),
+    }),
+  ),
+])
+
 export type AtomicAgentStatus = z.infer<typeof AtomicAgentStatusSchema>
 export type AtomicLifecycleStatus = z.infer<typeof AtomicLifecycleStatusSchema>
+export type AtomicSessionLedger = z.infer<typeof AtomicSessionLedgerSchema>
+
+export type AtomicAttestSummary = {
+  readonly summary: string
+  readonly pending_work?: string
+  readonly ai_authored?: string
+  readonly human_authored?: string
+  readonly ai_sources?: string
+  readonly tools?: string
+}
+
+/** Atomic 0.22.1 reports authorship, not aggregate token usage or cost. */
+export function parseAtomicAttestSummary(stdout: string): AtomicAttestSummary {
+  const summary = stdout.trimEnd()
+  const value = (label: string) =>
+    summary
+      .split("\n")
+      .find((line) => line.startsWith(`${label}: `))
+      ?.slice(label.length + 2)
+  return {
+    summary,
+    pending_work: value("Pending work"),
+    ai_authored: value("AI-authored"),
+    human_authored: value("Human-authored"),
+    ai_sources: value("AI sources"),
+    tools: value("Tools"),
+  }
+}

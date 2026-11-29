@@ -17,7 +17,11 @@ import { sweepWorkspace } from "./workspace-sweep"
 export type AtomicWorkspaceOptions = {
   readonly authorization: AtomicReadyProbe
   readonly home: string
-  readonly recorderHealthy: () => boolean
+  readonly recorderHealthy: (scope: {
+    readonly sessionId: string
+    readonly cwd: string
+    readonly workspaceId?: string
+  }) => boolean | Promise<boolean>
   readonly invalidateContext: (repository: string) => void
   readonly warn: (message: string) => void
   readonly ownerProbe?: OwnerProbe
@@ -46,8 +50,8 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
   const admission = () => {
     if (closing) throw workspaceError("cancelled", "workspace", "Workspace admission has shut down.")
   }
-  const healthy = () => {
-    if (!options.recorderHealthy()) {
+  const healthy = async (scope: Parameters<AtomicWorkspaceOptions["recorderHealthy"]>[0]) => {
+    if (!(await options.recorderHealthy(scope))) {
       throw workspaceError("recording_owner_conflict", "workspace", "The selected Atomic recorder is not healthy.")
     }
   }
@@ -127,9 +131,9 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     admission()
     return track(() =>
       locked(async () => {
-        healthy()
         const item = await store.load(id)
         if (item.phase === "promoted") return { kind: "promoted", descriptor: item } as const
+        await healthy({ sessionId: item.session_id, cwd: item.sandbox_dir, workspaceId: id })
         if (!item.lifecycle_ended || (item.phase !== "stopped" && item.phase !== "reviewing")) {
           throw workspaceError(
             "invalid_input",
@@ -170,7 +174,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
       admission()
       return track(() =>
         locked(async () => {
-          healthy()
+          await healthy({ cwd: request.cwd, sessionId: request.recorderSessionId ?? request.sessionId })
           await verifyNoInterruptedInsert()
           const result = await allocateWorkspace(
             {
@@ -199,7 +203,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
               store,
               ownerProbe,
               admitWriter: async () => {
-                healthy()
+                await healthy({ sessionId: request.sessionId, cwd: repository, workspaceId: id })
                 await verifyNoInterruptedInsert()
               },
             },

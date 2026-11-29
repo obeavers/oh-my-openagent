@@ -44,6 +44,7 @@ export function createToolExecuteBeforeHandler(args: {
   ctx: PluginContext
   hooks: CreatedHooks
   backgroundManager?: Pick<BackgroundManager, "hasActiveChildTasks" | "hasPendingParentWake">
+  atomicWhy?: NonNullable<import("@opencode-ai/plugin").Hooks["tool.execute.before"]>
 }): (
   input: { tool: string; sessionID: string; callID: string },
   output: { args: Record<string, unknown> },
@@ -186,5 +187,6 @@ export function createToolExecuteBeforeHandler(args: {
       })
       throw new Error("Prometheus approved arguments no longer match the host execution reference")
     }
+    await args.atomicWhy?.(input, output)
   }
 }

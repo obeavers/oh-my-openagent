@@ -30,6 +30,7 @@ import { assertNoUnresolvedTeamMembers, hasUnresolvedTeamMembers } from "./unres
 const SESSION_ID_POLL_MS = 25
 
 type CreateTeamRunOptions = {
+  kickoffIntent?: (sessionId: string, title: string, directory: string) => Promise<string | undefined>
   callerAgentTypeId?: string
   parentMessageID?: string
   atomic?: TeamAtomicWorkspaces
@@ -159,6 +160,9 @@ export async function createTeamRun(
 ): Promise<RuntimeState> {
   const existingRuntime = await findExistingRuntime(spec, leadSessionId, config)
   if (existingRuntime) return existingRuntime
+  const intentId = options?.kickoffIntent
+    ? await options.kickoffIntent(leadSessionId, spec.name, ctx.directory)
+    : undefined
   const reusesCallerLeadSession = shouldReuseCallerLeadSession(spec, options?.callerAgentTypeId)
   const isolation = spec.members.some(
     (member) => member.worktreePath && !(reusesCallerLeadSession && member.name === spec.leadAgentId),
@@ -189,6 +193,7 @@ export async function createTeamRun(
     leadSessionId,
     await resolveSpecSource(spec, ctx, config),
     config,
+    intentId,
   )
   registerTeamRunForSessionCleanup(runtimeState.teamRunId)
   if (reusesCallerLeadSession && spec.leadAgentId) {

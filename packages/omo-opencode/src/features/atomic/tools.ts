@@ -98,7 +98,7 @@ export function createAtomicToolsRecord(
       },
     ),
     atomic_query: define("atomic_query", "Search or navigate the Atomic knowledge graph.", {
-      operation: schema.enum(["search", "code", "entities", "neighbors"]),
+      operation: schema.enum(["search", "code", "entities", "neighbors", "callers", "plan"]),
       query: text.optional(),
       file_path: text.optional(),
       node_id: text.optional(),
@@ -106,7 +106,41 @@ export function createAtomicToolsRecord(
       path_filter: text.optional(),
       file_type: text.optional(),
       case_insensitive: schema.boolean().optional(),
+      symbol: text.optional(),
+      depth: schema.union([schema.literal(1), schema.literal(2)]).optional(),
+      predicate: text.optional(),
+      plan: schema
+        .object({
+          schema_version: schema.literal(1),
+          steps: schema.array(
+            schema
+              .object({
+                type: schema.enum(["kg_search", "kg_neighbors", "patch_evidence"]),
+              })
+              .passthrough(),
+          ),
+        })
+        .optional(),
     }),
+    atomic_why: define(
+      "atomic_why",
+      "Read recorded blame, change rationale and linked intent for a repository-relative path.",
+      {
+        path: text,
+        line: schema.number().int().positive().optional(),
+        symbol: text.optional(),
+      },
+    ),
+    atomic_session: define(
+      "atomic_session",
+      "Read a session ledger, recorder status, or pending attestation summary.",
+      {
+        operation: schema.enum(["show", "status", "attest_summary"]),
+        session_id: text.optional(),
+        view: text.optional(),
+        pending: text.optional(),
+      },
+    ),
     atomic_context: define(
       "atomic_context",
       "Search vault candidates, pull a trusted revision, or read goal summaries.",

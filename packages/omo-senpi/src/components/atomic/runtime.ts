@@ -1,25 +1,36 @@
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   AtomicError,
+  atomicRecordingJournalPath,
+  checkAtomicRecordingHealth,
   createAtomicContextService,
   createAtomicEditedFiles,
   createAtomicOperations,
+  createIntentKickoff,
+  intentKickoffReceipts,
   createAtomicWorkspaceService,
   OMO_ATOMIC_SKILL_PATH,
+  openAtomicRecordingJournal,
   probeAtomic,
   resolveAtomicWorkspaceCheckout,
   spawnAtomicProcess,
+  type AtomicWorkspaceOptions,
 } from "@oh-my-opencode/atomic-core"
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
+import { readSessionAncestry } from "@oh-my-opencode/senpi-task"
+import { resolveAgentHome } from "../agent-home/resolve-agent-home"
+import { registerHostPlanCreation } from "../ulw-loop/host-create"
 import { createAtomicPromptHandler } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicTools } from "./tools"
 import { registerAtomicWorkspaces } from "./workspaces"
+import { registerSenpiWhyInjector } from "./why-injector"
 import { workspaceRecordingReceipt } from "./workspace-recording-receipt"
 
 const ENV_KEYS = [
@@ -63,6 +74,14 @@ export async function registerAtomicRuntime(
     return
   }
   const { client, repositoryRoot } = ready
+  registerSenpiWhyInjector(pi, {
+    client,
+    cwd,
+    repository: repositoryRoot,
+    timeoutMs: settings.why_timeout_ms,
+    vaultBudget: settings.context.enabled ? Math.min(1500, settings.context.budget_chars) : 0,
+    warn: (code) => ctx.logger.warn("Atomic Why reference skipped", { code }),
+  })
   const context = createAtomicContextService({
     client,
     policy: settings.context,
@@ -116,6 +135,51 @@ export async function registerAtomicRuntime(
     }
   }
 
+  if (ready.capabilities.mutations && ready.identity === "present") {
+    const receipts = intentKickoffReceipts("senpi", repositoryRoot)
+    const kickoff = createIntentKickoff(
+      client,
+      (sessionId, code) => ctx.logger.warn("Atomic intent kickoff skipped", { sessionId, code }),
+      receipts,
+    )
+    const hosts = new Map<string, unknown>()
+    pi.on("session_start", (_event, host) => {
+      const session = readAtomicSession(host)
+      if (session?.cwd === cwd) hosts.set(session.id, host)
+    })
+    pi.on("session_shutdown", (_event, host) => {
+      const session = readAtomicSession(host)
+      if (session) {
+        hosts.delete(session.id)
+        kickoff.forget(session.id)
+      }
+    })
+    ctx.kickoffIntent = async (id, title) => {
+      const host = hosts.get(id)
+      if (!host) return undefined
+      const ancestry = readSessionAncestry(pi)
+      if (ancestry) {
+        const assigned = readAtomicSession(host)?.assignedIntent()
+        if (assigned || !ancestry.rootSessionId) return assigned
+        try {
+          return (
+            (await resolveAtomicWorkspaceCheckout({ home: homedir(), client, checkout: repositoryRoot }))?.work_item ??
+            (await receipts.read(ancestry.rootSessionId))
+          )
+        } catch (error) {
+          ctx.logger.warn("Atomic inherited intent unavailable", {
+            code: error instanceof AtomicError ? error.code : "unexpected_error",
+          })
+          return undefined
+        }
+      }
+      return kickoff.start(id, title, async () => ({
+        ...(await resolve(host)),
+        save: (intent) => pi.appendEntry?.(atomicAssignmentEntry, intent),
+      }))
+    }
+    registerHostPlanCreation(pi, cwd, ctx.kickoffIntent)
+  }
   registerAtomicTools(pi, {
     resolve,
     mutationRefusal: !ready.capabilities.mutations
@@ -143,10 +207,32 @@ export async function registerAtomicRuntime(
     const home = homedir()
     const childWorkspace = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
     const canonical = childWorkspace?.repository_root
-    const serviceOptions = {
+    const repository = canonical ?? repositoryRoot
+    const journal = await openAtomicRecordingJournal(
+      atomicRecordingJournalPath("pi"),
+      join(resolveAgentHome({ env: process.env }), "atomic-recording"),
+    )
+    let recorder: ReturnType<typeof registerPiRecording> | undefined
+    const serviceOptions: AtomicWorkspaceOptions = {
       authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
       home,
-      recorderHealthy: () => owner === "omo" || owner === "external",
+      recorderHealthy: async ({ sessionId, cwd, workspaceId }) => {
+        if (owner !== "omo" && owner !== "external") return false
+        const healthy =
+          recorder === undefined || workspaceId !== undefined
+            ? await checkAtomicRecordingHealth(client, { agent: "pi", sessionId, cwd, view: workspaceId })
+            : await recorder.isHealthy(sessionId, cwd)
+        return (
+          healthy &&
+          !journal
+            .entries(repository)
+            .some((entry) =>
+              workspaceId === undefined
+                ? entry.session.sessionId === sessionId && entry.state === "in_flight" && !entry.dispatchingHere
+                : entry.session.checkout === cwd,
+            )
+        )
+      },
       invalidateContext: context.invalidate,
       warn: (message: string) => ctx.logger.warn(message),
     }
@@ -158,16 +244,19 @@ export async function registerAtomicRuntime(
             settings: settings.isolation,
             service: serviceOptions,
             timeoutMs: settings.recording.timeout_ms,
+            journal,
             resolveOwner: (surface) =>
               atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions),
           })
         : undefined
     if (workspace !== undefined) ctx.atomicWorkspace = workspace
     const lockService = workspace?.service ?? (await createAtomicWorkspaceService(serviceOptions))
-    ctx.finishAtomicShutdown = registerPiRecording(pi, {
+    recorder = registerPiRecording(pi, {
       client,
       context,
-      checkout: canonical ?? repositoryRoot,
+      checkout: repositoryRoot,
+      repository,
+      journal,
       timeoutMs: settings.recording.timeout_ms,
       logger: ctx.logger,
       resolveOwner,
@@ -175,6 +264,7 @@ export async function registerAtomicRuntime(
       ...(canonical === undefined ? {} : { awaitShutdown: true }),
       ...(childWorkspace === undefined ? {} : { receipt: workspaceRecordingReceipt(client, childWorkspace) }),
     })
+    ctx.finishAtomicShutdown = recorder.finish
   }
 
   const warned = new Set<string>()

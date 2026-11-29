@@ -4,6 +4,7 @@ import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-sp
 import { createAtomicClient } from "./client"
 import { createAtomicContextService } from "./context"
 import { atomicOperationMutates } from "./operation-input"
+import { createIntentKickoff } from "./intent-kickoff"
 import { createAtomicOperations } from "./operations"
 import type { AtomicSpawnRequest } from "./process"
 
@@ -26,12 +27,67 @@ function setup(respond: (request: AtomicSpawnRequest) => ReturnType<typeof exite
   })
   const operations = createAtomicOperations({ client, context, sessionId: "session", assignedIntentId })
   return {
+    client,
+    operations,
     ...operations,
     requests: replay.requests,
     retrieve: () => context.inject({ scope, sessionId: "session" }),
     execute: (tool: string, input: unknown) => operations.execute({ tool, input, scope }),
   }
 }
+
+test.each([undefined, intentId])(
+  "#given an active session assigned %s #when two trackers start across a stale turn #then one intent is bound once",
+  async (assigned) => {
+    let reads = 0
+    const { client, operations, requests } = setup(({ args }) => {
+      if (args[0] === "session")
+        return exited(JSON.stringify([{ session_id: "session", status: "active", turn_count: reads++ }, []]))
+      if (args[1] === "new") return exited(readFixture("intent-new.txt"))
+      if (args[1] === "list") return exited(readFixture("intent-list-json.txt").replace("backlog", "in_progress"))
+      if (args[1] === "update" && args.includes("--turn=1"))
+        return exited("", 128, "stale intent binding: active turn is 2")
+      if (args[1] === "update" && args.includes("--turn=2")) return exited("")
+      return exited("", 4, "unexpected operation")
+    }, assigned)
+    const saved: string[] = []
+    const kickoff = createIntentKickoff(client, () => {})
+    const declare = () =>
+      kickoff.start("session", "Deliver fixture", async () => ({
+        operations,
+        scope,
+        save: (id) => {
+          saved.push(id)
+        },
+      }))
+    // when
+    const linked = await Promise.all([declare(), declare()])
+    // then
+    expect(linked).toEqual([intentId, intentId])
+    expect(saved).toEqual([intentId])
+    expect(requests.filter((r) => r.args[1] === "new")).toHaveLength(assigned ? 0 : 1)
+    expect(requests.filter((r) => r.args[1] === "update")).toHaveLength(2)
+  },
+)
+
+test("#given persistent stale rejection #when a session declares more work #then kickoff warns once without repeating mutations", async () => {
+  const { client, operations, requests } = setup(
+    ({ args }) =>
+      args[0] === "session"
+        ? exited(JSON.stringify([{ session_id: "session", status: "active", turn_count: 0 }, []]))
+        : exited("", 128, "stale intent binding: active turn is 2"),
+    intentId,
+  )
+  const warnings: string[] = []
+  const kickoff = createIntentKickoff(client, (_id, code) => warnings.push(code))
+  const declare = () => kickoff.start("session", "Fixture", async () => ({ operations, scope, save: () => {} }))
+  // when
+  expect(await declare()).toBeUndefined()
+  expect(await declare()).toBeUndefined()
+  // then
+  expect(warnings).toEqual(["command_failed"])
+  expect(requests.filter((r) => r.args[1] === "update")).toHaveLength(2)
+})
 
 test("refuses an implicit second primary intent", async () => {
   // given
@@ -241,8 +297,29 @@ test.each([
   ["atomic_intent", { title: "no operation" }, true],
   ["atomic_sync", {}, true],
   ["atomic_vcs", { operation: "candidates" }, false],
+  ["atomic_query", { operation: "callers", symbol: "createHooks" }, false],
+  ["atomic_query", { operation: "neighbors", node_id: "urn:x", depth: 2 }, false],
+  ["atomic_query", { operation: "plan" }, false],
+  ["atomic_session", { operation: "show" }, false],
+  ["atomic_session", { operation: "status" }, false],
+  ["atomic_session", { operation: "attest_summary", pending: "parent" }, false],
 ] as const)("classifies %s %j as mutating=%s", (tool, input, mutates) => {
   expect(atomicOperationMutates(tool, input)).toBe(mutates)
+})
+
+test("#given a pending parent #when summarizing attestations #then Atomic receives the selected and parent views", async () => {
+  // given
+  const summary = "Pending work: dev → parent\n\nNo authored changes in this view yet."
+  const { execute, requests } = setup(() => exited(`${summary}\n`))
+
+  // when
+  const result = await execute("atomic_session", { operation: "attest_summary", pending: "parent" })
+
+  // then
+  expect(result).toMatchObject({ summary, pending_work: "dev \u2192 parent" })
+  expect(requests.map(({ args }) => args)).toEqual([
+    ["agent", "attest", "--summary", "--no-color", "--view=dev", "--pending=parent"],
+  ])
 })
 
 test.each([
@@ -255,6 +332,8 @@ test.each([
   ["atomic_vcs", { operation: "add" }],
   ["atomic_vcs", { operation: "status", limit: 1 }],
   ["atomic_query", { operation: "entities", query: "needle", file_path: "source.ts" }],
+  ["atomic_query", { operation: "callers", symbol: "createHooks", depth: 2 }],
+  ["atomic_query", { operation: "plan", plan: { schema_version: 1, steps: [{ type: "kg_enrich" }] } }],
   ["atomic_sync", { cwd: "/different-checkout" }],
   ["atomic_context", { limit: 6 }],
 ] as const)("rejects invalid or conflicting %s arguments without spawning", async (tool, input) => {

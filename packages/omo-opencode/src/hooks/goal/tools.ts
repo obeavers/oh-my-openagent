@@ -1,8 +1,10 @@
 import { tool, type ToolDefinition } from "@opencode-ai/plugin/tool"
 import type { GoalController } from "./controller"
+import { validateObjective } from "./validation"
 import { GoalToolResponseSchema } from "./types"
 
 export type GoalToolsDeps = {
+  readonly kickoffIntent?: (sessionId: string, title: string, directory: string) => Promise<string | undefined>
   readonly controller: GoalController
   readonly getSessionID: () => string | undefined
 }
@@ -23,11 +25,15 @@ The objective should be concise (under 2000 characters) and describe the desired
       session_id: tool.schema.string().optional().describe("Session ID to target (default: current session)"),
     },
     execute: async (args, _context) => {
-      const sessionID = args.session_id ?? deps.getSessionID()
+      const sessionID = args.session_id ?? (deps.kickoffIntent ? _context.sessionID : deps.getSessionID())
       if (sessionID === undefined) {
         return "Error: no session_id available"
       }
-      const goal = deps.controller.setGoal(sessionID, args.objective)
+      const intentId =
+        deps.kickoffIntent && sessionID === _context.sessionID
+          ? await deps.kickoffIntent(sessionID, validateObjective(args.objective), _context.directory)
+          : undefined
+      const goal = deps.controller.setGoal(sessionID, args.objective, intentId)
       return formatResponse(goal)
     },
   })
@@ -49,7 +55,11 @@ Use this to pause, resume, complete, or change the objective of the current goal
         return "Error: no session_id available"
       }
       if (args.objective !== undefined) {
-        deps.controller.setGoal(sessionID, args.objective)
+        deps.controller.setGoal(
+          sessionID,
+          args.objective,
+          deps.kickoffIntent ? deps.controller.getGoal(sessionID)?.intent_id : undefined,
+        )
       }
       if (args.status === "paused") {
         deps.controller.pauseGoal(sessionID)

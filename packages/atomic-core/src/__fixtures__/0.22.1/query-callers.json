@@ -1,0 +1,8 @@
+[
+  {
+    "path": "packages/omo-opencode/src/testing/create-plugin-module.ts",
+    "name": "serverPlugin",
+    "line": 176,
+    "summary": "const serverPlugin = (input, _options): Promise<Hooks> => ..."
+  }
+]

@@ -13,6 +13,7 @@ import {
 
 const DEFAULT_ATOMIC_SETTINGS: OmoAtomicSettings = {
   enabled: false,
+  why_timeout_ms: 1500,
   context: { enabled: true, limit: 5, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 15_000 },
   recording: { enabled: true, owner: "auto", timeout_ms: 30_000 },
   isolation: {
@@ -75,6 +76,8 @@ describe("atomic settings schema", () => {
     [{ context: { limit: 21 } }],
     [{ context: { budget_chars: 255 } }],
     [{ context: { timeout_ms: 5001 } }],
+    [{ why_timeout_ms: 1501 }],
+    [{ why_timeout_ms: 0 }],
     [{ context: { cache_ttl_ms: -1 } }],
     [{ recording: { owner: "nobody" } }],
     [{ recording: { timeout_ms: 999 } }],

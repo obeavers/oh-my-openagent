@@ -37,10 +37,14 @@ export async function writePrivate(path: string, payload: string): Promise<void>
   }
 }
 
-export function sessionRoot(sessionId: string): string {
+export function codexAtomicStateRoot(): string {
   const override = process.env["CODEX_HOME"]
   const home = override && isAbsolute(override) ? override : join(homedir(), ".codex")
-  return resolve(home, "omo-atomic", digest(sessionId))
+  return resolve(home, "omo-atomic")
+}
+
+export function sessionRoot(sessionId: string): string {
+  return join(codexAtomicStateRoot(), digest(sessionId))
 }
 
 export async function withSession<T>(

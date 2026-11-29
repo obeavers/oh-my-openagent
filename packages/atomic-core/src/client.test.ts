@@ -1,10 +1,16 @@
 import { describe, expect, test } from "bun:test"
 
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
+import { AtomicQueryPlanInputSchema, AtomicSignedProvenanceSchema } from "./contracts"
 import { type AtomicClient, type AtomicSpawnOutcome, AtomicError, createAtomicClient } from "./index"
 
 const SUPPORTED = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
 const call = { cwd: "/tmp/atomic-fixture/repo" }
+const g10Node =
+  "urn:atomic:project:ABXO2FN75UDZJI3YWZ3VQ27DSTE7OC4K3UTWY75OJOBHP2XQ4LDQ:file:packages/omo-opencode/src/create-hooks.ts"
+const g10Path = "packages/omo-opencode/src/create-hooks.ts"
+const g10Change = "IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA"
+const g10BlameText: string = JSON.parse(readFixture("blame-stdout.json"))
 
 function clientReplaying(outcome: AtomicSpawnOutcome, version = SUPPORTED) {
   const replay = createReplaySpawn(() => outcome)
@@ -122,6 +128,18 @@ const READ_CASES: readonly ReadCase[] = [
     invoke: (c) => c.queryNeighbors({ ...call, nodeId: "urn:x", depth: 2 }),
   },
   {
+    name: "G10 depth-two neighbors",
+    fixture: "query-neighbors.json",
+    argv: ["query", "neighbors", "--json", "--depth=2", "--", g10Node],
+    invoke: (c) => c.queryNeighbors({ ...call, nodeId: g10Node, depth: 2 }),
+  },
+  {
+    name: "G10 callers",
+    fixture: "query-callers.json",
+    argv: ["query", "callers", "--json", "--", "createHooks"],
+    invoke: (c) => c.queryCallers({ ...call, symbol: "createHooks" }),
+  },
+  {
     name: "vault context",
     fixture: "vault-context-json.txt",
     argv: ["vault", "context", "--json", "--files=src/a b.ts", "--limit=3", "--", "greet"],
@@ -140,6 +158,18 @@ const READ_CASES: readonly ReadCase[] = [
     invoke: (c) => c.intentShow({ ...call, id: "FIXT::1" }),
   },
   {
+    name: "G10 linked intent",
+    fixture: "intent-show.json",
+    argv: ["intent", "show", "--json", "--", "OMO::g10-synthetic::1"],
+    invoke: (c) => c.intentShow({ ...call, id: "OMO::g10-synthetic::1" }),
+  },
+  {
+    name: "G10 provenance trace",
+    fixture: "provenance-trace.json",
+    argv: ["provenance", "trace", "--json", "--", g10Change],
+    invoke: (c) => c.provenanceTrace({ ...call, hash: g10Change }),
+  },
+  {
     name: "agent status",
     fixture: "agent-status-json.txt",
     argv: ["agent", "status", "--json"],
@@ -150,6 +180,12 @@ const READ_CASES: readonly ReadCase[] = [
     fixture: "agent-status-session-json.txt",
     argv: ["agent", "status", "--json"],
     invoke: (c) => c.agentStatus(call),
+  },
+  {
+    name: "session ledger",
+    fixture: "session-show-ledger.json",
+    argv: ["session", "show", "--json", "--", "cost-evidence-pi"],
+    invoke: (c) => c.sessionShow({ ...call, sessionId: "cost-evidence-pi" }),
   },
   {
     name: "lifecycle status",
@@ -174,6 +210,89 @@ describe("atomic client read contracts (0.22.1 fixtures)", () => {
       expect(requests.map((request) => request.args)).toEqual([readCase.argv])
     })
   }
+
+  test.each(["query-plan", "query-plan-patch-evidence"])(
+    "#given a G10 %s plan #when executed #then one invocation round-trips the captured JSON",
+    async (name) => {
+      // given
+      const input: unknown = JSON.parse(readFixture(`${name}-input.json`))
+      const plan = AtomicQueryPlanInputSchema.parse(input)
+      const fixture = readFixture(`${name}.json`)
+      const { client, requests } = clientReplaying(exited(fixture))
+
+      // when
+      const result = await client.queryPlan({ ...call, plan })
+
+      // then
+      expect(result).toEqual(JSON.parse(fixture))
+      expect(requests.map(({ args, stdin }) => ({ args, stdin }))).toEqual([
+        { args: ["query", "plan", "--json"], stdin: JSON.stringify(input) },
+      ])
+    },
+  )
+
+  test("#given signed G10 provenance #when parsed #then the proof and graph survive", () => {
+    const fixture: unknown = JSON.parse(readFixture("provenance-show.json"))
+    expect<unknown>(AtomicSignedProvenanceSchema.parse(fixture)).toEqual(fixture)
+  })
+
+  test("#given an Atomic pending authorship summary #when read #then native fields survive without invented usage totals", async () => {
+    // given
+    const fixture = readFixture("agent-attest-pending.txt")
+    const { client, requests } = clientReplaying(exited(fixture))
+
+    // when
+    const result = await client.attestSummary({ ...call, view: "tiny-cliff-8ae7", pending: "dev" })
+
+    // then
+    expect(result).toEqual({
+      summary: fixture.trimEnd(),
+      pending_work: "tiny-cliff-8ae7 \u2192 dev",
+      ai_authored: "50% (1 of 2 authored changes)",
+      human_authored: "1 change",
+      ai_sources: "OpenAI 1",
+      tools: "Pi 1",
+    })
+    expect(requests.map(({ args }) => args)).toEqual([
+      ["agent", "attest", "--summary", "--no-color", "--view=tiny-cliff-8ae7", "--pending=dev"],
+    ])
+  })
+})
+
+describe("atomic blame text contract", () => {
+  test("#given a recorded insertion with restarted numbering #when blamed #then the insertion has its actual file position", async () => {
+    // given
+    const { client, requests } = clientReplaying(exited(g10BlameText))
+    const derived = JSON.parse(readFixture("blame.json"))
+
+    // when
+    const lines = await client.blame({ ...call, path: g10Path })
+
+    // then
+    expect(
+      lines.map(({ hash, author, date, reportedLine, text }) => ({
+        hashes: [hash],
+        author,
+        date,
+        reported_line: reportedLine,
+        text,
+      })),
+    ).toEqual(derived.lines)
+    expect(lines.at(-1)).toMatchObject({ hash: g10Change, line: 105, reportedLine: 2 })
+    expect(requests.map(({ args }) => args)).toEqual([["blame", "--no-color", "--", g10Path]])
+  })
+
+  test("#given a valid blame prefix followed by a malformed row #when blamed #then the entire response is rejected", async () => {
+    // given
+    const firstRow = g10BlameText.split("\n")[0]
+    const { client } = clientReplaying(exited(`${firstRow}\nunrecognized output\n`))
+
+    // when / then
+    await expect(client.blame({ ...call, path: g10Path })).rejects.toMatchObject({
+      code: "invalid_response",
+      sideEffectsPossible: false,
+    })
+  })
 })
 
 describe("atomic memory verification", () => {

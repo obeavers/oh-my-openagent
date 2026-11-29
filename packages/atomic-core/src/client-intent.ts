@@ -1,3 +1,4 @@
+import { z } from "zod"
 import {
   type AtomicConformance,
   type AtomicIntentDocument,
@@ -29,10 +30,18 @@ export function atomicParentIntentId(intent: AtomicIntentDocument): string | und
 
 /** `--session-id` is accepted only together with `in_progress` and must name a session Atomic already knows. */
 export type AtomicIntentStatusChange =
-  | { readonly id: string; readonly status: "in_progress"; readonly sessionId?: string }
-  | { readonly id: string; readonly status: Exclude<AtomicIntentStatus, "in_progress">; readonly sessionId?: never }
+  | { readonly id: string; readonly status: "in_progress"; readonly sessionId?: undefined; readonly turn?: never }
+  | { readonly id: string; readonly status: "in_progress"; readonly sessionId: string; readonly turn?: number }
+  | {
+      readonly id: string
+      readonly status: Exclude<AtomicIntentStatus, "in_progress">
+      readonly sessionId?: never
+      readonly turn?: never
+    }
 
 export type AtomicIntentOperations = {
+  startIntentGoal(call: AtomicCallOptions & { readonly id: string; readonly sessionId: string }): Promise<void>
+  activeIntentTurn(call: AtomicCallOptions & { readonly sessionId: string }): Promise<number>
   intentList(call: AtomicCallOptions): Promise<readonly AtomicIntentSummary[]>
   intentShow(call: AtomicCallOptions & { readonly id: string }): Promise<AtomicIntentDocument>
   intentNew(
@@ -55,6 +64,37 @@ export function createIntentOperations(run: AtomicRunner): AtomicIntentOperation
 
   return {
     intentList,
+    async startIntentGoal(call) {
+      await run(
+        {
+          operation: "vault goal start",
+          args: ["vault", "goal", "start", `--name=omo-${call.sessionId}`, `--intent=${call.id}`],
+          mutation: true,
+          timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS,
+        },
+        call,
+      )
+    },
+    async activeIntentTurn(call) {
+      const operation = "session show"
+      const stdout = await run(
+        { operation, args: ["session", "show", "--json", "--", call.sessionId], mutation: false },
+        call,
+      )
+      const [session] = parseJsonContract(
+        z.tuple([
+          z.object({
+            session_id: z.literal(call.sessionId),
+            status: z.literal("active"),
+            turn_count: z.number().int().nonnegative(),
+          }),
+          z.array(z.unknown()),
+        ]),
+        stdout,
+        { operation, sideEffectsPossible: false },
+      )
+      return session.turn_count + 1
+    },
     async intentShow(call) {
       const args = ["intent", "show", "--json", "--", call.id]
       const stdout = await run({ operation: "intent show", args, mutation: false }, call)
@@ -94,7 +134,15 @@ export function createIntentOperations(run: AtomicRunner): AtomicIntentOperation
     },
     async intentUpdateStatus(call) {
       const session = call.sessionId === undefined ? [] : [`--session-id=${call.sessionId}`]
-      const args = ["intent", "update", `--status=${call.status}`, ...session, "--", call.id]
+      const args = [
+        "intent",
+        "update",
+        `--status=${call.status}`,
+        ...session,
+        ...(call.turn === undefined ? [] : [`--turn=${call.turn}`]),
+        "--",
+        call.id,
+      ]
       await run({ operation: "intent update", args, mutation: true, timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS }, call)
       const updated = (await intentList(call)).find((intent) => intent.id === call.id)
       if (updated?.status !== call.status) {

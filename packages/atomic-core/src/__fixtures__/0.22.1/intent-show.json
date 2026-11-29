@@ -1,0 +1,54 @@
+{
+  "@context": "https://atomic.dev/ns/ctx.jsonld",
+  "@id": "urn:atomic:intent:01M8JW60TKHWNP6FM30NEKS99P",
+  "@type": "Intent",
+  "attributedTo": "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA",
+  "contentHash": "blake3:7af868fa0b22bd4c156d5379f973d0b906fde782ca415b68fe204d0c27ce305d",
+  "createdAt": "",
+  "hasAcceptanceCriterion": [
+    {
+      "@id": "urn:atomic:ac:01M8JW60TKHWNP6FM30NEKS99P-ac-1",
+      "@type": "AcceptanceCriterion",
+      "acStatus": "unmet",
+      "text": "The pinned synthetic file retains the expected phrase.",
+      "verifications": [
+        {
+          "@type": "VerificationRecord",
+          "kind": "manual",
+          "observation": "Checked the pinned synthetic evidence sample",
+          "observedAtMerkle": "ZZS4QTBL2W2T5SCNMW7KXF3IRZ2ULQP7IMFPQHZRFDVE7A35DX6A",
+          "outcome": "pass",
+          "ref": "urn:atomic:change:blake3-256:IZSEZL4MSG2GY7DSD3HHZOMTTKKVIQXR6I2I2ZCDUJ5CEPYP4FSA",
+          "scope": "view"
+        }
+      ]
+    }
+  ],
+  "hasTask": [
+    {
+      "@id": "urn:atomic:task:01M8JW60TKHWNP6FM30NEKS99P-1",
+      "@type": "Task",
+      "satisfies": [
+        "urn:atomic:ac:01M8JW60TKHWNP6FM30NEKS99P-ac-1"
+      ],
+      "taskStatus": "open",
+      "text": "Measure the synthetic evidence check.",
+      "touchesFile": [
+        "packages/omo-opencode/src/create-hooks.ts"
+      ]
+    }
+  ],
+  "humanKey": "OMO::g10-synthetic::1",
+  "priority": "medium",
+  "proof": {
+    "@type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z5qC15k1aC4ebJU7ksqsypEGG6JMBv8PCUJQdXsq6iW7WdALouujG9B5XTHuTTk7BVeGaAy4NqUrvLF1o43bocjaJ",
+    "verificationMethod": "did:atomic:YBQ5GGZEN4DX7QJOM6MAN5KCWHN2SGSFILVK3A3YQMXCNBXOIXYA#key-1"
+  },
+  "status": "backlog",
+  "title": "G10 retained evidence attachment",
+  "view": "light-feather-d8e3",
+  "why": "Verify the synthetic retained evidence attachment protocol."
+}

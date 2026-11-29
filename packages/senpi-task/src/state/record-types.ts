@@ -88,6 +88,7 @@ export type PendingSteeringEntry = {
 }
 
 export type TaskRecordInput = {
+  readonly intent_id?: string
   readonly task_id?: string
   readonly name?: string
   readonly task_summary?: string

@@ -112,6 +112,10 @@ function isKnownRequest(request: ToolkitDispatchRequest | ToolkitUnknownRequest)
   return ULW_LOOP_OPERATIONS.some((operation) => operation === request.operation)
 }
 
+declare global {
+  var omoCreateLoopPlan: AgentToolkit["createGoals"] | undefined
+}
+
 export const agentToolkit: SessionAgentToolkit = {
   help: () =>
     invoke("help", async (toolkit): Promise<SessionHelpResponse> => {
@@ -125,7 +129,10 @@ export const agentToolkit: SessionAgentToolkit = {
       const driver = driverRelationOf(response.result.plan, context.goalStorePaths, warnings)
       return { ...response, result: { ...response.result, binding: bindingOf(context), driver } }
     }),
-  createGoals: (args) => invoke("create-goals", (toolkit) => toolkit.createGoals(args)),
+  createGoals: (args) =>
+    globalThis.omoCreateLoopPlan
+      ? globalThis.omoCreateLoopPlan(args)
+      : invoke("create-goals", (toolkit) => toolkit.createGoals(args)),
   completeGoals: (args) => invoke("complete-goals", (toolkit) => toolkit.completeGoals(args)),
   criteria: (args) => invoke("criteria", (toolkit) => toolkit.criteria(args)),
   recordEvidence: (args) => invoke("record-evidence", (toolkit) => toolkit.recordEvidence(args)),
@@ -147,6 +154,8 @@ export const agentToolkit: SessionAgentToolkit = {
   dispatch: (request) => {
     if (isKnownRequest(request)) {
       if (request.operation === "help") return agentToolkit.help()
+      if (request.operation === "create-goals" && globalThis.omoCreateLoopPlan)
+        return agentToolkit.createGoals(request.args)
       if (request.operation === "status") return agentToolkit.status()
       if (request.operation === "checkpoint") return agentToolkit.checkpoint(request.args)
       if (request.operation === "record-review-blockers") return agentToolkit.recordReviewBlockers(request.args)

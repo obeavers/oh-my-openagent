@@ -150,7 +150,10 @@ function resolveWorktreeContext(explicitWorktreePath: string | null): {
   }
 }
 
-export function createUlwExecuteHook(ctx: PluginInput) {
+export function createUlwExecuteHook(
+  ctx: PluginInput,
+  kickoff?: (id: string, title: string) => Promise<string | undefined>,
+) {
   const processUlwExecute = async (input: UlwExecuteHookInput, output: UlwExecuteHookOutput): Promise<void> => {
     const parts = output.parts
     const promptText =
@@ -198,7 +201,15 @@ export function createUlwExecuteHook(ctx: PluginInput) {
           availablePlans: findPrometheusPlans(ctx.directory),
         })
 
+    let declaration: Promise<void> | undefined
     const contextInfo = buildUlwExecuteContextInfo({
+      ...(kickoff
+        ? {
+            declareWork: (title: string, publish: (id?: string) => void) => {
+              declaration = kickoff(input.sessionID, title).then(publish)
+            },
+          }
+        : {}),
       ctx,
       explicitPlanName,
       existingState,
@@ -209,6 +220,8 @@ export function createUlwExecuteHook(ctx: PluginInput) {
       worktreeBlock,
       preferredPlanPath,
     })
+
+    if (declaration) await declaration
 
     // Substitute placeholders in every raw session-context region: on an
     // error-retry path OpenCode may re-issue the original template alongside
