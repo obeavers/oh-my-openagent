@@ -108,7 +108,7 @@ test.each([
         return { kind: "exited", exitCode, stdout, stderr: "" }
       },
     })
-    const settings = OmoAtomicSettingsSchema.parse({ enabled: true })
+    const settings = OmoAtomicSettingsSchema.parse({ enabled: true, isolation: { tasks: false } })
     const journal = openAtomicRecordingJournal(join(directory, "journal", "opencode.sqlite"))
     const context = createAtomicContextService({ client, policy: settings.context, warn: () => undefined })
     const hooks = createOpenCodeAtomicHooks({
