@@ -80,6 +80,24 @@ test("#given project notes, a private note and earlier moves #when planning #the
   expect(["notes/atomic.md", "reference/decisions.md"].map(isPrivateMemoryPath)).toEqual([false, false])
 })
 
+test("#given private paths spelled with dot segments #when classified #then each stays private", () => {
+  // given
+  const spellings = [
+    "././system/a.md",
+    "notes/../people/x.md",
+    "../system/a.md",
+    "//reference/self/o.md",
+    ".\\.\\people\\x.md",
+  ]
+
+  // when
+  const verdicts = spellings.map(isPrivateMemoryPath)
+
+  // then
+  expect(verdicts).toEqual([true, true, true, true, true])
+  expect(isPrivateMemoryPath("notes/./atomic.md")).toBe(false)
+})
+
 test("#given a plan with every action kind #when applied #then only project text reaches the vault and every move is recorded", async () => {
   const repository = mkdtempSync(join(tmpdir(), "omo-distill-"))
   roots.push(repository)

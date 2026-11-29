@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, posix } from "node:path"
 
 import * as z from "zod"
 
@@ -68,7 +68,9 @@ export type DistillationReport = {
 const PRIVATE_PREFIXES = ["system/", "people/", "reference/self/"] as const
 
 export function isPrivateMemoryPath(path: string): boolean {
-  const normalized = path.replace(/\\/g, "/").replace(/^\.?\//, "")
+  const normalized = posix.normalize(path.replace(/\\/g, "/")).replace(/^\/+/, "")
+  // A path that climbs out of the store cannot be classified, so it never leaves memory-core.
+  if (normalized === ".." || normalized.startsWith("../")) return true
   return PRIVATE_PREFIXES.some((prefix) => normalized === prefix.slice(0, -1) || normalized.startsWith(prefix))
 }
 
