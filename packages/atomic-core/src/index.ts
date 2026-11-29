@@ -48,3 +48,4 @@ export type { AtomicWorkspaceAdoption, AtomicWorkspaceAdoptionResult } from "./w
 export { AtomicWorkspaceDescriptorSchema, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 export type { AtomicCleanupResult } from "./workspace-sweep"
 export { resolveAtomicWorkspaceCheckout } from "./workspace-owner"
+export { resolveAtomicWorkspaceForCwd } from "./workspace-resolve"

@@ -233,7 +233,9 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
 
     const authorizedConfig = startupValidation.config
     const atomicRuntime = authorizedConfig.atomic?.enabled === true
-      ? await (await import("../features/atomic/runtime")).createOpenCodeAtomicRuntime(input.directory, authorizedConfig.atomic)
+      ? await (await import("../features/atomic/runtime")).createOpenCodeAtomicRuntime(
+          input.directory, authorizedConfig.atomic, !authorizedConfig.disabled_hooks?.includes("atomic-recording"),
+        )
       : undefined
     const activeAtomic = atomicRuntime?.kind === "active" ? atomicRuntime : undefined
     const pluginConfig = activeAtomic?.displaceGit
@@ -308,6 +310,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
           runtime: activeAtomic, ctx: input,
           contextEnabled: isHookEnabled("atomic-context"),
           recordingEnabled: activeAtomic.settings.recording.enabled && isHookEnabled("atomic-recording"),
+          teamIsolationEnabled: pluginConfig.team_mode?.enabled,
         })
     const safeHookEnabled = pluginConfig.experimental?.safe_hook_creation ?? true
 
@@ -324,6 +327,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
       modelCacheState,
       backgroundNotificationHookEnabled: isHookEnabled("background-notification"),
       runtimeSkillSourceUrl: runtimeSkillSource?.url,
+      ...(activeAtomic ? { atomicRuntime: activeAtomic } : {}),
     })
 
     const toolsResult = await deps.createTools({
@@ -391,7 +395,8 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
           return
         }
         try {
-          await Promise.all([dispose(), atomicCleanup.shutdown()])
+          await dispose()
+          await atomicCleanup.shutdown()
         } finally {
           unregisterManagerForCleanup(atomicCleanup)
         }

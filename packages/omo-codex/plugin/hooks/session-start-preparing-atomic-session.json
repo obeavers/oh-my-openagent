@@ -6,7 +6,7 @@
 					{
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/components/atomic/dist/cli.js\" hook session-start",
-						"timeout": 35,
+						"timeout": 150,
 						"statusMessage": "(OmO 5.1.84) Preparing Atomic Session",
 						"commandWindows": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.ps1\" \"${PLUGIN_ROOT}\\components\\atomic\\dist\\cli.js\" hook session-start"
 					}

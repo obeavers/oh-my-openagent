@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises"
+import type { AtomicWorkspaceDescriptor } from "@oh-my-opencode/atomic-core"
 
 import type { TeamModeConfig } from "../../../config/schema/team-mode"
 import type { BackgroundManager } from "../../background-agent/manager"
@@ -8,10 +8,14 @@ import { unregisterTeamSessionsByTeam } from "../team-session-registry"
 import { loadRuntimeState, transitionRuntimeState } from "../team-state-store/store"
 import type { TeamRunCreateError } from "./create"
 import { unregisterTeamRunForSessionCleanup } from "./session-team-run-registry"
+import type { TeamAtomicWorkspaces } from "./atomic-member-workspace"
+import { cleanupAtomicMemberWorkspace, removeWorktrees } from "./shutdown-helpers"
 
-type SpawnedMemberResource = {
+export type SpawnedMemberResource = {
   taskId?: string
   worktreePath?: string
+  atomic_workspace?: AtomicWorkspaceDescriptor
+  sessionId?: string
 }
 
 function normalizeError(error: unknown): Error {
@@ -39,6 +43,7 @@ export async function cleanupTeamRunResources(args: {
   bgMgr: BackgroundManager
   tmuxMgr?: TmuxSessionManager
   createdLayout: boolean
+  atomic?: TeamAtomicWorkspaces
 }): Promise<TeamRunCreateError["cleanupReport"]> {
   const cleanupReport: TeamRunCreateError["cleanupReport"] = {
     cancelledTaskIds: [],
@@ -61,10 +66,15 @@ export async function cleanupTeamRunResources(args: {
       }
     }
 
-    if (resource.worktreePath) {
+    if (resource.atomic_workspace) {
+      const retained = await cleanupAtomicMemberWorkspace({
+        atomic_workspace: resource.atomic_workspace, sessionId: resource.sessionId,
+        neverLaunched: resource.taskId === undefined && resource.sessionId === undefined,
+      }, args.atomic)
+      if (retained) (cleanupReport.retainedWorkspaces ??= []).push(retained)
+    } else if (resource.worktreePath) {
       try {
-        await rm(resource.worktreePath, { recursive: true, force: true })
-        cleanupReport.removedWorktrees.push(resource.worktreePath)
+        cleanupReport.removedWorktrees.push(...await removeWorktrees([resource.worktreePath]))
       } catch (cleanupError) {
         cleanupReport.errors.push(`worktree ${resource.worktreePath}: ${normalizeError(cleanupError).message}`)
       }

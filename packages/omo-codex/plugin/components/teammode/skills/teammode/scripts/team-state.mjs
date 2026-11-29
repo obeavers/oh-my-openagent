@@ -13,6 +13,7 @@ import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 
+import { workspaceCommand } from "./team-atomic.mjs"
 import {
   agentPathForTaskName,
   assertTransport,
@@ -242,6 +243,7 @@ export function bindThread(team, { id, threadId, cwd = null, worktreePath = null
   if (!threadId?.trim()) throw new Error("thread id is required")
   assertTeamReadyForBinding(team)
   const m = memberById(team, id)
+  if (m.workspace) throw new Error("An Atomic member can only be bound by the managed sandbox launcher.")
   m.threadId = threadId.trim()
   m.status = "active"
   if (cwd) m.cwd = cwd
@@ -254,6 +256,7 @@ export function bindAgent(team, { id, agentPath, cwd = null, worktreePath = null
   if (!agentPath?.trim()) throw new Error("agent path is required")
   assertTeamReadyForBinding(team)
   const m = memberById(team, id)
+  if (m.workspace) throw new Error("An Atomic member can only be bound by the managed sandbox launcher.")
   const boundPath = agentPath.trim()
   if (boundPath !== m.agentPath) {
     throw new Error(
@@ -289,6 +292,25 @@ export function clearMemberWorktree(team, { id }) {
   if (m.cwd === m.worktree?.path) m.cwd = null
   m.worktree.path = null
   return touch(team, "worktree-remove", `member ${id}`)
+}
+
+export function setMemberWorkspace(team, { id, workspace, thread }) {
+  const member = memberById(team, id)
+  if (member.worktree?.path || member.worktree?.branch) throw new Error("Member already has a Git branch or worktree.")
+  member.workspace = workspace
+  member.cwd = workspace.sandbox_dir
+  if (thread) {
+    member.threadId = thread
+    member.status = "reported"
+  }
+  return touch(team, "atomic-workspace", `member ${id} -> ${workspace.workspace_id} (${workspace.phase})`)
+}
+
+export function clearMemberWorkspace(team, id) {
+  const member = memberById(team, id)
+  delete member.workspace
+  member.cwd = null
+  return touch(team, "atomic-cleanup", `member ${id}`)
 }
 
 export function archive(team, { id = null, note = "" } = {}) {
@@ -330,6 +352,22 @@ export function validateTeam(team) {
   if (!team.teamId || !team.teamName) throw new Error("invalid team: teamId and teamName are required")
   if (team.leader?.kind !== "main-session") throw new Error("invalid team: leader.kind must be main-session")
   if (!Array.isArray(team.members)) throw new Error("invalid team: members must be an array")
+  if (team.worktree?.provider !== undefined && team.worktree.provider !== "git") {
+    throw new Error("Unrecognized team worktree provider.")
+  }
+  for (const member of team.members) {
+    if ((member.provider !== undefined && member.provider !== "git") ||
+        (member.worktree?.provider !== undefined && member.worktree.provider !== "git")) {
+      throw new Error(`Unrecognized worktree provider for member ${member.id}.`)
+    }
+    if (!Object.hasOwn(member, "workspace")) continue
+    const item = member.workspace
+    if (!item || item.provider !== "atomic" || item.schema_version !== 1 ||
+        team.transport !== "codex_app" ||
+        member.worktree?.path || member.worktree?.branch || item.sandbox_dir !== member.cwd) {
+      throw new Error(`Unrecognized or conflicting Atomic workspace metadata for member ${member.id}.`)
+    }
+  }
   assertUniqueMemberFocus(team)
   assertUniqueMemberName(team)
   assertUniqueTransportIdentity(team)
@@ -453,7 +491,15 @@ export async function assertSafeTeamDir(cwd, sessionId) {
 }
 
 export async function readTeam(dir) {
-  return validateTeam(JSON.parse(await readFile(join(dir, "team.json"), "utf8")))
+  const team = validateTeam(JSON.parse(await readFile(join(dir, "team.json"), "utf8")))
+  for (const member of team.members) {
+    if (member.workspace) {
+      await workspaceCommand(dir, {
+        operation: "validate", team: team.teamId, member: member.id, descriptor: member.workspace,
+      })
+    }
+  }
+  return team
 }
 
 export async function teamExists(dir) {
