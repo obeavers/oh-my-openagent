@@ -62,3 +62,25 @@ Inspect the work and obtain any required promotion or publication approval.
 Use the authorized delivery workflow; if Atomic-to-Git delivery is unavailable,
 use its plain-Git fallback on the approved feature branch. Git is the delivery
 transport in that fallback, not a second turn recorder.
+
+## External sandbox runners
+
+An external runner can request a `remote` or `oci` handoff when preparing an
+Atomic child workspace. Both modes are off by default and can only be enabled
+in the user's `omo.json`. Regular local children are unchanged.
+
+- `atomic.isolation.remote` accepts `enabled`, `ttl_seconds` (default 7200),
+  and `capabilities` (empty uses Atomic's default grant). A grant names only the
+  child view and is capped by the child workspace lease. It uses the child's
+  agent DID when supplied, otherwise the serving Atomic identity. Configure a
+  running Atomic daemon and its transport before requesting a grant. Keep the
+  returned pointer private: it carries a bearer token. The external runner can
+  materialize that view, optionally with a repository-relative prefix.
+- `atomic.isolation.oci` accepts `enabled` and an absolute `out_dir`. The
+  handoff stages a layered OCI image under a unique child directory, using the
+  child's source view as the shared base. The external runner owns the layout
+  after handoff.
+
+OmO does not start the daemon, launch a container, or connect to a remote host
+on the runner's behalf. The Atomic doctor table reports CLI support, not whether
+an external transport is running.
