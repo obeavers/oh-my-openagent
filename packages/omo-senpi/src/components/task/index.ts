@@ -147,6 +147,11 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
       const teamTools = createTeamToolContext(pi, ctx, engine)
       const skillInvocations = createSkillInvocationTracker(pi)
       const dagRuntime = createDagRuntime({
+        ...(ctx.atomicWorkspace?.settings.enabled && ctx.atomicWorkspace.settings.tasks
+          ? {
+              createRunView: async (sessionId, runId) => engine.manager.startAtomicRun?.(sessionId, runId, "tasks"),
+            }
+          : {}),
         ...(ctx.kickoffIntent ? { kickoffIntent: ctx.kickoffIntent } : {}),
         pi,
         engine,

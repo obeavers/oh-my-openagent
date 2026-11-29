@@ -118,6 +118,7 @@ function settleIsolationFor(ports: OutcomeTrackerPorts, owned: TaskRecord, merge
   const settle = ports.settleIsolation
   if (settle === undefined || (owned.isolation === undefined && owned.workspace === undefined)) return undefined
   return settle(owned.task_id, merge).catch((error: unknown) => {
+    if (merge && owned.workspace?.descriptor.run_id) throw error
     log("senpi-task isolation settle failed", { taskId: owned.task_id, error: String(error) })
   })
 }
@@ -387,7 +388,18 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
           owned,
           outcome.status === "completed" && outcome.finalResponse.length > 0,
         )
-        if (settling !== undefined) await settling
+        if (settling !== undefined) {
+          try {
+            await settling
+          } catch (error) {
+            persistTerminal(taskId, owned, timestamp, {
+              type: "fail",
+              timestamp,
+              error_message: `Atomic run integration failed: ${String(error)}`,
+            })
+            return
+          }
+        }
         const runStatsField = runStats === undefined ? {} : { run_stats: runStats }
         if (outcome.status === "completed" && outcome.finalResponse.length > 0) {
           persistTerminal(taskId, owned, timestamp, {

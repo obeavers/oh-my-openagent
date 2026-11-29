@@ -66,12 +66,14 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
   function shouldUseAtomic(spec: ManagerStartSpec) {
     if (atomic?.settings.enabled !== true) return false
     if (spec.team_role === "member") return atomic.settings.teams && spec.atomicTeamWorkspace === true
-    return atomic.settings.tasks && legacy.isolates(spec)
+    return atomic.settings.tasks && (spec.atomicRunId !== undefined || legacy.isolates(spec))
   }
 
   return {
     isolates: (spec: ManagerStartSpec) => shouldUseAtomic(spec) || legacy.isolates(spec),
     async prepare(spec: ManagerStartSpec, taskId: string) {
+      if (spec.atomicRunId && (!atomic || !shouldUseAtomic(spec)))
+        return { ok: false as const, reason: "Atomic run workspace is unavailable." }
       if (atomic === undefined || !shouldUseAtomic(spec)) {
         const prepared = await legacy.prepare(spec, taskId)
         return prepared.ok ? { ...prepared, provider: "legacy" as const, cwd: prepared.handle.mergedDir } : prepared
@@ -93,6 +95,7 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
           cwd: source.cwd,
           sessionId: atomicAllocationOwner(spec.parent_session_id),
           recorderSessionId: spec.parent_session_id,
+          runId: spec.atomicRunId ?? (spec.atomicTeamWorkspace ? spec.team_run_id : undefined),
           executor: "pi",
           workItem: source.intent,
           leaseSeconds: atomic.settings.lease_seconds,
@@ -156,7 +159,9 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
         if (record?.team_role === "member") await verifyStoppedMemberRecording(atomic, record)
       })
       save(taskId, descriptor)
-      if (success && workspace.apply && workspace.promotion === "on_success") {
+      if (success && descriptor.run_id) {
+        save(taskId, await atomic.service.integrate(id))
+      } else if (success && workspace.apply && workspace.promotion === "on_success") {
         const promotion = await atomic.service.promote(id)
         save(taskId, promotion.descriptor)
       }
