@@ -14,7 +14,6 @@
         "script/build-omo-schema.ts",
         "script/build-omob.ts",
         "script/build-opencode-index.ts",
-        "script/opencode-sqlite.ts",
         "script/build-remote-sdk.ts",
         "script/build-schema.ts",
         "script/build-service-auth.ts",
@@ -38,6 +37,7 @@
         "script/installer/mirror-release-to-r2.ts",
         "script/keychain-helper-release.ts",
         "script/lint-ratchet.ts",
+        "script/opencode-sqlite.ts",
         "script/oxlint/biome-ports.ts",
         // loaded by oxlint as a jsPlugin from script/lint-ratchet.oxlintrc.json by path, not imported; its two
         // rule modules are its static imports and stay reachable (and flaggable) through this entry (#14208)
