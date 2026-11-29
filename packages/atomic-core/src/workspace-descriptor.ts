@@ -47,6 +47,13 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
   lifecycle_run_id: z.uuid().optional(),
   lifecycle_ended: z.boolean(),
   base_state: atomicHash,
+  stopped_source: z
+    .strictObject({
+      state: atomicHash,
+      hashes: z.array(atomicHash),
+      files: z.array(z.tuple([z.string(), z.string()])),
+    })
+    .optional(),
   phase: z.enum([
     "allocating",
     "created",

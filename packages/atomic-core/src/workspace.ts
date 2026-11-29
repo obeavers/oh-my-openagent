@@ -10,6 +10,7 @@ import { workspaceLeases } from "./workspace-leases"
 import { endWorkspaceLifecycle, workspaceLifecycle } from "./workspace-lifecycle"
 import { markWorkspace, verifiedSandbox, workspaceOwner } from "./workspace-owner"
 import { workspaceError, workspaceRoots } from "./workspace-paths"
+import { stoppedSourceProjection } from "./workspace-snapshot"
 import { openWorkspaceStore } from "./workspace-store"
 import { sweepWorkspace } from "./workspace-sweep"
 
@@ -80,21 +81,21 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
   async function stop(id: string, settle: () => Promise<void>) {
     // Adapters attest their child is stopped and have drained the recorder before this returns.
     await settle()
-    const descriptor = await locked(async () => {
+    const { descriptor, stoppedSource } = await locked(async () => {
       const item = await store.load(id)
       if (item.pending_adoption !== undefined) {
         throw workspaceError("operation_indeterminate", "stop", "Recover the interrupted workspace adoption first.")
       }
-      if (item.lifecycle_ended) return item
+      if (item.lifecycle_ended) return { descriptor: item, stoppedSource: item.stopped_source }
       if (!["allocating", "created", "running", "retained"].includes(item.phase)) {
         throw workspaceError("invalid_input", "stop", "Workspace cannot be stopped from its current phase.")
       }
-      const status = await workspaceOwner(item, ownerProbe)
-      if (status !== "dead" && !(status === "live" && item.owner.host.pid === process.pid)) {
+      const owner = await workspaceOwner(item, ownerProbe)
+      if (owner !== "dead" && !(owner === "live" && item.owner.host.pid === process.pid)) {
         throw workspaceError("ownership_mismatch", "stop", "Workspace lifecycle belongs to another host.")
       }
-      await verifiedSandbox(client, item)
-      return item
+      const status = await verifiedSandbox(client, item)
+      return { descriptor: item, stoppedSource: await stoppedSourceProjection(client, item, status) }
     })
     if (descriptor.lifecycle_ended) return descriptor
     await endWorkspaceLifecycle(client, descriptor)
@@ -113,6 +114,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
         phase: "stopped",
         lifecycle_ended: true,
         owner: { host: current.owner.host },
+        stopped_source: stoppedSource,
       } as const
       const marker = current.owner.child === undefined ? current.owner_marker_hash : await markWorkspace(stopped)
       leases.cancel(id)
@@ -234,20 +236,6 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
       return track(() => stop(id, settle))
     },
     promote,
-    async promoteRoster(ids: readonly string[]) {
-      const promoted: string[] = []
-      for (const id of ids) {
-        try {
-          const result = await promote(id)
-          if (result.kind === "blocked") return { promoted, failed: { id, result } }
-          promoted.push(id)
-        } catch (error) {
-          if (error instanceof Error) return { promoted, failed: { id, error } }
-          throw error
-        }
-      }
-      return { promoted }
-    },
     cleanup: (id: string) => track(() => locked(() => sweepWorkspace({ client, store, ownerProbe }, id, true))),
     sweep: () =>
       track(() =>

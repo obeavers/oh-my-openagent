@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs"
-import { isAbsolute, posix, relative, resolve, sep } from "node:path"
+import { existsSync, realpathSync } from "node:fs"
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path"
 
 const EDIT_TOOLS = new Set(["edit", "multiedit", "write", "patch", "apply_patch", "notebookedit"])
 const PATH_KEYS = ["filePath", "file_path", "path", "notebook_path"] as const
@@ -21,18 +21,27 @@ function candidates(input: unknown): string[] {
   return found
 }
 
-// Harnesses report paths under the session directory; Atomic reports the canonical root.
 function canonical(path: string): string {
   try {
     return realpathSync(path)
-  } catch {
-    return path
+  } catch (error) {
+    const parent = dirname(path)
+    if (parent === path || !(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") return path
+    return join(canonical(parent), basename(path))
   }
 }
 
-function toRepositoryPath(repository: string, cwd: string, candidate: string): string | undefined {
+function checkoutRoot(repository: string, cwd: string) {
+  for (let at = cwd; at !== repository; at = dirname(at)) {
+    if (existsSync(join(at, ".atomic-sandbox"))) return at
+    if (dirname(at) === at) break
+  }
+  return repository
+}
+
+function toRepositoryPath(root: string, cwd: string, candidate: string): string | undefined {
   if (candidate.length === 0 || candidate.includes("\0")) return undefined
-  const path = relative(canonical(repository), canonical(resolve(cwd, candidate)))
+  const path = relative(root, canonical(resolve(cwd, candidate)))
   if (path === "" || isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`)) return undefined
   return path.split(sep).join(posix.sep)
 }
@@ -42,8 +51,10 @@ export function createAtomicEditedFiles(limit = DEFAULT_LIMIT, previous: readonl
   return {
     note(call: { readonly repository: string; readonly cwd: string; readonly tool: string; readonly input: unknown }) {
       if (!EDIT_TOOLS.has(call.tool.toLowerCase())) return
+      const cwd = canonical(resolve(call.cwd))
+      const root = checkoutRoot(canonical(resolve(call.repository)), cwd)
       const paths = candidates(call.input).flatMap((candidate) => {
-        const path = toRepositoryPath(call.repository, call.cwd, candidate)
+        const path = toRepositoryPath(root, cwd, candidate)
         return path === undefined ? [] : [path]
       })
       if (paths.length === 0) return

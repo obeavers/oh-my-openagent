@@ -73,3 +73,24 @@ test("ignores reads, paths outside the repository and malformed input", () => {
   // then
   expect(edited.list()).toEqual([])
 })
+
+test("reports paths relative to the sandbox root for a nested sandbox cwd", () => {
+  // given
+  const root = mkdtempSync(join(tmpdir(), "atomic-edited-"))
+  try {
+    const repository = join(root, "repo")
+    const sandbox = join(root, "sandbox")
+    const cwd = join(sandbox, "src")
+    mkdirSync(cwd, { recursive: true })
+    mkdirSync(repository)
+    writeFileSync(join(sandbox, ".atomic-sandbox"), "{}")
+    const edited = createAtomicEditedFiles()
+    // when
+    const patch = `*** Update File: main.ts\n*** Update File: ${join(sandbox, "README.md")}\n*** Update File: ${join(repository, "outside.ts")}`
+    edited.note({ repository, cwd, tool: "apply_patch", input: { patch } })
+    // then
+    expect(edited.list()).toEqual(["src/main.ts", "README.md"])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

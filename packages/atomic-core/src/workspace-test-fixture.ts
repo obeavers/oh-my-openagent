@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto"
-import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import ready from "./__fixtures__/0.22.1/workspace-ready.json"
+import { readFixture } from "./__fixtures__/replay-spawn"
 import { createAtomicClient } from "./client"
 import type { LifecycleRun } from "./client-workspace"
 import type { AtomicSpawn, AtomicSpawnOutcome } from "./process"
@@ -35,6 +36,7 @@ export async function workspaceFixture() {
   await Promise.all([mkdir(home), mkdir(repository)])
   const target: Branch = { dir: repository, name: "dev", hashes: [base] }
   const branches = new Map([[target.name, target]])
+  const patches = new Map<string, { line: number; value: string }>()
   const faults = {
     dirty: false,
     badMarker: false,
@@ -48,25 +50,49 @@ export async function workspaceFixture() {
     finalVerdict: "ready",
     orphan: false,
     leaseExpired: false,
+    closure: "none" as "none" | "reviewed" | "unreviewed",
   }
+  let hasConflicts = false
   let reviews = 0
   let inserts = 0
-  const state = (branch: Branch) => (branch.hashes.includes(change) ? promotedState : baseState)
+  const state = (branch: Branch) =>
+    branch.hashes.length > 2
+      ? branch.hashes[0]
+      : branch.hashes.length === 2
+        ? branch.hashes[0] === change
+          ? promotedState
+          : branch.hashes[0]
+        : baseState
+  async function applyLine(dir: string, patch: { line: number; value: string }) {
+    const path = join(dir, "turn.txt")
+    const lines = (await readFile(path, "utf8")).split("\n")
+    lines[patch.line] = patch.value
+    await writeFile(path, lines.join("\n"))
+  }
   const spawn: AtomicSpawn = async ({ cwd, args }) => {
     const branch = [...branches.values()].find((item) => item.dir === cwd) ?? target
     const flag = (name: string) => args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3)
     const last = args.at(-1) ?? ""
     const command = args.slice(0, 2).join(" ")
+    if (command === "conflicts --short") return output(hasConflicts ? readFixture("conflicts-short.txt") : "")
     if (args[0] === "status") {
+      const projectedSiblingEdit =
+        branch !== target &&
+        branch.hashes.some((hash) => patches.has(hash)) &&
+        target.hashes.some((hash) => patches.has(hash) && !branch.hashes.includes(hash))
       return output({
         schema_version: 1,
         repository_root: branch.dir,
         view: branch.released ? target.name : branch.name,
         state: state(branch.released ? target : branch),
-        clean: !faults.dirty,
+        clean: !faults.dirty && !projectedSiblingEdit,
         needs_reindex: false,
         stale_index_count: 0,
-        entries: faults.dirty ? [{ path: "dirty", code: "?", status: "untracked", details: null }] : [],
+        entries: faults.dirty
+          ? [{ path: "dirty", code: "?", status: "untracked", details: null }]
+          : projectedSiblingEdit
+            ? [{ path: "turn.txt", code: "M", status: "modified", details: null }]
+            : [],
       })
     }
     if (command === "intent list") {
@@ -86,7 +112,11 @@ export async function workspaceFixture() {
           current: item === branch,
           scope: item === target ? "shared" : "draft",
           parent: item === target ? null : "dev",
-          change_count: item.hashes.length,
+          change_count:
+            item.hashes.length +
+            (item === target
+              ? 0
+              : target.hashes.filter((hash) => patches.has(hash) && !item.hashes.includes(hash)).length),
           own_change_count: 0,
           inherited_change_count: item.hashes.length,
           state: state(item),
@@ -170,10 +200,21 @@ export async function workspaceFixture() {
     }
     if (command === "triage review") {
       const verdict = ++reviews % 2 === 0 ? faults.finalVerdict : faults.verdict
+      const source = branches.get(last)
+      if (source === undefined) return failure("missing sandbox")
+      const candidates = source.hashes.filter((hash) => !target.hashes.includes(hash))
       return output({
         ...ready,
         verdict,
-        inputs: { ...ready.inputs, feature: last },
+        inputs: {
+          ...ready.inputs,
+          feature: last,
+          view_merkle: state(source),
+          candidate_changes: candidates,
+          closure_additions: faults.closure === "reviewed" ? candidates : faults.closure === "unreviewed" ? [base] : [],
+        },
+        summary: { ...ready.summary, changes: candidates.length },
+        changes: candidates.map((id) => ({ ...ready.changes[0], id })),
         findings: faults.orphan
           ? [
               {
@@ -198,9 +239,16 @@ export async function workspaceFixture() {
       inserts++
       if (faults.insert === "timeout") return { kind: "timeout" }
       if (faults.insert === "conflict") return failure("✗ atomic:CONFLICT: conflicting change")
+      const patch = patches.get(last)
+      if (patch !== undefined && flag("deps") === "false") {
+        target.hashes.unshift(last)
+        await applyLine(repository, patch)
+        return output("")
+      }
       if (last !== change || flag("deps") !== "false") return failure("unreviewed insertion")
       if (faults.insert !== "missing-hash") target.hashes.unshift(change)
       await writeFile(join(repository, "turn.txt"), faults.insert === "wrong-file" ? "wrong\n" : "synthetic fixture\n")
+      hasConflicts = faults.insert === "conflict-output"
       return output("")
     }
     if (command === "view delete") {
@@ -256,6 +304,15 @@ export async function workspaceFixture() {
       if (member === undefined) throw new Error("Missing fixture view")
       member.hashes.unshift(change)
       await writeFile(join(member.dir, "turn.txt"), "synthetic fixture\n")
+    },
+    async recordLine(id: string, line: number, value: string) {
+      const member = branches.get(id)
+      if (member === undefined) throw new Error("Missing fixture view")
+      const hash = String.fromCharCode(65 + line).repeat(52)
+      const patch = { line, value }
+      patches.set(hash, patch)
+      member.hashes.unshift(hash)
+      await applyLine(member.dir, patch)
     },
     async dispose() {
       await service.shutdown(async () => undefined)

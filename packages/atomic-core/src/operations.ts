@@ -129,15 +129,15 @@ export function createAtomicOperations(options: OperationsOptions) {
             return serialize(() => mutate(() => client.intentAttest({ ...call, id: args.intent_id })))
           case "new":
             return serialize(async () => {
-              if (assignedIntentId !== undefined) {
+              if (assignedIntentId !== undefined && args.kind === undefined) {
                 throw new AtomicError("ownership_mismatch", {
                   operation: "intent new",
                   sideEffectsPossible: false,
-                  message: `This session already has intent ${assignedIntentId}; reuse it.`,
+                  message: `This session already has intent ${assignedIntentId}; specify a kind to author another intent without replacing it.`,
                 })
               }
               const intent = await mutate(() => client.intentNew({ ...call, title: args.title, kind: args.kind }))
-              assignedIntentId = intent.id
+              assignedIntentId ??= intent.id
               return intent
             })
           case "start":

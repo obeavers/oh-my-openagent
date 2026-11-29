@@ -1,6 +1,7 @@
 import * as z from "zod"
 import type { AtomicCallOptions, AtomicRunner } from "./client-runner"
 import { parseJsonContract } from "./contracts"
+import { parseShortConflicts } from "./contracts/conflicts"
 import { atomicHash } from "./workspace-descriptor"
 import { workspaceError } from "./workspace-paths"
 
@@ -89,6 +90,9 @@ export function createWorkspaceCommands(run: AtomicRunner) {
     },
     async insertPreview(call: Transfer) {
       return read(call, "insert preview", ["insert", "preview", `--to-view=${call.target}`, "--", call.view])
+    },
+    async conflicts(call: AtomicCallOptions) {
+      return parseShortConflicts(await read(call, "conflicts", ["conflicts", "--short", "--no-color"]))
     },
     async exactInsertSupported(call: AtomicCallOptions) {
       try {
