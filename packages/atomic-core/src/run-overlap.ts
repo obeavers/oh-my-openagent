@@ -10,6 +10,8 @@ import type { loadRunView } from "./run-view"
 import type { WorkspaceStore } from "./workspace-store"
 import { RunMergeConflict } from "./run-materialization"
 // Atomic 0.22.1 can exit zero and materialize order markers even without --allow-conflicts.
+// A conflict keeps the fork for the remediation brief; every other outcome removes it, and
+// Atomic refuses to delete a view a working copy still selects, so the checkout is released first.
 export async function previewOverlap(
   client: AtomicClient,
   store: WorkspaceStore,
@@ -21,34 +23,50 @@ export async function previewOverlap(
     view = "omo-remediate-" + randomUUID(),
     base = join(store.roots.sandboxes, view),
     cwd = join(base, "tree")
-  await mkdir(base, { mode: 0o700 })
-  await commands.sandboxCreate({ cwd: item.repository_root, view, source: target.view, destination: cwd })
-  const graph = await viewSnapshot(client, item.repository_root, view, target.run)
-  if (graph.state !== target.run.state || !sameSet(graph.hashes, target.run.hashes))
-    throw new AtomicError("ownership_mismatch", { operation: "remediation fork", sideEffectsPossible: false })
-  await commands.rematerializeNewSandbox({ cwd, view, lead: target.run.lead })
-  const status = await client.status({ cwd }),
-    files = await fileProjection(
-      cwd,
-      target.run.files.map(([name]) => name),
+  let created = false,
+    keep = false
+  try {
+    await mkdir(base, { mode: 0o700 })
+    await commands.sandboxCreate({ cwd: item.repository_root, view, source: target.view, destination: cwd })
+    created = true
+    await verifyFork()
+  } catch (error) {
+    keep = error instanceof RunMergeConflict && error.checkout === cwd
+    throw error
+  } finally {
+    if (!keep) {
+      if (created) {
+        await commands.releaseSandboxView({ cwd, view: target.view })
+        await commands.viewDelete({ cwd: item.repository_root, view })
+      }
+      await rm(base, { recursive: true, force: true })
+    }
+  }
+  async function verifyFork() {
+    const graph = await viewSnapshot(client, item.repository_root, view, target.run)
+    if (graph.state !== target.run.state || !sameSet(graph.hashes, target.run.hashes))
+      throw new AtomicError("ownership_mismatch", { operation: "remediation fork", sideEffectsPossible: false })
+    await commands.rematerializeNewSandbox({ cwd, view, lead: target.run.lead })
+    const status = await client.status({ cwd }),
+      files = await fileProjection(
+        cwd,
+        target.run.files.map(([name]) => name),
+      )
+    for (const [name, bytes] of target.run.files)
+      if (files.get(name) !== bytes) throw new RunMergeConflict("materialization", name, cwd)
+    if (
+      status.view !== view ||
+      status.repository_root !== cwd ||
+      status.state !== graph.state ||
+      !status.clean ||
+      status.entries.length
     )
-  for (const [name, bytes] of target.run.files)
-    if (files.get(name) !== bytes) throw new RunMergeConflict("materialization", name, cwd)
-  if (
-    status.view !== view ||
-    status.repository_root !== cwd ||
-    status.state !== graph.state ||
-    !status.clean ||
-    status.entries.length
-  )
-    throw new AtomicError("ownership_mismatch", { operation: "remediation checkout", sideEffectsPossible: false })
-  await commands.insertRemediation({ cwd, view, hashes })
-  const [conflict] = await commands.conflicts({ cwd })
-  if (conflict) throw new RunMergeConflict("conflict", conflict.replace(/:\d+:[^:]+$/, ""), cwd, conflict)
-  const after = await client.status({ cwd })
-  if (!after.clean || after.entries.length)
-    throw new RunMergeConflict("materialization", after.entries[0]?.path ?? item.view, cwd)
-  await commands.releaseSandboxView({ cwd, view: target.view })
-  await commands.viewDelete({ cwd: item.repository_root, view })
-  await rm(base, { recursive: true })
+      throw new AtomicError("ownership_mismatch", { operation: "remediation checkout", sideEffectsPossible: false })
+    await commands.insertRemediation({ cwd, view, hashes })
+    const [conflict] = await commands.conflicts({ cwd })
+    if (conflict) throw new RunMergeConflict("conflict", conflict.replace(/:\d+:[^:]+$/, ""), cwd, conflict)
+    const after = await client.status({ cwd })
+    if (!after.clean || after.entries.length)
+      throw new RunMergeConflict("materialization", after.entries[0]?.path ?? item.view, cwd)
+  }
 }
