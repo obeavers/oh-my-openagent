@@ -38,12 +38,16 @@ export function daemonEndpointPaths(
     base = platform.path.join(dir, input.basename)
   const natural = base + ".sock",
     hash = shortDigest(dir)
+  const shortName = `${input.pipePrefix}-${hash}`
+  const shortSocket = platform.path.join(platform.tmpdir(), shortName, input.basename + ".sock")
   const socket =
     platform.platform === "win32"
       ? `\\\\.\\pipe\\${input.pipePrefix}-${shortDigest(`${dir}\0${platform.getuid() ?? "win"}:${platform.username()}:${platform.homedir()}`)}`
       : Buffer.byteLength(natural) < MAX_SOCKET_PATH_LENGTH
         ? natural
-        : platform.path.join(platform.tmpdir(), `${input.pipePrefix}-${hash}`, input.basename + ".sock")
+        : Buffer.byteLength(shortSocket) < MAX_SOCKET_PATH_LENGTH
+          ? shortSocket
+          : platform.path.join("/tmp", shortName, input.basename + ".sock")
   return {
     label: input.label ?? input.basename,
     dir,

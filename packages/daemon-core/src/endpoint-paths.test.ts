@@ -12,6 +12,10 @@ const platform = {
 it("given the unix path boundary when resolving then only a shorter socket stays local", () => {
   const endpoint = (dir: string) => daemonEndpointPaths({ dir, basename: "d", pipePrefix: "omo" }, platform).socket
   expect(endpoint("/" + "a".repeat(91))).toBe("/" + "a".repeat(91) + "/d.sock")
+  const long = "/" + "a".repeat(120)
+  expect(
+    daemonEndpointPaths({ dir: long, basename: "d", pipePrefix: "omo" }, { ...platform, tmpdir: () => long }).socket,
+  ).toEqual(endpoint(long))
   expect(endpoint("/" + "a".repeat(92))).toMatch(/^\/tmp\/omo-[a-f0-9]{16}\/d.sock$/)
 })
 it("given distinct users when resolving the same Windows directory then pipes differ", () => {
