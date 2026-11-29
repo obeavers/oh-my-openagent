@@ -137,6 +137,8 @@ describe("loadOmoConfig atomic authorization", () => {
       git_bridge: { enabled: false },
       displacement: { memory_recall: true, memory_tool: true, git_master: false },
       broker: { transport: "cli" },
+      memory_scope: "project_only",
+      enrich: { enabled: false, debounce_ms: 5000 },
     })
   })
 
@@ -246,6 +248,33 @@ describe("loadOmoConfig atomic authorization", () => {
       ])
     },
   )
+
+  test("#given conflicting user and project memory scopes and enrich switches #when loading #then only the user selects them", () => {
+    const user = makeFixture(
+      { atomic: { enabled: true, memory_scope: "all", enrich: { enabled: true, debounce_ms: 250 } } },
+      { "[native]": { atomic: { memory_scope: "project_only", enrich: { enabled: false } } } },
+    )
+    const project = makeFixture(
+      { atomic: { enabled: true } },
+      { atomic: { memory_scope: "all", enrich: { enabled: true } } },
+    )
+
+    const userResult = load(user, { harness: "senpi" })
+    const projectResult = load(project, { harness: "senpi" })
+
+    expect(userResult.config.atomic?.memory_scope).toBe("all")
+    expect(userResult.config.atomic?.enrich).toEqual({ enabled: true, debounce_ms: 250 })
+    expect(userResult.diagnostics.map(({ issuePaths }) => issuePaths)).toEqual([
+      ["[native].atomic.memory_scope"],
+      ["[native].atomic.enrich"],
+    ])
+    expect(projectResult.config.atomic?.memory_scope).toBe("project_only")
+    expect(projectResult.config.atomic?.enrich).toEqual({ enabled: false, debounce_ms: 5000 })
+    expect(projectResult.diagnostics.map(({ issuePaths }) => issuePaths)).toEqual([
+      ["atomic.memory_scope"],
+      ["atomic.enrich"],
+    ])
+  })
 
   test("#given a project profile tries to enable isolation features #when loaded #then the user alone controls isolation", () => {
     // given

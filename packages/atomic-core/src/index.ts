@@ -22,12 +22,38 @@ export {
   type AtomicFileSnapshot,
   type AtomicHookAgent,
   type AtomicHookVerb,
+  type AtomicIntentDocument,
   type AtomicIntentKind,
   type AtomicIntentStatus,
   type AtomicMemoryKind,
   type AtomicVersion,
 } from "./contracts"
+export {
+  type ApplyDistillationOptions,
+  type DistillationAction,
+  type DistillationCandidate,
+  type DistillationLedger,
+  type DistillationLedgerEntry,
+  type DistillationMove,
+  type DistillationPlan,
+  type DistillationReport,
+  applyDistillation,
+  distillationLedger,
+  planDistillation,
+} from "./distillation"
 export { type AtomicEditedFiles, atomicEditPaths, createAtomicEditedFiles } from "./edited-files"
+export {
+  type AtomicEnrichScheduler,
+  type AtomicEnrichSchedulerOptions,
+  createAtomicEnrichScheduler,
+} from "./enrich-scheduler"
+export {
+  type IntentProjection,
+  type IntentProjectionItem,
+  applyIntentProjection,
+  projectIntent,
+} from "./intent-projection"
+export type { AtomicMemoryStatus } from "./memory-lifecycle"
 export { AtomicError, type AtomicErrorCode } from "./errors"
 export { runAtomicGitBridge } from "./git-bridge"
 export { type AtomicGitDisplacement, createGitDisplacementGate } from "./git-displacement"
@@ -107,6 +133,7 @@ export { ATOMIC_ERROR_CODES } from "./errors"
 export { createAtomicRecordingGuard } from "./recording-guard"
 export { createLocalRecordingPort } from "./recording-local"
 export { ATOMIC_LANE_DRAIN_MS } from "./recording-budgets"
+export { atomicRecordingSettled } from "./recording-port"
 export type {
   AtomicRecordingPort,
   AtomicRecordingReceipt,

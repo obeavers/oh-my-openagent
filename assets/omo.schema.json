@@ -2877,18 +2877,9 @@
             "enabled": true,
             "teams": true,
             "tasks": true,
-            "subagents": true,
             "timeout_ms": 120000,
             "lease_seconds": 86400,
-            "promotion": "manual",
-            "remote": {
-              "enabled": false,
-              "ttl_seconds": 7200,
-              "capabilities": []
-            },
-            "oci": {
-              "enabled": false
-            }
+            "promotion": "manual"
           },
           "type": "object",
           "properties": {
@@ -2903,14 +2894,6 @@
             "tasks": {
               "default": true,
               "type": "boolean"
-            },
-            "subagents": {
-              "default": true,
-              "type": "boolean"
-            },
-            "sandbox_root": {
-              "type": "string",
-              "minLength": 1
             },
             "timeout_ms": {
               "default": 120000,
@@ -2931,62 +2914,6 @@
                 "manual",
                 "on_success"
               ]
-            },
-            "remote": {
-              "default": {
-                "enabled": false,
-                "ttl_seconds": 7200,
-                "capabilities": []
-              },
-              "type": "object",
-              "properties": {
-                "enabled": {
-                  "default": false,
-                  "type": "boolean"
-                },
-                "ttl_seconds": {
-                  "default": 7200,
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 31536000
-                },
-                "capabilities": {
-                  "default": [],
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                }
-              },
-              "additionalProperties": false
-            },
-            "oci": {
-              "default": {
-                "enabled": false
-              },
-              "type": "object",
-              "properties": {
-                "enabled": {
-                  "default": false,
-                  "type": "boolean"
-                },
-                "out_dir": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        },
-        "git_bridge": {
-          "type": "object",
-          "properties": {
-            "enabled": {
-              "default": false,
-              "type": "boolean"
             }
           },
           "additionalProperties": false
@@ -3014,28 +2941,35 @@
           },
           "additionalProperties": false
         },
-        "broker": {
+        "memory_scope": {
+          "default": "project_only",
+          "type": "string",
+          "enum": [
+            "project_only",
+            "all"
+          ]
+        },
+        "enrich": {
           "default": {
-            "transport": "cli"
+            "enabled": false,
+            "debounce_ms": 5000
           },
           "type": "object",
           "properties": {
-            "transport": {
-              "default": "cli",
-              "type": "string",
-              "enum": [
-                "cli",
-                "reactor",
-                "napi"
-              ]
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "debounce_ms": {
+              "default": 5000,
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 60000
             }
           },
           "additionalProperties": false
         }
       },
-      "required": [
-        "git_bridge"
-      ],
       "additionalProperties": false
     },
     "[opencode]": {
@@ -5665,13 +5599,6 @@
                 "tasks": {
                   "type": "boolean"
                 },
-                "subagents": {
-                  "type": "boolean"
-                },
-                "sandbox_root": {
-                  "type": "string",
-                  "minLength": 1
-                },
                 "timeout_ms": {
                   "type": "integer",
                   "minimum": 1000,
@@ -5688,49 +5615,6 @@
                     "manual",
                     "on_success"
                   ]
-                },
-                "remote": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "ttl_seconds": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 31536000
-                    },
-                    "capabilities": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                "oci": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "out_dir": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              },
-              "additionalProperties": false
-            },
-            "git_bridge": {
-              "type": "object",
-              "properties": {
-                "enabled": {
-                  "type": "boolean"
                 }
               },
               "additionalProperties": false
@@ -5750,16 +5634,23 @@
               },
               "additionalProperties": false
             },
-            "broker": {
+            "memory_scope": {
+              "type": "string",
+              "enum": [
+                "project_only",
+                "all"
+              ]
+            },
+            "enrich": {
               "type": "object",
               "properties": {
-                "transport": {
-                  "type": "string",
-                  "enum": [
-                    "cli",
-                    "reactor",
-                    "napi"
-                  ]
+                "enabled": {
+                  "type": "boolean"
+                },
+                "debounce_ms": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 60000
                 }
               },
               "additionalProperties": false
@@ -8394,13 +8285,6 @@
                 "tasks": {
                   "type": "boolean"
                 },
-                "subagents": {
-                  "type": "boolean"
-                },
-                "sandbox_root": {
-                  "type": "string",
-                  "minLength": 1
-                },
                 "timeout_ms": {
                   "type": "integer",
                   "minimum": 1000,
@@ -8417,49 +8301,6 @@
                     "manual",
                     "on_success"
                   ]
-                },
-                "remote": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "ttl_seconds": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 31536000
-                    },
-                    "capabilities": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                "oci": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "out_dir": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              },
-              "additionalProperties": false
-            },
-            "git_bridge": {
-              "type": "object",
-              "properties": {
-                "enabled": {
-                  "type": "boolean"
                 }
               },
               "additionalProperties": false
@@ -8479,16 +8320,23 @@
               },
               "additionalProperties": false
             },
-            "broker": {
+            "memory_scope": {
+              "type": "string",
+              "enum": [
+                "project_only",
+                "all"
+              ]
+            },
+            "enrich": {
               "type": "object",
               "properties": {
-                "transport": {
-                  "type": "string",
-                  "enum": [
-                    "cli",
-                    "reactor",
-                    "napi"
-                  ]
+                "enabled": {
+                  "type": "boolean"
+                },
+                "debounce_ms": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 60000
                 }
               },
               "additionalProperties": false
@@ -11123,13 +10971,6 @@
                 "tasks": {
                   "type": "boolean"
                 },
-                "subagents": {
-                  "type": "boolean"
-                },
-                "sandbox_root": {
-                  "type": "string",
-                  "minLength": 1
-                },
                 "timeout_ms": {
                   "type": "integer",
                   "minimum": 1000,
@@ -11146,49 +10987,6 @@
                     "manual",
                     "on_success"
                   ]
-                },
-                "remote": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "ttl_seconds": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 31536000
-                    },
-                    "capabilities": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                "oci": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "out_dir": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              },
-              "additionalProperties": false
-            },
-            "git_bridge": {
-              "type": "object",
-              "properties": {
-                "enabled": {
-                  "type": "boolean"
                 }
               },
               "additionalProperties": false
@@ -11208,16 +11006,23 @@
               },
               "additionalProperties": false
             },
-            "broker": {
+            "memory_scope": {
+              "type": "string",
+              "enum": [
+                "project_only",
+                "all"
+              ]
+            },
+            "enrich": {
               "type": "object",
               "properties": {
-                "transport": {
-                  "type": "string",
-                  "enum": [
-                    "cli",
-                    "reactor",
-                    "napi"
-                  ]
+                "enabled": {
+                  "type": "boolean"
+                },
+                "debounce_ms": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 60000
                 }
               },
               "additionalProperties": false
@@ -13858,13 +13663,6 @@
                   "tasks": {
                     "type": "boolean"
                   },
-                  "subagents": {
-                    "type": "boolean"
-                  },
-                  "sandbox_root": {
-                    "type": "string",
-                    "minLength": 1
-                  },
                   "timeout_ms": {
                     "type": "integer",
                     "minimum": 1000,
@@ -13881,49 +13679,6 @@
                       "manual",
                       "on_success"
                     ]
-                  },
-                  "remote": {
-                    "type": "object",
-                    "properties": {
-                      "enabled": {
-                        "type": "boolean"
-                      },
-                      "ttl_seconds": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 31536000
-                      },
-                      "capabilities": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1
-                        }
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "oci": {
-                    "type": "object",
-                    "properties": {
-                      "enabled": {
-                        "type": "boolean"
-                      },
-                      "out_dir": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                },
-                "additionalProperties": false
-              },
-              "git_bridge": {
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -13943,16 +13698,23 @@
                 },
                 "additionalProperties": false
               },
-              "broker": {
+              "memory_scope": {
+                "type": "string",
+                "enum": [
+                  "project_only",
+                  "all"
+                ]
+              },
+              "enrich": {
                 "type": "object",
                 "properties": {
-                  "transport": {
-                    "type": "string",
-                    "enum": [
-                      "cli",
-                      "reactor",
-                      "napi"
-                    ]
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "debounce_ms": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 60000
                   }
                 },
                 "additionalProperties": false
@@ -16587,13 +16349,6 @@
                       "tasks": {
                         "type": "boolean"
                       },
-                      "subagents": {
-                        "type": "boolean"
-                      },
-                      "sandbox_root": {
-                        "type": "string",
-                        "minLength": 1
-                      },
                       "timeout_ms": {
                         "type": "integer",
                         "minimum": 1000,
@@ -16610,49 +16365,6 @@
                           "manual",
                           "on_success"
                         ]
-                      },
-                      "remote": {
-                        "type": "object",
-                        "properties": {
-                          "enabled": {
-                            "type": "boolean"
-                          },
-                          "ttl_seconds": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 31536000
-                          },
-                          "capabilities": {
-                            "type": "array",
-                            "items": {
-                              "type": "string",
-                              "minLength": 1
-                            }
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      "oci": {
-                        "type": "object",
-                        "properties": {
-                          "enabled": {
-                            "type": "boolean"
-                          },
-                          "out_dir": {
-                            "type": "string",
-                            "minLength": 1
-                          }
-                        },
-                        "additionalProperties": false
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "git_bridge": {
-                    "type": "object",
-                    "properties": {
-                      "enabled": {
-                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -16672,16 +16384,23 @@
                     },
                     "additionalProperties": false
                   },
-                  "broker": {
+                  "memory_scope": {
+                    "type": "string",
+                    "enum": [
+                      "project_only",
+                      "all"
+                    ]
+                  },
+                  "enrich": {
                     "type": "object",
                     "properties": {
-                      "transport": {
-                        "type": "string",
-                        "enum": [
-                          "cli",
-                          "reactor",
-                          "napi"
-                        ]
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "debounce_ms": {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 60000
                       }
                     },
                     "additionalProperties": false
@@ -19316,13 +19035,6 @@
                       "tasks": {
                         "type": "boolean"
                       },
-                      "subagents": {
-                        "type": "boolean"
-                      },
-                      "sandbox_root": {
-                        "type": "string",
-                        "minLength": 1
-                      },
                       "timeout_ms": {
                         "type": "integer",
                         "minimum": 1000,
@@ -19339,49 +19051,6 @@
                           "manual",
                           "on_success"
                         ]
-                      },
-                      "remote": {
-                        "type": "object",
-                        "properties": {
-                          "enabled": {
-                            "type": "boolean"
-                          },
-                          "ttl_seconds": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 31536000
-                          },
-                          "capabilities": {
-                            "type": "array",
-                            "items": {
-                              "type": "string",
-                              "minLength": 1
-                            }
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      "oci": {
-                        "type": "object",
-                        "properties": {
-                          "enabled": {
-                            "type": "boolean"
-                          },
-                          "out_dir": {
-                            "type": "string",
-                            "minLength": 1
-                          }
-                        },
-                        "additionalProperties": false
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "git_bridge": {
-                    "type": "object",
-                    "properties": {
-                      "enabled": {
-                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -19401,16 +19070,23 @@
                     },
                     "additionalProperties": false
                   },
-                  "broker": {
+                  "memory_scope": {
+                    "type": "string",
+                    "enum": [
+                      "project_only",
+                      "all"
+                    ]
+                  },
+                  "enrich": {
                     "type": "object",
                     "properties": {
-                      "transport": {
-                        "type": "string",
-                        "enum": [
-                          "cli",
-                          "reactor",
-                          "napi"
-                        ]
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "debounce_ms": {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 60000
                       }
                     },
                     "additionalProperties": false
@@ -22045,13 +21721,6 @@
                       "tasks": {
                         "type": "boolean"
                       },
-                      "subagents": {
-                        "type": "boolean"
-                      },
-                      "sandbox_root": {
-                        "type": "string",
-                        "minLength": 1
-                      },
                       "timeout_ms": {
                         "type": "integer",
                         "minimum": 1000,
@@ -22068,49 +21737,6 @@
                           "manual",
                           "on_success"
                         ]
-                      },
-                      "remote": {
-                        "type": "object",
-                        "properties": {
-                          "enabled": {
-                            "type": "boolean"
-                          },
-                          "ttl_seconds": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 31536000
-                          },
-                          "capabilities": {
-                            "type": "array",
-                            "items": {
-                              "type": "string",
-                              "minLength": 1
-                            }
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      "oci": {
-                        "type": "object",
-                        "properties": {
-                          "enabled": {
-                            "type": "boolean"
-                          },
-                          "out_dir": {
-                            "type": "string",
-                            "minLength": 1
-                          }
-                        },
-                        "additionalProperties": false
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "git_bridge": {
-                    "type": "object",
-                    "properties": {
-                      "enabled": {
-                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -22130,16 +21756,23 @@
                     },
                     "additionalProperties": false
                   },
-                  "broker": {
+                  "memory_scope": {
+                    "type": "string",
+                    "enum": [
+                      "project_only",
+                      "all"
+                    ]
+                  },
+                  "enrich": {
                     "type": "object",
                     "properties": {
-                      "transport": {
-                        "type": "string",
-                        "enum": [
-                          "cli",
-                          "reactor",
-                          "napi"
-                        ]
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "debounce_ms": {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 60000
                       }
                     },
                     "additionalProperties": false
@@ -32150,13 +31783,6 @@
                 "tasks": {
                   "type": "boolean"
                 },
-                "subagents": {
-                  "type": "boolean"
-                },
-                "sandbox_root": {
-                  "type": "string",
-                  "minLength": 1
-                },
                 "timeout_ms": {
                   "type": "integer",
                   "minimum": 1000,
@@ -32173,49 +31799,6 @@
                     "manual",
                     "on_success"
                   ]
-                },
-                "remote": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "ttl_seconds": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 31536000
-                    },
-                    "capabilities": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                "oci": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "out_dir": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              },
-              "additionalProperties": false
-            },
-            "git_bridge": {
-              "type": "object",
-              "properties": {
-                "enabled": {
-                  "type": "boolean"
                 }
               },
               "additionalProperties": false
@@ -32235,16 +31818,23 @@
               },
               "additionalProperties": false
             },
-            "broker": {
+            "memory_scope": {
+              "type": "string",
+              "enum": [
+                "project_only",
+                "all"
+              ]
+            },
+            "enrich": {
               "type": "object",
               "properties": {
-                "transport": {
-                  "type": "string",
-                  "enum": [
-                    "cli",
-                    "reactor",
-                    "napi"
-                  ]
+                "enabled": {
+                  "type": "boolean"
+                },
+                "debounce_ms": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 60000
                 }
               },
               "additionalProperties": false

@@ -2,6 +2,7 @@ import type { workspaceRecordingReceipt } from "./workspace-recording-receipt"
 import { basename, dirname } from "node:path"
 import {
   AtomicError,
+  atomicRecordingSettled,
   ATOMIC_LANE_DRAIN_MS,
   createAtomicUsageLedger,
   resolveAtomicRecordingOwner,
@@ -62,6 +63,7 @@ export function registerPiRecording(
     readonly resolveOwner: (surface: Surface) => AtomicRecordingSession["owner"]
     readonly awaitShutdown?: boolean
     readonly receipt?: ReturnType<typeof workspaceRecordingReceipt>
+    readonly onStopRecorded?: (sessionId: string) => void
   },
 ) {
   let session: AtomicRecordingSession | undefined
@@ -76,13 +78,21 @@ export function registerPiRecording(
   function enqueue(verb: AtomicHookVerb<"pi">, surface: Surface, data: object, toolCallId?: string): void {
     if (session?.sessionId !== surface.id || session.cwd !== surface.cwd || session.owner !== "omo") return
     options.receipt?.invalidate()
+    const current = session
     void options.port
-      .record(session, {
+      .record(current, {
         agent: "pi",
         verb,
         turnId,
         toolCallId,
         payload: { session_id: surface.id, cwd: surface.cwd, timestamp: new Date().toISOString(), ...data },
+      })
+      .then(async () => {
+        if (verb !== "stop" || options.onStopRecorded === undefined) return
+        // Enrichment reads the changes a stop recorded, so it is told once the port acknowledged that stop.
+        if (await atomicRecordingSettled(options.port, current, options.timeoutMs)) {
+          options.onStopRecorded(current.sessionId)
+        }
       })
       .catch((error: unknown) =>
         options.logger.warn("Atomic recording admission failed", {

@@ -13,6 +13,7 @@ import {
   inspectAtomicRecordingJournal,
   openAtomicRecordingJournal,
   createAtomicEditedFiles,
+  createAtomicEnrichScheduler,
   createAtomicOperations,
   createGitDisplacementGate,
   createIntentKickoff,
@@ -32,6 +33,8 @@ import { registerHostPlanCreation } from "../ulw-loop/host-create"
 import { registerHostCheckpoint } from "../ulw-loop/host-checkpoint"
 import { registerSenpiCompletion } from "./completion"
 import { registerAtomicGitBridgeTool } from "./git-bridge-tool"
+import { createAtomicDistillation, registerAtomicDistillation } from "./distill"
+import { registerIntentProjection } from "./intent-projection"
 import { createAtomicPromptHandler } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
@@ -217,6 +220,21 @@ export async function registerAtomicRuntime(
     registerHostPlanCreation(pi, cwd, ctx.kickoffIntent)
   }
   const mutationRefusal = atomicMutationRefusal(ready, process.platform)
+  const distillation =
+    mutationRefusal === undefined
+      ? createAtomicDistillation(ctx, {
+          client,
+          cwd,
+          repository: repositoryRoot,
+          env: process.env,
+          assignedIntent: (sessionId) => sessions.get(sessionId)?.assignedIntent(),
+        })
+      : undefined
+  if (distillation !== undefined) registerAtomicDistillation(pi, ctx, distillation, cwd)
+  registerIntentProjection(pi, ctx, { client, cwd })
+  if (settings.memory_scope === "project_only") {
+    ctx.atomicProjectRecall = settings.context.enabled && settings.displacement.memory_recall
+  }
   if (mutationRefusal === undefined) {
     const gitDisplacement = await createGitDisplacementGate(client)({
       settings,
@@ -227,8 +245,21 @@ export async function registerAtomicRuntime(
     if (!gitDisplacement.active && settings.displacement.git_master) {
       ctx.logger.warn("Atomic Git displacement inactive", { reason: gitDisplacement.reason })
     }
-    ctx.atomicDisplacement = { ...settings.displacement, git_master: gitDisplacement.active }
+    const displacement =
+      settings.memory_scope === "all"
+        ? settings.displacement
+        : { ...settings.displacement, memory_recall: false, memory_tool: false }
+    ctx.atomicDisplacement = { ...displacement, git_master: gitDisplacement.active }
   }
+  const enrich =
+    settings.enrich.enabled && mutationRefusal === undefined
+      ? createAtomicEnrichScheduler({
+          client,
+          cwd,
+          debounceMs: settings.enrich.debounce_ms,
+          warn: (code) => ctx.logger.warn("Atomic query enrich skipped", { code }),
+        })
+      : undefined
   const path = existsSync(packagedSkill) ? packagedSkill : OMO_ATOMIC_SKILL_PATH
   pi.on("resources_discover", () => {
     const skill = resolveContributedSkill({ cwd, pi, name: SKILL_NAME, env: process.env, path: () => path })
@@ -307,6 +338,7 @@ export async function registerAtomicRuntime(
       lifecycleRunId: childWorkspace?.lifecycle_run_id,
       ...(canonical === undefined ? {} : { awaitShutdown: true }),
       ...(childWorkspace === undefined ? {} : { receipt: workspaceRecordingReceipt(client, childWorkspace) }),
+      ...(enrich === undefined ? {} : { onStopRecorded: (sessionId: string) => enrich.recorded(sessionId) }),
     })
     ctx.finishAtomicShutdown = recorder.finish
   } else {
@@ -317,6 +349,14 @@ export async function registerAtomicRuntime(
     mutationRefusal,
     saveAssignment: (intentId) => pi.appendEntry?.(atomicAssignmentEntry, intentId),
     workspaceOperation,
+    ...(distillation === undefined
+      ? {}
+      : {
+          onIntentSubmitted: (intentId, eventCtx) => {
+            const surface = readAtomicSession(eventCtx)
+            return surface === undefined ? undefined : distillation.onIntentSubmitted(intentId, surface.id)
+          },
+        }),
   })
 
   const warned = new Set<string>()
@@ -361,5 +401,6 @@ export async function registerAtomicRuntime(
     context.forgetSession(surface.id)
     sessions.delete(surface.id)
     edited.delete(surface.id)
+    return enrich?.flush()
   })
 }

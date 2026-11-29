@@ -28,6 +28,15 @@ export type AtomicRecordingPort = {
   flush(key: RecordingKey, options: { timeoutMs: number; signal?: AbortSignal }): Promise<AtomicRecordingReceipt>
   close(options: { timeoutMs: number }): Promise<void>
 }
+/** True once everything the session admitted so far was recorded, with no failure and no blocked lane. */
+export async function atomicRecordingSettled(
+  port: Pick<AtomicRecordingPort, "flush">,
+  key: RecordingKey,
+  timeoutMs: number,
+): Promise<boolean> {
+  const receipt = await port.flush(key, { timeoutMs })
+  return receipt.started && !receipt.blocked && !receipt.pending && !receipt.failure
+}
 export type DurableRecordingEntry = {
   readonly eventId: string
   readonly session: AtomicRecordingSession

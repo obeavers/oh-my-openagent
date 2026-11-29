@@ -1,6 +1,8 @@
 import {
   AtomicError,
   createAtomicEditedFiles,
+  atomicRecordingSettled,
+  createAtomicEnrichScheduler,
   type AtomicEditedFiles,
   type AtomicHookVerb,
   type AtomicRecordingEvent,
@@ -53,6 +55,15 @@ export function createOpenCodeAtomicHooks(options: {
   const deleted = new Set<string>()
   const initializing = new Set<Promise<unknown>>()
   let closed = false
+  const enrich =
+    runtime.settings.enrich.enabled && runtime.mutationRefusal === undefined
+      ? createAtomicEnrichScheduler({
+          client: runtime.ready.client,
+          cwd: runtime.checkoutRoot,
+          debounceMs: runtime.settings.enrich.debounce_ms,
+          warn: (code) => log("[atomic] query enrich skipped", { code }),
+        })
+      : undefined
   const recording =
     options.recordingEnabled && runtime.ready.identity === "present" ? runtime.backend.recording : undefined
   const context =
@@ -190,7 +201,7 @@ export function createOpenCodeAtomicHooks(options: {
     const recordFiles = verb === "stop" ? session.turn?.files.manifest() : undefined
     const admission = session.recording.then((bound) => {
       if (bound === undefined) return
-      void bound
+      const admitted = bound
         .enqueue({
           ...ids,
           agent: "opencode",
@@ -209,6 +220,13 @@ export function createOpenCodeAtomicHooks(options: {
             code: error instanceof AtomicError ? error.code : "unexpected_error",
           }),
         )
+      if (verb !== "stop" || enrich === undefined || recording === undefined) return
+      // Enrichment reads the changes a stop recorded, so it is scheduled once the port acknowledged that stop.
+      return admitted
+        .then(() => atomicRecordingSettled(recording, bound.session, bound.session.timeoutMs))
+        .then((settled) => {
+          if (settled) enrich.recorded(bound.session.sessionId)
+        })
     })
     initializing.add(admission)
     void admission.then(
@@ -398,6 +416,7 @@ export function createOpenCodeAtomicHooks(options: {
     disposing ??= (async () => {
       await Promise.allSettled(initializing)
       for (const id of sessions.keys()) closeWorkspaceRecording(id)
+      await enrich?.flush()
       await runtime.backend.close({ timeoutMs: 5000 })
     })().catch((error: unknown) =>
       log("[atomic] OpenCode recording shutdown failed", {

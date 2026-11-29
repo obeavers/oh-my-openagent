@@ -159,6 +159,8 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
 
+  // Bound in registerStatic: the Atomic component owns the ledger of notes whose revision moved to the vault.
+  const distilledPathsRef: { current?: () => Promise<ReadonlySet<string>> } = {}
   const recallWiring = createMemoryRecallWiring({
     resolveContext,
     resolveSettings: () => resolveMemorySettings(options.loadConfig({ cwd: options.cwd() }).config.memory),
@@ -166,6 +168,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     corpusCache,
     projectCorpora: projectScope.recallCorpora,
     projectSource: projectScope.sourceFor,
+    displacedPaths: () => distilledPathsRef.current?.(),
     drainQueued: (sessionId, context) => deliveryRef.current?.drainForPrompt(sessionId, context) ?? [],
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
@@ -240,7 +243,9 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   return {
     registerStatic(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
       userActivity.register(pi)
-      projectScope.register(pi)
+      if (ctx.atomicProjectRecall !== true) projectScope.register(pi)
+      ctx.atomicProjectMemory = (sessionId) => projectScope.distillationCandidates(sessionId)
+      distilledPathsRef.current = ctx.atomicDistilledPaths
       const applyFacts = createConfiguredFactsApplier(options, (sessionId) =>
         resolveContext(sessionId ?? activeSession.current ?? ""),
       )

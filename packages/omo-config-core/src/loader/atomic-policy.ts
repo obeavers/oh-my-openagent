@@ -33,6 +33,8 @@ const USER_ONLY_KEYS = [
   "git_bridge",
   "why_timeout_ms",
   "broker",
+  "memory_scope",
+  "enrich",
 ] as const
 const NARROWABLE_CONTEXT_LIMITS = ["limit", "budget_chars", "timeout_ms", "cache_ttl_ms"] as const
 

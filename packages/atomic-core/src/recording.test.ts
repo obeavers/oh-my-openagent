@@ -35,6 +35,7 @@ function setup(
   })
   const invalidations: string[] = []
   const warnings: unknown[] = []
+  const stopsRecorded: string[] = []
   const coordinator = createAtomicRecordingCoordinator({
     client,
     acquireLock,
@@ -43,8 +44,9 @@ function setup(
       warnings.push(error)
       onWarn?.()
     },
+    onStopRecorded: (recorded) => stopsRecorded.push(recorded.sessionId),
   })
-  return { coordinator, requests: replay.requests, invalidations, warnings }
+  return { coordinator, requests: replay.requests, invalidations, warnings, stopsRecorded }
 }
 
 test.each([
@@ -63,7 +65,7 @@ test.each([
 
 test("deduplicates native dispatch and keeps out-of-order results incomplete", async () => {
   // given
-  const { coordinator, requests, invalidations } = setup()
+  const { coordinator, requests, invalidations, stopsRecorded } = setup()
   coordinator.open(session)
   // when
   coordinator.enqueue(session, { ...base, verb: "session-start" })
@@ -83,6 +85,7 @@ test("deduplicates native dispatch and keeps out-of-order results incomplete", a
   expect(coordinator.correlation(session)).toBe("degraded")
   expect(requests.map(({ args }) => args[3])).toEqual(["session-start", "user-prompt", "after-tool", "stop"])
   expect(invalidations).toEqual([session.repository])
+  expect(stopsRecorded).toEqual([session.sessionId])
   expect(remaining).toEqual([])
 })
 

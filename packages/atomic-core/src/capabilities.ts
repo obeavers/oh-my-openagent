@@ -16,6 +16,7 @@ const helpProbes = {
   conflicts_short: ["conflicts", "--short"],
   delegation: ["identity grant new", "--request", "--can", "--expires"],
   query_plan: ["query plan", "--json"],
+  query_enrich: ["query enrich", "--change"],
   query_validate: ["query validate", "--profile", "--format", "publication"],
   vault_candidates_only: ["vault context", "--candidates-only", "--json"],
   insert_view: ["insert view", "--to-view"],

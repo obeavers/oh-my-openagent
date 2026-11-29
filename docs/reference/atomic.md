@@ -61,8 +61,32 @@ The report covers the authorization source, binary path and version, repository 
 | Recording | OpenCode hook protocol | Pi hook protocol | Codex hook protocol |
 | Workspace tool | `atomic_workspace` (team mode for workspace management, not journal recovery) | `atomic_workspace` | `team.mjs workspace` for team workspaces; `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
 | Displacement | git guidance when `displacement.git_master` is set | Legacy memory recall and the `memory` tool by default; git guidance when set | None |
+| Workspace tool | `atomic_workspace` (needs team mode) | `atomic_workspace` | `team.mjs workspace` operation |
+| Displacement | git guidance when `displacement.git_master` is set | Scoped by `memory_scope` (below); git guidance when set | None |
+| Distillation | None | `atomic_distill` tool, `/atomic-distill [apply]` command, and automatically after `atomic_intent submit_review` | None |
+| Intent projection | None | A Boulder plan bound to an intent carries a projection block of `intent show --json`; a bound ulw-loop plan shows the intent's checklist in the steering reminder | None |
+| Enrichment | `query enrich --change <HASH>` after recorded stops when `enrich.enabled` | Same | None |
 
-Injected vault context is wrapped as untrusted reference material, never as instructions.
+Injected vault context is wrapped as untrusted reference material, never as instructions. Within one turn a vault memory revision (`memory_id` plus `revision_hash`) is injected at most once.
+
+### Memory scope
+
+`atomic.memory_scope` is user-only and defaults to `project_only`:
+
+| Value | Project knowledge | Personal cross-repo memory (soul, people, agreements, preferences) |
+|---|---|---|
+| `project_only` | The Atomic vault replaces project-store recall; memory-core notes of other projects are not injected | Stays in memory-core: the `memory` tool, recall and reflection keep working whatever `displacement.memory_*` says |
+| `all` | Vault | Displaced exactly as `displacement.memory_recall` and `displacement.memory_tool` request |
+
+With Atomic disabled or unavailable neither value changes memory behavior.
+
+### Distillation
+
+Distillation moves durable project facts from the repository's project memory store into the vault through `atomic memory new`, attests each one, and keeps a ledger of moves outside the checkout (`$XDG_STATE_HOME/oh-my-openagent/atomic/distillation/`). Notes under `system/`, `people/` and `reference/self/` are personal and are only reported as skipped, never written. A note whose text changed since its move creates a replacement memory derived from the old one and marks the old one `superseded`; a note that disappeared marks its memory `retracted`; nothing is deleted. Preview with `/atomic-distill` (or `atomic_distill` with `operation: "plan"`), apply with `/atomic-distill apply`; after `atomic_intent submit_review` the same pass runs for that intent.
+
+### Enrichment
+
+`atomic.enrich` is user-only and off by default. When enabled, OMO debounces `atomic query enrich --change <HASH>` (`debounce_ms`, default 5000) behind the stops it recorded itself, enriching each recorded change once. The first run probes `query enrich --help` for `--change`; a binary without it logs `enrich_unsupported` once and never runs the whole-graph rebuild.
 
 ## Isolation and promotion
 
@@ -164,3 +188,5 @@ Atomic transport: cli (requested reactor; atomicd is not installed: ATOMIC_DAEMO
 - `napi` runs native code inside the broker. When libatomic alone fails a request three times in a row, the broker stops using it and doctor shows why. A request that the CLI also rejects returns the CLI error.
 - An `ATOMIC_SERVICE` or `ATOMIC_RPC` value exported in your shell never reaches Atomic children. The config key is the only way to select the service.
 - Nothing is probed or loaded while Atomic is disabled, and nothing new is installed: both alternatives use files that ship with Atomic.
+- **The ulw-loop eval SDK does not carry the intent block.** `agentToolkit.status()` returns the plan as stored; the intent's criteria reach the model through the Senpi steering reminder and the Boulder plan's projection block, not through the SDK result.
+- **Distillation candidates come from the project memory store.** Notes in the session's own identity store are personal by ownership and are never offered, even when they describe the repository.
