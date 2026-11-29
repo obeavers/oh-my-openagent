@@ -24,7 +24,7 @@ export {
 } from "./contracts"
 export { type AtomicEditedFiles, createAtomicEditedFiles } from "./edited-files"
 export { AtomicError, type AtomicErrorCode } from "./errors"
-export { atomicOperationInputs, atomicOperationMutates } from "./operation-input"
+export { atomicOperationInputs, atomicOperationMutates, atomicRecordingKeyPattern } from "./operation-input"
 export { createAtomicOperations } from "./operations"
 export { type AtomicProbe, type AtomicProbeOptions, probeAtomic } from "./probe"
 export { type AtomicSpawn, type AtomicSpawnOutcome, type AtomicSpawnRequest, spawnAtomicProcess } from "./process"

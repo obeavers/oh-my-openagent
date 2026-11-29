@@ -8,8 +8,16 @@ const listLimit = z.number().int().min(1).max(100).default(20)
 const urn = z.string().regex(/^urn:[^\s,\0]+$/i)
 const intentId = { intent_id: text }
 const viewName = text.refine((value) => !value.startsWith("-"))
+export const atomicRecordingKeyPattern = /^(opencode|pi):[1-9]\d*$/
 
 export const atomicOperationInputs = {
+  atomic_workspace: z.strictObject({
+    operation: z.literal("discard_recording"),
+    recording_key: z
+      .string()
+      .regex(atomicRecordingKeyPattern)
+      .refine((key) => Number.isSafeInteger(Number(key.slice(key.indexOf(":") + 1)))),
+  }),
   atomic_vcs: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.literal("status") }),
     z.strictObject({ operation: z.literal("diff") }),
@@ -61,6 +69,7 @@ export const atomicOperationInputs = {
 } as const
 
 const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
+  atomic_workspace: ["inspect"],
   atomic_intent: ["list", "show", "validate"],
   atomic_memory: ["list", "show", "verify"],
 }
