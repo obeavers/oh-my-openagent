@@ -127,6 +127,7 @@ export async function createOpenCodeAtomicRuntime(
   const workspaceService = () =>
     (service ??= createAtomicWorkspaceService({
       authorization: { ...ready, repositoryRoot },
+      integrateRunChild: backend.integrateRunChild,
       home,
       settleParent: async (scope) => backend.recording?.settleParent?.(scope) ?? false,
       recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {

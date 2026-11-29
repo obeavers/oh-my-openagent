@@ -57,7 +57,8 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     const service = await runtime.workspaceService()
     return {
       kind: "atomic" as const,
-      createRun: (runId: string) => service.createRun({ cwd, sessionId: leadSessionId, runId, workItem }),
+      createRun: (runId: string, expectedChildren: number) =>
+        service.createRun({ cwd, sessionId: leadSessionId, runId, workItem, expectedChildren }),
       prepare: (runId: string) =>
         service.prepare({
           // Atomic lifecycle begin replaces the previous run for the same owner session.

@@ -225,7 +225,12 @@ export async function createTeamRun(
 
   try {
     if (isolation?.kind === "atomic") {
-      const view = await isolation.createRun(runtimeState.teamRunId)
+      const view = await isolation.createRun(
+        runtimeState.teamRunId,
+        spec.members.filter(
+          (member) => member.worktreePath && !(reusesCallerLeadSession && member.name === spec.leadAgentId),
+        ).length,
+      )
       runtimeState = await transitionRuntimeState(
         runtimeState.teamRunId,
         (state) => ({ ...state, atomic_run_view: view }),
