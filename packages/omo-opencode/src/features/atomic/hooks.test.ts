@@ -6,7 +6,7 @@ import {
   createAtomicClient,
   createAtomicContextService,
   createAtomicOperations,
-  openAtomicRecordingJournal,
+  createLocalRecordingPort,
 } from "@oh-my-opencode/atomic-core"
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { createOpencodeClient } from "@opencode-ai/sdk"
@@ -108,8 +108,14 @@ test.each([
         return { kind: "exited", exitCode, stdout, stderr: "" }
       },
     })
-    const settings = OmoAtomicSettingsSchema.parse({ enabled: true, isolation: { tasks: false } })
-    const journal = openAtomicRecordingJournal(join(directory, "journal", "opencode.sqlite"))
+    const settings = OmoAtomicSettingsSchema.parse({ enabled: true })
+    const recording = createLocalRecordingPort({
+      client,
+      repository: directory,
+      acquireLock: async () => () => {},
+      invalidateContext: () => {},
+      warn: () => {},
+    })
     const context = createAtomicContextService({ client, policy: settings.context, warn: () => undefined })
     const hooks = createOpenCodeAtomicHooks({
       recordingEnabled: true,
@@ -143,8 +149,7 @@ test.each([
           throw new Error("The shared checkout should not use a workspace")
         },
         recordingOwner: async () => "omo",
-        recordingJournal: () => journal,
-        recordingHealth: () => {},
+        backend: { mode: "direct", recording, close: (budget) => recording.close(budget) },
         sessionOperations: async (sessionId) => createAtomicOperations({ client, context, sessionId }),
         saveIntent: async () => {},
         forgetSession: () => {},
