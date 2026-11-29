@@ -142,6 +142,16 @@ export function createInMemoryDagStore(
       paths.result(runId, nodeId)
       return results.get(`${runId}\u0000${nodeId}`) ?? null
     },
+    async withAsyncKeyLock(sessionId, key, operation) {
+      const path = paths.keyLock(sessionId, key)
+      if (heldLocks.has(path)) throw new Error(`Timed out acquiring DAG lock: ${path}`)
+      heldLocks.add(path)
+      try {
+        return await operation()
+      } finally {
+        heldLocks.delete(path)
+      }
+    },
     withRunLock(runId, operation) {
       assertSafeSegment(runId, "run id")
       return withLock(paths.runLock(runId), operation)

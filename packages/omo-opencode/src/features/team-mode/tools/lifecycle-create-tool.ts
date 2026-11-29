@@ -159,6 +159,9 @@ export function createTeamCreateTool(
           bgMgr,
           tmuxMgr,
           {
+            ...(executorConfig?.kickoffIntent && leadSessionId === runtimeContext.sessionID
+              ? { kickoffIntent: executorConfig.kickoffIntent }
+              : {}),
             callerAgentTypeId: callerTeamLead.agentTypeId,
             parentMessageID: runtimeContext.messageID,
             ...(atomic ? { atomic, workspaceFallback: (notice) => notices.push(notice) } : {}),

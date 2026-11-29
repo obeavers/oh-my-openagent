@@ -78,6 +78,7 @@ export function createTeamTaskCreateTool(
   config: TeamModeConfig,
   client: OpencodeClient,
   deps: TeamTaskToolDeps = defaultDeps,
+  inheritIntent = false,
 ): ToolDefinition {
   void client
 
@@ -90,9 +91,11 @@ export function createTeamTaskCreateTool(
       blockedBy: tool.schema.array(tool.schema.string()).optional().describe("Blocking task IDs"),
     },
     execute: async (args: TeamTaskCreateArgs): Promise<string> => {
+      const intentId = inheritIntent ? (await deps.loadRuntimeState(args.teamRunId, config)).intent_id : undefined
       const createdTask: Task = await deps.createTask(
         args.teamRunId,
         {
+          ...(intentId ? { intent_id: intentId } : {}),
           subject: args.subject,
           description: args.description,
           blocks: [],

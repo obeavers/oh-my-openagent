@@ -4,6 +4,8 @@ import {
   checkAtomicRecordingHealth,
   createAtomicContextService,
   createAtomicOperations,
+  createIntentKickoff,
+  intentKickoffReceipts,
   createAtomicWorkspaceService,
   probeAtomic,
   openAtomicRecordingJournal,
@@ -65,6 +67,13 @@ export type ActiveAtomicRuntime = {
     client: PluginContext["client"],
     cwd: string,
   ) => Promise<ReturnType<typeof openCodeRecordingOwner>>
+  readonly kickoffIntent?: (
+    sessionId: string,
+    title: string,
+    directory: string,
+    host: PluginContext["client"],
+    linkVaultGoal?: boolean,
+  ) => Promise<string | undefined>
   readonly sessionOperations: (sessionId: string) => Promise<ReturnType<typeof createAtomicOperations>>
   readonly mutationRefusal: AtomicErrorCode | undefined
   readonly displaceGit: boolean
@@ -112,6 +121,11 @@ export async function createOpenCodeAtomicRuntime(
     policy: settings.context,
     warn: ({ sessionId, code }) => log("[atomic] vault context unavailable", { sessionId, code }),
   })
+  const kickoff = createIntentKickoff(
+    client,
+    (sessionId, code) => log("[atomic] intent kickoff skipped", { sessionId, code }),
+    intentKickoffReceipts("opencode", repositoryRoot),
+  )
   const operations = new Map<string, Promise<ReturnType<typeof createAtomicOperations>>>()
   let service: Promise<AtomicWorkspaceService> | undefined
   let journal: ReturnType<typeof openAtomicRecordingJournal> | undefined
@@ -191,6 +205,31 @@ export async function createOpenCodeAtomicRuntime(
     context,
     scope,
     sessionOperations,
+    ...(mutationRefusal === undefined
+      ? {
+          kickoffIntent: async (
+            sessionId: string,
+            title: string,
+            directory: string,
+            host: PluginContext["client"],
+            linkVaultGoal = false,
+          ) => {
+            const info = await host.session.get({ path: { id: sessionId }, signal: AbortSignal.timeout(2000) }).then(
+              (result) => result.data,
+              () => undefined,
+            )
+            if (!info || info.directory !== directory) return undefined
+            if (binding.kind === "registered") return binding.descriptor.work_item
+            if (info.parentID) return readIntentAssignment(repositoryRoot, info.parentID)
+            return kickoff.start(sessionId, title, async () => ({
+              operations: await sessionOperations(sessionId),
+              scope: await scope(directory),
+              linkVaultGoal,
+              save: (id) => saveIntentAssignment(repositoryRoot, sessionId, id),
+            }))
+          },
+        }
+      : {}),
     mutationRefusal,
     workspaceService,
     recordingJournal,
@@ -222,6 +261,7 @@ export async function createOpenCodeAtomicRuntime(
     forgetSession: (sessionId: string) => {
       context.forgetSession(sessionId)
       operations.delete(sessionId)
+      kickoff.forget(sessionId)
     },
   }
 }

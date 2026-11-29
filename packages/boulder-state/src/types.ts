@@ -21,6 +21,7 @@ export type BoulderWorkStatus = "active" | "completed" | "paused" | "abandoned"
 export type BoulderTaskStatus = "running" | "completed" | "cancelled"
 
 export interface BoulderWorkState {
+  intent_id?: string
   work_id: string
   active_plan: string
   plan_name: string

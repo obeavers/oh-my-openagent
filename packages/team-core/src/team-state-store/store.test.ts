@@ -94,40 +94,54 @@ describe("runtime state store", () => {
     )
   })
 
-  test("createRuntimeState persists creating state with computed bounds", async () => {
-    // given
-    const baseDir = await createTemporaryBaseDir()
-    temporaryDirectories.push(baseDir)
-    const config = createConfig(baseDir)
+  test.each([undefined, "team-intent"])(
+    "#given team intent %s #when creating runtime state #then members inherit it and bounds persist",
+    async (intentId) => {
+      // given
+      const baseDir = await createTemporaryBaseDir()
+      temporaryDirectories.push(baseDir)
+      const config = createConfig(baseDir)
 
-    // when
-    const runtimeState = await createRuntimeState(createSpec(), undefined, "user", config)
-    const persistedState = JSON.parse(
-      await readFile(path.join(baseDir, "runtime", runtimeState.teamRunId, "state.json"), "utf8"),
-    )
+      // when
+      const runtimeState = await createRuntimeState(createSpec(), undefined, "user", config, intentId)
+      const persistedState = JSON.parse(
+        await readFile(path.join(baseDir, "runtime", runtimeState.teamRunId, "state.json"), "utf8"),
+      )
 
-    // then
-    expect(runtimeState.teamRunId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
-    expect(runtimeState.status).toBe("creating")
-    expect(runtimeState.leadSessionId).toBeUndefined()
-    expect(runtimeState.bounds).toEqual({
-      maxMembers: 6,
-      maxParallelMembers: 3,
-      maxMessagesPerRun: 200,
-      maxWallClockMinutes: 45,
-      maxMemberTurns: 50,
-    })
-    expect(runtimeState.members).toEqual([
-      expect.objectContaining({ name: "lead", agentType: "leader", status: "pending", pendingInjectedMessageIds: [] }),
-      expect.objectContaining({
-        name: "worker",
-        agentType: "general-purpose",
-        status: "pending",
-        pendingInjectedMessageIds: [],
-      }),
-    ])
-    expect(persistedState.status).toBe("creating")
-  })
+      // then
+      expect(runtimeState.teamRunId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      )
+      const restored = await loadRuntimeState(runtimeState.teamRunId, config)
+      expect(restored.intent_id).toBe(intentId)
+      expect(restored.members.map((member) => member.intent_id)).toEqual([intentId, intentId])
+      expect(Object.hasOwn(persistedState, "intent_id")).toBe(intentId !== undefined)
+      expect(runtimeState.status).toBe("creating")
+      expect(runtimeState.leadSessionId).toBeUndefined()
+      expect(runtimeState.bounds).toEqual({
+        maxMembers: 6,
+        maxParallelMembers: 3,
+        maxMessagesPerRun: 200,
+        maxWallClockMinutes: 45,
+        maxMemberTurns: 50,
+      })
+      expect(runtimeState.members).toEqual([
+        expect.objectContaining({
+          name: "lead",
+          agentType: "leader",
+          status: "pending",
+          pendingInjectedMessageIds: [],
+        }),
+        expect.objectContaining({
+          name: "worker",
+          agentType: "general-purpose",
+          status: "pending",
+          pendingInjectedMessageIds: [],
+        }),
+      ])
+      expect(persistedState.status).toBe("creating")
+    },
+  )
 
   test("loadRuntimeState throws RuntimeStateError for malformed state", async () => {
     // given

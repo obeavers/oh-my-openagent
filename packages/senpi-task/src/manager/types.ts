@@ -92,6 +92,7 @@ export type ManagedRunner = {
 }
 
 export type ManagerStartSpec = {
+  readonly intent_id?: string
   readonly admission?: StartAdmission
   readonly resumeCredential?: ResumeCredential
   readonly isolated?: boolean

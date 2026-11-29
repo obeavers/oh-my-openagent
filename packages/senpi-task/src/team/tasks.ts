@@ -26,6 +26,7 @@ export type TeamTasklistContext = {
 }
 
 export type CreateTeamTaskInput = {
+  readonly intent_id?: string
   readonly subject: string
   readonly description: string
   readonly status: Task["status"]
@@ -45,6 +46,7 @@ export function createTeamTask(ctx: TeamTasklistContext, input: CreateTeamTaskIn
   return createTask(
     ctx.teamRunId,
     {
+      ...(input.intent_id ? { intent_id: input.intent_id } : {}),
       subject: input.subject,
       description: input.description,
       status: input.status,

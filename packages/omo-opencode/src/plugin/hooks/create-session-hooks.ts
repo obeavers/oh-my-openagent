@@ -64,6 +64,7 @@ export type SessionHooks = {
 }
 
 export function createSessionHooks(args: {
+  kickoffIntent?: (id: string, title: string) => Promise<string | undefined>
   ctx: PluginContext
   pluginConfig: OhMyOpenCodeConfig
   modelCacheState: ModelCacheState
@@ -182,7 +183,9 @@ export function createSessionHooks(args: {
     ? safeHook("delegate-task-retry", () => createDelegateTaskRetryHook(ctx))
     : null
 
-  const ulwExecute = isHookEnabled("ulw-execute") ? safeHook("ulw-execute", () => createUlwExecuteHook(ctx)) : null
+  const ulwExecute = isHookEnabled("ulw-execute")
+    ? safeHook("ulw-execute", () => createUlwExecuteHook(ctx, args.kickoffIntent))
+    : null
 
   const prometheusMdOnly = isHookEnabled("prometheus-md-only")
     ? safeHook("prometheus-md-only", () => createPrometheusMdOnlyHook(ctx))

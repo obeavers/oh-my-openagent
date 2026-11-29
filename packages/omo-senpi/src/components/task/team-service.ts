@@ -44,6 +44,7 @@ function assertCanonicalTeamRunId(teamRunId: string): void {
 }
 
 export interface TeamServiceDeps {
+  readonly kickoffIntent?: (sessionId: string, title: string) => Promise<string | undefined>
   readonly manager: TaskManager
   // Lifecycle single-writer destruction port; team deletion needs it for terminal-resident members
   // whose terminal `cancelTask` is an intentional noop.
@@ -136,6 +137,7 @@ export function createTeamService(deps: TeamServiceDeps): TeamToolsService {
       const ancestry = deps.resolveAncestry?.(leadSessionId)
       const { spec, source } = await resolveTeamSpec(input, ports, deps.cwd, omoTeams)
       return createTeam(spec, source, {
+        ...(deps.kickoffIntent ? { kickoffIntent: deps.kickoffIntent } : {}),
         manager: deps.manager,
         stateDir,
         taskSettings: deps.settings,
@@ -179,9 +181,11 @@ export function createTeamService(deps: TeamServiceDeps): TeamToolsService {
     listTeams: async () => toTeams(await listActiveTeams(config)),
     createTask: async (teamRunId, input) => {
       await assertOwnedTeam(deps, config, teamRunId)
+      const intentId = deps.kickoffIntent ? (await loadRuntimeState(teamRunId, config)).intent_id : undefined
       return createTeamTask(
         { teamRunId, config },
         {
+          ...(intentId ? { intent_id: intentId } : {}),
           subject: input.subject,
           description: input.description,
           status: input.status,

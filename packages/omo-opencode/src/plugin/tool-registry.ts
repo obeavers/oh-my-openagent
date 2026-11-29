@@ -60,8 +60,15 @@ export function createToolRegistry(args: {
     ...toolFactories,
   }
   const taskSystemEnabled = getTaskSystemEnabled(pluginConfig)
+  const kickoff = args.atomicRuntime?.kind === "active" ? args.atomicRuntime.kickoffIntent : undefined
   const allTools = {
     ...createCoreTools({
+      ...(kickoff
+        ? {
+            kickoffIntent: (id: string, title: string, directory: string) =>
+              kickoff(id, title, directory, ctx.client, true),
+          }
+        : {}),
       ctx,
       pluginConfig,
       managers,

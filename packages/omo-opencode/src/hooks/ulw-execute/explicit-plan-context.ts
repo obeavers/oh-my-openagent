@@ -1,3 +1,4 @@
+import type { DeclareBoulder } from "./work-initializer"
 import {
   findPrometheusPlans,
   getPlanName,
@@ -17,6 +18,7 @@ export function buildExplicitPlanContext(params: {
   readonly timestamp: string
   readonly activeAgent: string
   readonly worktreePath: string | undefined
+  readonly declareWork?: DeclareBoulder
   readonly worktreeBlock: string
   readonly directory: string
 }): string {
@@ -52,6 +54,7 @@ export function buildExplicitPlanContext(params: {
     const incompletePlans = allPlans.filter((planPath) => !getPlanProgress(planPath).isComplete)
     if (incompletePlans.length === 1) {
       createNewWorkOrInitialize({
+        ...(params.declareWork ? { declareWork: params.declareWork } : {}),
         directory,
         planPath: incompletePlans[0],
         sessionId,
@@ -80,6 +83,7 @@ export function buildExplicitPlanContext(params: {
   }
 
   createNewWorkOrInitialize({
+    ...(params.declareWork ? { declareWork: params.declareWork } : {}),
     directory,
     planPath: matchedPlan,
     sessionId,

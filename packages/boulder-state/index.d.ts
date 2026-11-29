@@ -28,6 +28,7 @@ export interface BoulderState {
 }
 
 export interface BoulderWorkState {
+  intent_id?: string
   work_id: string
   active_plan: string
   plan_name: string
@@ -112,6 +113,7 @@ export interface StaleWorkReconcileResult {
 }
 
 export interface BoulderWorkInput {
+  intentId?: string
   planPath: string
   sessionId: string
   agent?: string
@@ -155,6 +157,7 @@ export declare function createBoulderState(
   sessionId: string,
   agent?: string,
   worktreePath?: string,
+  intentId?: string,
 ): BoulderState
 export declare function endTaskTimer(
   directory: string,
