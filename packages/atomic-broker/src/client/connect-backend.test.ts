@@ -65,6 +65,37 @@ test.each([
     expect([socket, cli]).toEqual([socketCalls, localCalls])
   },
 )
+test("given a read that accepts a report exit when executed over the broker then it runs locally and the socket stays idle", async () => {
+  // given
+  let socket = 0
+  const local: unknown[] = []
+  const transport = createBrokerTransport(
+    {
+      async request() {
+        socket++
+        return { stdout: "remote" }
+      },
+      close() {},
+    },
+    {
+      kind: "cli",
+      async execute(command) {
+        local.push(command.acceptsReport)
+        return "local"
+      },
+    },
+  )
+  const acceptsReport = () => true
+  // when
+  const stdout = await transport.execute(
+    { operation: "query validate", args: [], mutation: false, acceptsReport },
+    { cwd: "/" },
+  )
+  // then
+  expect(stdout).toBe("local")
+  expect(local).toEqual([acceptsReport])
+  expect(socket).toBe(0)
+})
 test("given an enabled repository when connecting through the public API then one real daemon serves context, recording, health and retire", async () => {
   const root = realpathSync(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "bc-"))),
     home = join(root, "h"),
@@ -110,14 +141,16 @@ test("given an enabled repository when connecting through the public API then on
     const scope = await backend.scope(repo)
     expect(scope.state).toBe("merkle")
     const context = backend.context(settings.context, () => {})
+    const [candidate] = JSON.parse(
+      readFileSync(
+        join(import.meta.dirname, "../../../atomic-core/src/__fixtures__/0.22.1/vault-candidates-json.txt"),
+        "utf8",
+      ),
+    ).candidates
     expect(await context.retrieve({ scope, sessionId: "sess" })).toMatchObject({
       stale: false,
-      reference: JSON.parse(
-        readFileSync(
-          join(import.meta.dirname, "../../../atomic-core/src/__fixtures__/0.22.1/vault-context-json.txt"),
-          "utf8",
-        ),
-      ).context_markdown.trim(),
+      selectedMemoryIds: [candidate.memory_id],
+      reference: expect.stringContaining(candidate.revision_hash),
     })
     await expect(raw.request("atomic/scope", { cwd: home })).rejects.toMatchObject({ code: "ownership_mismatch" })
     const { createHash } = await import("node:crypto")

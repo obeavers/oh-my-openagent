@@ -218,14 +218,21 @@ test("given a wire snapshot when rebound then commands use the receiving transpo
     currentView: _view,
     kind: _kind,
     ...snapshot
-  } = await probeAtomicTransport({ transport, executable: "atomic", cwd: "/", platform: "darwin" })
+  } = await probeAtomicTransport({
+    transport,
+    spawn: fixture.spawn,
+    environment: {},
+    executable: "atomic",
+    cwd: "/",
+    platform: "darwin",
+  })
   expect(fixture.requests.map((r) => r.args[0])).toEqual(["--version", "status", "identity", "agent"])
   const second = cliOutput()
-  const ready = readyProbeFromSnapshot(
-    snapshot,
-    "next",
-    createCliTransport({ executable: "atomic", spawn: second.spawn, environment: {} }),
-  )
+  const ready = readyProbeFromSnapshot(snapshot, "next", {
+    transport: createCliTransport({ executable: "atomic", spawn: second.spawn, environment: {} }),
+    spawn: second.spawn,
+    environment: {},
+  })
   await ready.client.status({ cwd: "/" })
   expect(ready.currentView).toBe("next")
   expect(second.requests.map((r) => r.args[0])).toEqual(["status"])
