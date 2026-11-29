@@ -84,6 +84,7 @@ export type TeamCreateInput = Static<typeof TeamCreateParams>
 export type TeamDeleteInput = Static<typeof TeamDeleteParams>
 
 export type TeamCreateMemberView = {
+  readonly workspace_id?: string
   readonly name: string
   readonly status: string
   readonly role: string
@@ -162,6 +163,7 @@ export async function runTeamCreate(
       status: member.status,
       role: formatMemberRole(member.role),
       task_id: member.taskId,
+      ...(member.workspaceId === undefined ? {} : { workspace_id: member.workspaceId }),
       ...(member.model !== undefined ? { model: member.model } : {}),
       ...(member.promptExcerpt !== undefined ? { prompt_excerpt: member.promptExcerpt } : {}),
       ...(member.taskSummary !== undefined ? { task_summary: member.taskSummary } : {}),

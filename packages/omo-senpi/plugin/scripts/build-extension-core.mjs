@@ -11,6 +11,9 @@ export function resolveBunExecutable(platform = process.platform) {
   return platform === "win32" ? "bun.exe" : "bun"
 }
 
+export const ATOMIC_SKILL_ASSET_PATH = "atomic/omo-atomic/SKILL.md"
+export const ATOMIC_RUNTIME_NAME = "omo-atomic.js"
+
 export const SENPI_LOADER_ALIASES = [
   "@earendil-works/pi-coding-agent",
   "@earendil-works/pi-agent-core",
@@ -257,6 +260,7 @@ const rollbackRuntimeOutputPath = join(
 )
 const builtinModuleNames = builtinModules.filter((moduleName) => !moduleName.startsWith("_")).sort()
 const externalSpecifiers = [
+  "#omo-atomic-runtime",
   "#omo-desktop-toolkit-runtime",
   "#omo-task-runtime",
   "#omo-computer-use-runtime",
@@ -476,6 +480,7 @@ export async function buildExtension(options = {}) {
   const bunshinTsInputs = await buildEntry(bunshinTsEntryPath, bunshinTsOutput, buildDefines, sdkExternalSpecifiers)
   const omoSdkInputs = await buildEntry(omoSdkEntryPath, omoSdkOutput, buildDefines, sdkExternalSpecifiers)
   const mainInputs = await buildEntry(entryPath, output, buildDefines)
+  const atomicInputs = await buildEntry(join(packageRoot, "src/components/atomic/runtime.ts"), join(dirname(output), ATOMIC_RUNTIME_NAME), buildDefines)
   const taskInputs = await buildEntry(taskEntryPath, taskOutput, buildDefines)
   const memberInputs = await buildEntry(memberEntryPath, memberOutput, buildDefines)
   const supervisorInputs = await buildEntry(supervisorEntryPath, supervisorOutput, buildDefines)
@@ -546,8 +551,12 @@ export async function buildExtension(options = {}) {
     stageRuntimePersonas(repoRoot, dirname(output)),
     writeFile(join(dirname(output), COMPUTER_PRELUDE_ASSET_NAME), await readFile(computerPreludeAssetSource, "utf8")),
   ])
+  const atomicSkill = join(dirname(output), ATOMIC_SKILL_ASSET_PATH)
+  await mkdir(dirname(atomicSkill), { recursive: true })
+  await copyFile(join(repoRoot, "packages/atomic-core/assets/omo-atomic/SKILL.md"), atomicSkill)
   return {
     mainInputs,
+    atomicInputs,
     taskInputs,
     memberInputs,
     supervisorInputs,

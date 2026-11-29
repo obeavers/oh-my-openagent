@@ -13,6 +13,10 @@
 			"types": "./src/telemetry/index.ts",
 			"import": "./src/telemetry/index.ts"
 		},
+		"./atomic": {
+			"types": "./src/atomic.ts",
+			"import": "./src/atomic.ts"
+		},
 		"./install": {
 			"types": "./src/install/index.ts",
 			"import": "./src/install/index.ts"

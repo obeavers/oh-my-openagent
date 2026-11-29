@@ -5,6 +5,7 @@ import type { TeamModeConfig } from "../../../config/schema/team-mode"
 import { QUESTION_DENIED_SESSION_PERMISSION } from "../../../shared/question-denied-session-permission"
 import type { ExecutorContext } from "../../../tools/delegate-task/executor-types"
 import type { BackgroundTask } from "../../background-agent/types"
+import { registerWorkspaceBootstrap } from "../../atomic/workspace-recording"
 import type { BackgroundManager } from "../../background-agent/manager"
 import type { TmuxSessionManager } from "../../tmux-subagent/manager"
 import { ensureBaseDirs, getInboxDir, getTeamSpecPath, resolveBaseDir } from "../team-registry/paths"
@@ -17,7 +18,8 @@ import {
 import { registerTeamSession } from "../team-session-registry"
 import type { RuntimeState, TeamSpec } from "../types"
 import { activateTeamLayout } from "./activate-team-layout"
-import { cleanupTeamRunResources } from "./cleanup-team-run-resources"
+import { cleanupTeamRunResources, type SpawnedMemberResource } from "./cleanup-team-run-resources"
+import type { TeamAtomicWorkspaces } from "./atomic-member-workspace"
 import { buildTeammateCommunicationAddendum } from "../member-guidance"
 import { resolveMember } from "./resolve-member"
 import { shouldReuseCallerLeadSession } from "../resolve-caller-team-lead"
@@ -27,14 +29,11 @@ import { assertNoUnresolvedTeamMembers, hasUnresolvedTeamMembers } from "./unres
 
 const SESSION_ID_POLL_MS = 25
 
-type SpawnedMemberResource = {
-  taskId?: string
-  worktreePath?: string
-}
-
 type CreateTeamRunOptions = {
   callerAgentTypeId?: string
   parentMessageID?: string
+  atomic?: TeamAtomicWorkspaces
+  workspaceFallback?: (notice: { readonly code: string; readonly message: string }) => void
 }
 
 export class TeamRunCreateError extends Error {
@@ -45,6 +44,7 @@ export class TeamRunCreateError extends Error {
       removedLayout: boolean
       removedWorktrees: string[]
       errors: string[]
+      retainedWorkspaces?: Array<{ readonly id: string; readonly reason: string }>
     },
     cause: Error,
   ) {
@@ -118,10 +118,15 @@ function buildMemberPrompt(
   member: TeamSpec["members"][number],
   teamRunId: string,
   config: TeamModeConfig,
-  worktreePath?: string,
+  resource: SpawnedMemberResource,
 ): string {
   const promptLines = [`Team: ${spec.name}`, `TeamRunId: ${teamRunId}`, `Member: ${member.name}`]
-  if (worktreePath) promptLines.push(`Worktree: ${worktreePath}`)
+  if (resource.atomic_workspace) {
+    promptLines.push(
+      `Atomic workspace: ${resource.atomic_workspace.workspace_id}`,
+      `Work intent: ${resource.atomic_workspace.work_item}. On an intent task, add an exact ::file-ref{path=...} for every file you change, then run atomic_sync.`,
+    )
+  } else if (resource.worktreePath) promptLines.push(`Worktree: ${resource.worktreePath}`)
   if (member.prompt) promptLines.push(member.prompt)
   promptLines.push(buildTeammateCommunicationAddendum(config))
   return promptLines.join("\n")
@@ -154,6 +159,12 @@ export async function createTeamRun(
 ): Promise<RuntimeState> {
   const existingRuntime = await findExistingRuntime(spec, leadSessionId, config)
   if (existingRuntime) return existingRuntime
+  const reusesCallerLeadSession = shouldReuseCallerLeadSession(spec, options?.callerAgentTypeId)
+  const isolation = spec.members.some((member) => member.worktreePath &&
+    !(reusesCallerLeadSession && member.name === spec.leadAgentId))
+    ? await options?.atomic?.startTeam(ctx.directory, leadSessionId)
+    : undefined
+  if (isolation?.kind === "legacy") options?.workspaceFallback?.(isolation)
 
   const activeTeams = await listActiveTeams(config)
   const activeRunIds = new Set(activeTeams.map((t) => t.teamRunId))
@@ -161,8 +172,12 @@ export async function createTeamRun(
 
   const baseDir = resolveBaseDir(config)
   await ensureBaseDirs(baseDir)
-  const reusesCallerLeadSession = shouldReuseCallerLeadSession(spec, options?.callerAgentTypeId)
-  let runtimeState = await createRuntimeState(spec, leadSessionId, await resolveSpecSource(spec, ctx, config), config)
+  const stateSpec = isolation?.kind === "atomic" || options?.atomic && reusesCallerLeadSession
+    ? { ...spec, members: spec.members.map((member) =>
+        isolation?.kind === "atomic" || member.name === spec.leadAgentId ? { ...member, worktreePath: undefined } : member,
+      ) }
+    : spec
+  let runtimeState = await createRuntimeState(stateSpec, leadSessionId, await resolveSpecSource(spec, ctx, config), config)
   registerTeamRunForSessionCleanup(runtimeState.teamRunId)
   if (reusesCallerLeadSession && spec.leadAgentId) {
     const callerLeadSubagentType = options?.callerAgentTypeId
@@ -211,9 +226,22 @@ export async function createTeamRun(
           if (!resource) return
 
           try {
-            if (member.worktreePath)
+            const reusedLead = reusesCallerLeadSession && member.name === spec.leadAgentId
+            let cwd: string | undefined
+            if (member.worktreePath && !reusedLead && isolation?.kind === "atomic") {
+              const prepared = await isolation.prepare()
+              resource.atomic_workspace = prepared.descriptor
+              cwd = prepared.cwd
+              await updateMemberInRuntimeState(
+                runtimeState.teamRunId, member.name,
+                (current) => ({ ...current, atomic_workspace: prepared.descriptor }), config,
+              )
+              if (failure) return
+            } else if (member.worktreePath && !(reusedLead && options?.atomic)) {
               resource.worktreePath = await createMemberWorktree(member.worktreePath, ctx.directory)
-            if (reusesCallerLeadSession && member.name === spec.leadAgentId) {
+              cwd = resource.worktreePath
+            }
+            if (reusedLead) {
               if (resource.worktreePath) {
                 await updateMemberInRuntimeState(
                   runtimeState.teamRunId,
@@ -228,9 +256,10 @@ export async function createTeamRun(
               continue
             }
             const resolvedMember = await resolveMember(member, ctx, categoryExamples, spec.leadAgentId)
+            const prompt = buildMemberPrompt(spec, member, runtimeState.teamRunId, config, resource)
             const task = await bgMgr.launch({
               description: `Create team member ${spec.name}/${member.name}`,
-              prompt: buildMemberPrompt(spec, member, runtimeState.teamRunId, config, resource.worktreePath),
+              prompt,
               agent: resolvedMember.agentToUse,
               parentSessionId: leadSessionId,
               parentMessageId: options?.parentMessageID ?? `team-create:${runtimeState.teamRunId}:${member.name}`,
@@ -241,8 +270,13 @@ export async function createTeamRun(
               skillContent: resolvedMember.systemContent,
               category: member.kind === "category" ? member.category : undefined,
               sessionPermission: QUESTION_DENIED_SESSION_PERMISSION,
-              ...(resource.worktreePath ? { cwd: resource.worktreePath } : {}),
+              ...(cwd ? { cwd } : {}),
               onSessionCreated: async (sessionId) => {
+                resource.sessionId = sessionId
+                if (resource.atomic_workspace && options?.atomic) {
+                  resource.atomic_workspace = await options.atomic.attach(resource.atomic_workspace, sessionId)
+                  registerWorkspaceBootstrap(sessionId, prompt)
+                }
                 registerTeamSession(sessionId, {
                   teamRunId: runtimeState.teamRunId,
                   memberName: member.name,
@@ -255,6 +289,7 @@ export async function createTeamRun(
                     ...currentMember,
                     sessionId,
                     status: "running",
+                    ...(resource.atomic_workspace ? { atomic_workspace: resource.atomic_workspace } : {}),
                   }),
                   config,
                 )
@@ -292,7 +327,7 @@ export async function createTeamRun(
                 ...currentMember,
                 sessionId,
                 status: "running",
-                worktreePath: resource.worktreePath,
+                ...(resource.worktreePath ? { worktreePath: resource.worktreePath } : {}),
                 subagent_type: resolvedMember.agentToUse,
                 ...(member.kind === "category" ? { category: member.category } : {}),
                 ...(persistedModel ? { model: persistedModel } : {}),
@@ -326,6 +361,7 @@ export async function createTeamRun(
       bgMgr,
       tmuxMgr,
       createdLayout,
+      atomic: options?.atomic,
     })
     const cause = error instanceof Error ? error : new Error(String(error))
     throw new TeamRunCreateError(`Failed to create team run '${spec.name}'`, cleanupReport, cause)

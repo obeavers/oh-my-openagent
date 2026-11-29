@@ -4,6 +4,7 @@ import type { Message, Part } from "@opencode-ai/sdk"
 import { log } from "../shared/logger"
 import { normalizeModelID } from "../shared/model-normalization"
 import type { CreatedHooks } from "../create-hooks"
+import type { OpenCodeAtomicHooks } from "../features/atomic/hooks"
 
 const ASSISTANT_PREFILL_RECOVERY_TEXT = "[internal] Continue from the previous assistant state."
 const ASSISTANT_PREFILL_UNSUPPORTED_PROVIDERS = new Set([
@@ -243,9 +244,13 @@ async function runMessagesTransformHookSafely<I, O>(
 
 export function createMessagesTransformHandler(args: {
   hooks: MessagesTransformHooks
+  atomicContext?: OpenCodeAtomicHooks["contextTransform"]
 }): (input: Record<string, never>, output: MessagesTransformOutput) => Promise<void> {
   return async (input, output): Promise<void> => {
     for (const hook of MESSAGES_TRANSFORM_HOOKS) {
+      if (hook.key === "contextInjectorMessagesTransform" && args.atomicContext !== undefined) {
+        await runMessagesTransformHookSafely("atomicContext", args.atomicContext, input, output)
+      }
       const handler = args.hooks[hook.key]?.["experimental.chat.messages.transform"]
       if (hook.fatal) {
         if (handler) await Promise.resolve(handler(input, output))

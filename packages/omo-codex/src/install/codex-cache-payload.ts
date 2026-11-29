@@ -1,3 +1,4 @@
+import type { Dirent, Stats } from "node:fs"
 import { cp, lstat, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
 
@@ -10,18 +11,18 @@ const isNpmBinEntry = (pluginRoot: string, path: string): boolean =>
   `${sep}${relative(pluginRoot, path)}`.includes(NPM_BIN_PATH_SEGMENT)
 
 export async function finalizeCachedPluginPayload(pluginRoot: string): Promise<void> {
-  await materializeDirectory(pluginRoot, pluginRoot)
-  const unsupported = await unsupportedEntries(pluginRoot, pluginRoot)
+  const unsupported: string[] = []
+  await materializeDirectory(pluginRoot, pluginRoot, unsupported)
   if (unsupported.length > 0) throw unsupportedEntryError(unsupported)
 }
 
 const unsupportedEntryError = (paths: readonly string[]): Error =>
   new Error(`Codex plugin contains unsupported entry types: ${[...paths].sort().join(", ")}`)
 
-async function materializeDirectory(pluginRoot: string, directory: string): Promise<void> {
-  for (const name of await readdir(directory)) {
-    const path = join(directory, name)
-    let entry = await lstat(path)
+async function materializeDirectory(pluginRoot: string, directory: string, unsupported: string[]): Promise<void> {
+  for (const dirent of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, dirent.name)
+    let entry: Dirent | Stats = dirent
     if (isNpmBinEntry(pluginRoot, path) && !entry.isFile() && !entry.isDirectory()) {
       await rm(path, { recursive: true, force: true })
       continue
@@ -48,17 +49,7 @@ async function materializeDirectory(pluginRoot: string, directory: string): Prom
       }
       entry = await lstat(path)
     }
-    if (entry.isDirectory()) await materializeDirectory(pluginRoot, path)
+    if (entry.isDirectory()) await materializeDirectory(pluginRoot, path, unsupported)
+    else if (!entry.isFile()) unsupported.push(relative(pluginRoot, path))
   }
-}
-
-async function unsupportedEntries(root: string, directory: string): Promise<string[]> {
-  const unsupported: string[] = []
-  for (const name of await readdir(directory)) {
-    const path = join(directory, name)
-    const entry = await lstat(path)
-    if (entry.isDirectory()) unsupported.push(...(await unsupportedEntries(root, path)))
-    else if (!entry.isFile()) unsupported.push(relative(root, path))
-  }
-  return unsupported
 }

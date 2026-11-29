@@ -1,4 +1,5 @@
 import type { EvalHandleHost, ToolDefinition } from "@code-yeongyu/senpi"
+import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 
 import type { IdleInjectionCoordinator } from "./idle-injection-coordinator"
 import type { StartupWork } from "./startup-deferral"
@@ -213,6 +214,10 @@ export interface ComponentLogger {
 
 export interface ComponentContext {
   logger: ComponentLogger
+  /** Latched by the Atomic component only after verifying the session's repository. */
+  atomicDisplacement?: OmoAtomicSettings["displacement"]
+  atomicWorkspace?: import("@oh-my-opencode/senpi-task").AtomicTaskWorkspacePort
+  finishAtomicShutdown?: () => Promise<void> | undefined
   config: {
     getFlag(name: string): boolean | string | undefined
   }

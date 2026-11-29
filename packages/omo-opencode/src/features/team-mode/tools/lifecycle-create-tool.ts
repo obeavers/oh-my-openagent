@@ -1,13 +1,15 @@
 import { tool, type ToolDefinition } from "@opencode-ai/plugin/tool"
+import { AtomicError } from "@oh-my-opencode/atomic-core"
 
 import type { TeamModeConfig } from "../../../config/schema/team-mode"
 import { getAgentConfigKey } from "../../../shared/agent-display-names"
 import type { OpencodeClient } from "../../../tools/delegate-task/types"
 import type { BackgroundManager } from "../../background-agent/manager"
 import type { TmuxSessionManager } from "../../tmux-subagent/manager"
+import type { TeamAtomicWorkspaces } from "../team-runtime/atomic-member-workspace"
 import { resolveCallerTeamLead } from "../resolve-caller-team-lead"
 import { loadTeamSpec } from "@oh-my-opencode/team-core/team-registry/loader"
-import { createTeamRun } from "../team-runtime/create"
+import { createTeamRun, TeamRunCreateError } from "../team-runtime/create"
 import { listActiveTeams, loadRuntimeState } from "@oh-my-opencode/team-core/team-state-store/store"
 import { AGENT_ELIGIBILITY_REGISTRY } from "@oh-my-opencode/team-core/types"
 import { findParticipantRuntime, sanitizeRuntimeState, type TeamLifecycleToolContext } from "./lifecycle-participant"
@@ -43,6 +45,7 @@ const TeamCreateInlineMemberToolSchema = tool.schema.object({
     .describe("Task prompt for this member. Category members need a concrete work prompt."),
   systemPrompt: tool.schema.string().optional().describe("Legacy alias for prompt; normalized before team creation."),
   loadSkills: tool.schema.array(tool.schema.string()).optional().describe("Optional skills to load for this member."),
+  worktreePath: tool.schema.string().optional().describe("Request member workspace isolation."),
   role: tool.schema
     .string()
     .optional()
@@ -92,6 +95,7 @@ export function createTeamCreateTool(
   tmuxMgr?: TmuxSessionManager,
   executorConfig?: TeamCreateExecutorConfig,
   deps: TeamCreateToolDeps = defaultTeamCreateToolDeps,
+  atomic?: TeamAtomicWorkspaces,
 ): ToolDefinition {
   return tool({
     description: "Create a team run from a named or inline team spec.",
@@ -137,7 +141,8 @@ export function createTeamCreateTool(
       ) {
         throw new Error(`team_create denied: session is already a participant of team ${participantRuntime.teamRunId}`)
       }
-      const runtimeState = await deps.createTeamRun(
+      const notices: Array<{ readonly code: string; readonly message: string }> = []
+      const outcome = await deps.createTeamRun(
         spec,
         leadSessionId,
         {
@@ -155,9 +160,26 @@ export function createTeamCreateTool(
         {
           callerAgentTypeId: callerTeamLead.agentTypeId,
           parentMessageID: runtimeContext.messageID,
+          ...(atomic ? { atomic, workspaceFallback: (notice) => notices.push(notice) } : {}),
+        },
+      ).then(
+        (runtimeState) => ({ kind: "created" as const, runtimeState }),
+        (error: unknown) => {
+          if (error instanceof AtomicError) {
+            return { kind: "refused" as const, error: { code: error.code, message: error.message } }
+          }
+          if (error instanceof TeamRunCreateError && error.cleanupReport.retainedWorkspaces) {
+            return { kind: "refused" as const, error: { message: error.message, ...error.cleanupReport } }
+          }
+          throw error
         },
       )
-      return JSON.stringify({ teamRunId: runtimeState.teamRunId, runtimeState: sanitizeRuntimeState(runtimeState) })
+      if (outcome.kind === "refused") return JSON.stringify({ error: outcome.error })
+      return JSON.stringify({
+        teamRunId: outcome.runtimeState.teamRunId,
+        runtimeState: sanitizeRuntimeState(outcome.runtimeState),
+        ...(notices.length > 0 ? { notices } : {}),
+      })
     },
   })
 }

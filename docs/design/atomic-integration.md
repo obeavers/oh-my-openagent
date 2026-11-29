@@ -1,0 +1,87 @@
+# Atomic integration: design and decisions
+
+This is the permanent record of how OmO integrates the [Atomic](https://docs.atomic.dev) CLI and why. User setup and behavior are in [docs/reference/atomic.md](../reference/atomic.md). The integration was built as eleven stacked pull requests plus three evidence gates, all verified against Atomic 0.22.1 on macOS arm64.
+
+## Goal
+
+Give OmO agents an optional, user-authorized Atomic layer across OpenCode, Senpi and Codex: read-only graph and vault tools, bounded vault context, one recorder per session, and isolated sandboxes whose work reaches the lead only through a reviewed promotion. With the flag absent or `false`, every harness must stay exactly as it was.
+
+## Architecture
+
+- **`@oh-my-opencode/atomic-core`** (Core package) owns everything harness-neutral: a bounded process port with an injectable spawn, a typed client with a stable error taxonomy, capability probes, recorded 0.22.1 output fixtures, the context service, the recording coordinator, the `omo-atomic` skill source, and the workspace services (descriptors, repository lock, sandbox lifecycle, adoption, promotion, conservative sweep). No unit test needs an installed `atomic` binary.
+- **Shared configuration** lives in `omo-config-core` as one top-level `atomic` block with `context`, `recording`, `isolation` and `displacement` sub-blocks. Each key landed with the first PR whose code honored it.
+- **Adapters** stay thin. OpenCode wraps its existing `chat.message`, `event`, `tool.execute.*` and messages-transform handlers and registers six tools plus `atomic_workspace` under team mode. Senpi adds one Atomic component with the same tools and a prompt block. Codex adds a standalone `atomic` component with six hook manifests, a bundled CLI, and a `workspace` operation in the teammode scripts.
+- **Isolation** is a provider inside `atomic-core`, not an `IsolationBackend`. The git isolation backend detaches and rewrites `.git` and relocates the tree, which is invalid for an Atomic sandbox. Senpi gained a provider-discriminated workspace spec; team runtime state gained an optional `atomic_workspace` descriptor next to `worktreePath`.
+
+## Decisions
+
+| Question | Decision | Rejected alternative and why |
+|---|---|---|
+| Config shape | One top-level shared `atomic` block | Adding `atomic` to `task.isolation.backend`: that enum selects a clone strategy inside a git baseline, delta and merge pipeline |
+| Who may enable it | Only the user layer may set `enabled` and `binary_path`; project layers can only narrow context limits | Any layer: a cloned repository could turn Atomic on |
+| Recording ownership | Exactly one recorder per session. `auto` defers to a recognized Atomic-installed recorder, otherwise OmO records through `atomic agent hooks <agent> <verb>` | Always deferring: Atomic's recorder is absent in Senpi and needs a network fetch. Always recording: double records |
+| Setup automation | OmO never runs `init`, `identity new`, `agent enable`, `query reindex`, `enrich` or `embed`; doctor prints the command | Auto-initializing mutates a user's repository and identity store because a flag was set |
+| Skill text | An original `omo-atomic` skill in this repository, registered only while active | Vendoring Atomic's skills: name collisions and extra license obligations |
+| Isolation provider | In `atomic-core`, reusing only owner-marker and liveness helpers | Implementing `IsolationBackend` |
+| Promotion | `atomic insert view` into the lead's view after a passing triage | Committing from inside a sandbox: its `.git` is a copy, not a worktree |
+| Delivery to GitHub | Plain git on a user-named branch created at HEAD in the canonical checkout | `atomic git push --no-push` as the default: it needs an imported history (Gate A) |
+| Windows | Read-only tools and context; mutation refused with a typed error | Falling back to git worktrees: silently changes provenance under the same flag |
+| `displacement.git_master` default | `false` | `true`: Gate A showed Atomic can't create the git commit in a non-imported repository, so git guidance stays useful |
+| Team isolation trigger | Opt-in, as before: only members that request isolation get a sandbox; `isolation.teams` is a boolean | Sandboxing every member whenever Atomic is active: a larger behavior change nobody asked for |
+| Triage policy | Hard gate. Only `ready` with zero blocking findings passes; there's no `report` mode | `atomic.isolation.review: "report"`: weakens the provenance guarantee. Gate B2 showed the hard gate is reachable |
+| Senpi agent key | The `pi` protocol and registry key | A new `senpi` key: Atomic has none, and the Pi hook payloads match |
+| Codex static hook entries | Accepted. With the flag off the Atomic hooks exit silently; only `hook/started` and `hook/completed` notifications remain | An install-time `--with-atomic` switch: more installer surface for no behavior difference |
+| Shared checkout attribution | Approximate, documented; use sandboxes for exact attribution | Refusing or auto-isolating non-isolated sessions: a behavior change |
+| Delivery venue | Developed in the internal fork as a stacked series | Upstream proposal first: deferred until the series is complete |
+| Deep swap | Not shipped; flags rejected | Accepting the flags early and refusing at runtime |
+
+## Gate results
+
+### Gate A: hook fixtures, git push, stop attribution
+
+- Captured producer schemas and 18 exact stdin fixtures for the pinned integration packages (Codex 1.1.0, Pi 1.0.0, OpenCode 1.1.3). Atomic 0.22.1 accepted every call. OpenCode tool and idle events map to `before-tool`, `after-tool` and `stop`, called with `--foreground`; `session-idle` isn't a verb.
+- In a colocated git repository with no import, `atomic git push --no-push` exited 4 with `CB-4B publication equivalence failed` and created no commit or trailers, even after `git add`. Plain git is the verified delivery path, and `displacement.git_master` defaults to `false`.
+- One session's `stop` recorded both sessions' pending files and attributed the whole change to the caller, for all three agents. Shared checkout attribution is approximate.
+- A fresh triage on recorded agent work returns `blocked` with `ORPHAN_CHANGE` and `PUBLICATION_GATE`.
+
+### Gate B v1: lifecycle attachment
+
+- In both `omo` and `external` owner modes, hook-recorded sessions inside a `--workdir` attached to the `agent lifecycle` run instead of opening a competing one.
+- `lifecycle end` didn't record pending changes, so settlement must drain the recorder before ending the run.
+- No passing verdict was reached, so isolation paused for a decision on the triage policy.
+
+### Gate B2: hard-gated promotion
+
+A complete promotion passed with no policy disabled and no override. What it took:
+
+- A lead intent started on the target view, then a member file reference added and synced (`atomic vault sync`, then a targeted `atomic vault materialize --path` before marking the intent done).
+- A distinct reviewer identity creating `--review <work-id>`, marking it done, attesting and verifying. An unsigned review still blocked with `UNREVIEWED_CHANGE`.
+- The managed-session attestation signer listed under `[git.trust] signers` in the canonical repository's `.atomic/config.toml`. The policy is per repository.
+- Clean working copies. Insertion refused a canonical copy with unrecorded vault files (`PRECONDITION_FAILED`); a reversible stash of an exact, known file set cleared it in the fixture. OmO doesn't auto-stash arbitrary user changes.
+- Triage verdict `ready`, zero blocking findings. Triage exits 0 for `blocked` as well, so the verdict string is checked against an allowlist.
+- `atomic insert view <view> --to-view dev` inserted exactly one change with the expected hash, and canonical content matched.
+
+These results set the promotion workflow in the reference doc and settled the triage policy as a hard gate.
+
+## Delivery
+
+| Plan PR | Scope | Live proof |
+|---|---|---|
+| 1 | Shared schema and user-only authorization | Flag absent and `false` resolve identically |
+| 2 | `atomic-core` process port, client, probes, fixtures | Unit suite with no binary installed |
+| 3 | Context service, recording coordinator, `omo-atomic` skill | One genuine turn yields one recording |
+| 4 | OpenCode adapter and doctor | Six tools only when active; zero spawns when off |
+| 5 | Senpi adapter and displacement | Six tools plus `atomic_memory`; legacy `memory` tool absent |
+| 6 | Codex component and doctor | Hook pairs on the app-server; pointer at most 4096 bytes |
+| 7 | Workspace Core | Kill-during-phase recovery at every phase |
+| 8 | Senpi isolated tasks and teams | Task, team, restart and conflict lanes |
+| 9 | OpenCode team workspaces | Two promotions; partial rollback and conflict retained |
+| 10 | Codex team provider | Managed member hooks; exact-hash insertion; V2 and external refused |
+| 11 | Documentation and full regression | Disposable repository from sandbox to a feature-branch commit |
+
+## Residual risks
+
+- **Codex `recording_owner_unknown`.** When a Codex hook can't verify its native thread's recorder inventory, OmO records nothing. Tools, context and external recorders are unaffected.
+- **Atomic is pre-1.0.** Output contracts are pinned to 0.22; doctor refuses other versions.
+- **Projection drift after insertion.** Atomic 0.22.1 sometimes projected a sibling sandbox as dirty after an insertion. OmO refuses the discrepancy and never reconciles it automatically.
+- **Windows** has no live QA yet, so mutation stays refused there.

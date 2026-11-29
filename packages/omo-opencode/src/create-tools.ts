@@ -4,6 +4,7 @@ import type { BrowserAutomationProvider } from "./config/schema/browser-automati
 import type { LoadedSkill } from "./features/opencode-skill-loader/types"
 import type { PluginContext, ToolsRecord } from "./plugin/types"
 import type { Managers } from "./create-managers"
+import type { OpenCodeAtomicRuntime } from "./features/atomic/runtime"
 
 import { createAvailableCategories } from "./plugin/available-categories"
 import { createSkillContext } from "./plugin/skill-context"
@@ -22,6 +23,7 @@ type CreateToolsResult = {
 export async function createTools(args: {
   ctx: PluginContext
   pluginConfig: OhMyOpenCodeConfig
+  atomicRuntime?: OpenCodeAtomicRuntime
   managers: Pick<
     Managers,
     | "backgroundManager"
@@ -46,6 +48,7 @@ export async function createTools(args: {
     managers,
     skillContext,
     availableCategories,
+    atomicRuntime: args.atomicRuntime,
   })
 
   return {

@@ -1,4 +1,5 @@
 import { createAstGrepComponent } from "../components/ast-grep"
+import { createAtomicComponent } from "../components/atomic"
 import { createBrowserBridgeComponent } from "../components/browser-bridge"
 import { createDesktopToolkitComponent } from "../components/desktop-toolkit"
 import { createBuiltinMcpsComponent } from "../components/builtin-mcps"
@@ -60,6 +61,7 @@ export function createOmoSenpiComponents(taskComponent: OmoSenpiComponent): OmoS
     createTodoFanoutReminderComponent(),
     createQuestionGatesComponent(),
     createClaimReceiptComponent(),
+    createAtomicComponent(),
     createGitMasterAttributionComponent(),
     createFallbackArchitectComponent(),
     createAstGrepComponent(),

@@ -1,5 +1,5 @@
 export { ContextCollector, contextCollector } from "./collector"
-export { createContextInjectorMessagesTransformHook } from "./injector"
+export { createContextInjectorMessagesTransformHook, findLatestContextTarget } from "./injector"
 export type {
   ContextSourceType,
   ContextPriority,

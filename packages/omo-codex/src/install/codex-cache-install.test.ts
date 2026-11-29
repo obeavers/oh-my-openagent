@@ -2,7 +2,7 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { installCachedPlugin } from "./codex-cache"
@@ -274,7 +274,7 @@ describe("codex-cache install", () => {
     expect((await readdir(join(codexHome, "plugins", "cache", "debug", "omo"))).sort()).toEqual(["0.1.0", "local"])
   })
 
-  test("#given npm creates workspace bin shims in the cache #when caching plugin #then plugin-owned shims are removed", async () => {
+  test("#given npm creates workspace links and bin shims #when caching plugin #then the workspace is materialized and only managed shims are removed", async () => {
     // given
     const root = await mkdtemp(join(tmpdir(), "omo-codex-cache-npm-bin-"))
     const codexHome = join(root, "codex-home")
@@ -310,6 +310,7 @@ describe("codex-cache install", () => {
         if (args.join(" ") !== "ci --omit=dev") return
         const npmBinDir = join(options.cwd, "node_modules", ".bin")
         await mkdir(npmBinDir, { recursive: true })
+        await symlink(join(options.cwd, "components", "ulw-loop"), join(options.cwd, "node_modules", "linked-workspace"), "junction")
         await writeFile(
           join(npmBinDir, "omo-ulw-loop"),
           '#!/bin/sh\nnode ../@code-yeongyu/codex-ulw-loop/dist/cli.js "$@"\n',
@@ -323,6 +324,9 @@ describe("codex-cache install", () => {
     })
 
     // then
+    const workspace = join(installed.path, "node_modules", "linked-workspace")
+    expect((await lstat(workspace)).isDirectory()).toBe(true)
+    expect(await readFile(join(workspace, "dist", "cli.js"), "utf8")).toBe("#!/usr/bin/env node\n")
     await expect(stat(join(installed.path, "node_modules", ".bin", "omo-ulw-loop"))).rejects.toThrow()
     await expect(stat(join(installed.path, "node_modules", ".bin", "omo-ulw-loop.cmd"))).rejects.toThrow()
     expect(await readFile(join(installed.path, "node_modules", ".bin", "other-tool.cmd"), "utf8")).toBe(

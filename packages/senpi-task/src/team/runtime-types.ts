@@ -38,6 +38,8 @@ export class SenpiTeamRuntimeError extends Error {
 // this structurally; kept narrow so the runtime never reaches past start/cancel/read.
 export type TeamRuntimeManagerPort = {
   start(spec: ManagerStartSpec): Promise<StartResult>
+  atomicTeamIsolation?(sessionId: string): Promise<boolean>
+  endTeamWorkspace?(taskId: string): Promise<void>
   whenLaunched?(taskId: string): Promise<void>
   cancelTask(idOrName: string, reason?: string): Promise<CancelOutcome>
   get(taskId: string): TaskRecord | undefined
@@ -76,6 +78,7 @@ export type CreatedMemberRole =
 // Caller-facing view of one spawned member: identity and live status from the runtime state, the
 // role from the spec, the resolved model captured at spawn, and a bounded prompt excerpt.
 export type CreatedMemberInfo = {
+  readonly workspaceId?: string
   readonly name: string
   readonly taskId: string
   readonly status: RuntimeMemberStatus
@@ -92,7 +95,7 @@ export type CreateTeamResult = {
 }
 
 export type DeleteTeamDeps = {
-  readonly manager: Pick<TeamRuntimeManagerPort, "cancelTask" | "get">
+  readonly manager: Pick<TeamRuntimeManagerPort, "cancelTask" | "get" | "endTeamWorkspace">
   // Lifecycle single-writer destruction port. Team deletion routes terminal-resident members
   // through it directly because terminal `cancelTask` is an intentional noop (completed residents
   // stay revivable outside deletion).

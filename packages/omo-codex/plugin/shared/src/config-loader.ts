@@ -3,19 +3,21 @@ import { homedir } from "node:os"
 import {
   isOmoTelemetryEnabled,
   loadOmoConfig,
+  resolveOmoAtomicPolicy,
   type LoadOmoConfigOptions,
   type MigrationEnvironment,
   type MigrationFileSystem,
   type OmoConfig,
   type OmoConfigEnv,
   type OmoConfigSource,
-} from "../../../../omo-config-core/src/index.ts"
+  type ResolvedOmoAtomicPolicy,
+} from "../../../../omo-config-core/src/index"
 
 import {
   runCodexConfigMigration,
   type CodexConfigMigrationOptions,
   type CodexConfigMigrationResult,
-} from "./config-migration.ts"
+} from "./config-migration"
 
 export type CodexOmoConfigOptions = Omit<LoadOmoConfigOptions, "fileSystem" | "harness"> & {
   readonly fileSystem?: MigrationFileSystem
@@ -77,6 +79,17 @@ function migrationWarnings(result: CodexStartupMigrationResult): readonly string
     }
   }
   return warnings
+}
+
+/** This read never runs the startup migration. */
+export function readCodexAtomicPolicy(options: Omit<LoadOmoConfigOptions, "harness"> = {}): ResolvedOmoAtomicPolicy {
+  const { layers, profile, diagnostics } = loadOmoConfig({ ...options, harness: "codex" })
+  const policy = resolveOmoAtomicPolicy({
+    layers,
+    harness: "codex",
+    ...(profile === undefined ? {} : { profile }),
+  })
+  return { ...policy, diagnostics }
 }
 
 export function getCodexOmoConfig(options: CodexOmoConfigOptions = {}): CodexOmoConfig {

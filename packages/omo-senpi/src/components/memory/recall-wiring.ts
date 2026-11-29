@@ -104,7 +104,7 @@ export interface CollectedRecallCandidates {
 }
 
 export interface MemoryRecallWiring {
-  register(pi: MemoryExtensionAPI): void
+  register(pi: MemoryExtensionAPI, enabled?: boolean): void
   /** Settle-time seam: lexical candidates for the completed turn, or undefined when there are none. */
   collectCandidates(eventCtx: unknown, extraTexts?: readonly string[]): Promise<CollectedRecallCandidates | undefined>
   /**
@@ -221,8 +221,8 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
   }
 
   return {
-    register(pi): void {
-      drain.register(pi)
+    register(pi, enabled): void {
+      drain.register(pi, enabled)
     },
     async collectCandidates(eventCtx, extraTexts = []): Promise<CollectedRecallCandidates | undefined> {
       try {

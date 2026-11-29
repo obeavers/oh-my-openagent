@@ -12,6 +12,7 @@ import type { DeliveryReservation } from "./messaging-live-delivery-reservation"
 import { releaseReservationSafely } from "./messaging-live-delivery-reservation"
 import { markLiveDeliveryPending } from "./messaging-live-delivery-state"
 import type { TeamSendMessageDispatchTiming } from "./messaging-runtime"
+import { memberWorkspaceDirectory } from "../team-runtime/atomic-member-workspace"
 
 type RuntimeMember = RuntimeState["members"][number]
 type LiveDeliveryEnvelope = ReturnType<typeof buildEnvelope>
@@ -111,7 +112,7 @@ export async function deliverLiveToRecipient(input: {
       input: {
         path: { id: recipientSessionId },
         body: buildMemberPromptBody(recipientMember, envelope),
-        query: { directory: recipientMember.worktreePath ?? directory },
+      query: { directory: memberWorkspaceDirectory(recipientMember) ?? directory },
       },
     })
     if (promptResult.status === "failed" && isAmbiguousPostDispatchPromptFailure(promptResult)) {

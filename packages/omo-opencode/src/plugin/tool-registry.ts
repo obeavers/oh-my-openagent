@@ -4,6 +4,8 @@ import type { Managers } from "../create-managers"
 import type { SkillContext } from "./skill-context"
 import type { PluginContext, ToolsRecord } from "./types"
 import type { ToolRegistryFactories } from "./tool-registry-factories"
+import type { OpenCodeAtomicRuntime } from "../features/atomic/runtime"
+import { createAtomicToolsRecord } from "../features/atomic/tools"
 
 import { isInteractiveBashEnabled } from "../interactive-bash-availability"
 import { filterDisabledTools } from "../shared/disabled-tools"
@@ -36,11 +38,13 @@ export function createToolRegistry(args: {
     | "skillMcpManager"
     | "modelFallbackControllerAccessor"
     | "monitorManager"
+    | "atomicTeamWorkspaces"
   >
   skillContext: SkillContext
   availableCategories: AvailableCategory[]
   interactiveBashEnabled?: boolean
   toolFactories?: Partial<ToolRegistryFactories>
+  atomicRuntime?: OpenCodeAtomicRuntime
 }): ToolRegistryResult {
   const {
     ctx,
@@ -66,10 +70,11 @@ export function createToolRegistry(args: {
       factories,
     }),
     ...(interactiveBashEnabled ? { interactive_bash: factories.interactive_bash } : {}),
-    ...createTeamModeToolsRecord({ pluginConfig, ctx, managers, factories }),
+    ...createTeamModeToolsRecord({ pluginConfig, ctx, managers, factories, atomicRuntime: args.atomicRuntime }),
     ...createMonitorToolsRecord({ pluginConfig, ctx, managers, factories }),
     ...createTaskToolsRecord({ taskSystemEnabled, pluginConfig, ctx, factories }),
     ...createHashlineToolsRecord({ pluginConfig, ctx, factories }),
+    ...(args.atomicRuntime === undefined ? {} : createAtomicToolsRecord(args.atomicRuntime, pluginConfig.team_mode?.enabled)),
   }
 
   const allToolNames = Object.keys(allTools)

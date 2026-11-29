@@ -61,7 +61,7 @@ async function readWin32StartIdentity(pid: number): Promise<string | null> {
  */
 export function tasklistImageName(output: string | null, pid: number): string | null {
   const match = output === null ? null : /^"([^"]+)","(\d+)"/.exec(output)
-  return match === null || Number(match[2]) !== pid ? null : match[1]
+  return match === null || Number(match[2]) !== pid ? null : (match[1] ?? null)
 }
 
 async function readWin32ImageName(pid: number): Promise<string | null> {

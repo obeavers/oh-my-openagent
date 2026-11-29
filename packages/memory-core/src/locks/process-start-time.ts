@@ -14,7 +14,7 @@ type ProcPidInfo = (pid: number, flavor: number, arg: bigint, buffer: Uint8Array
 let procPidInfoLookup: Promise<ProcPidInfo | null> | null = null
 
 async function openProcPidInfo(): Promise<ProcPidInfo | null> {
-  if (process.platform !== "darwin") return null
+  if (!process.versions.bun || process.platform !== "darwin") return null
   try {
     const { dlopen, FFIType } = await import("bun:ffi")
     const library = dlopen("/usr/lib/libSystem.B.dylib", {
@@ -81,7 +81,7 @@ type Kernel32ProcessTimes = {
 let kernel32Lookup: Promise<Kernel32ProcessTimes | null> | null = null
 
 async function openKernel32(): Promise<Kernel32ProcessTimes | null> {
-  if (process.platform !== "win32") return null
+  if (!process.versions.bun || process.platform !== "win32") return null
   try {
     const { dlopen, FFIType } = await import("bun:ffi")
     const library = dlopen("kernel32.dll", {

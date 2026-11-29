@@ -80,41 +80,22 @@ function getSessionIDFromMessageInfo(info: Message): string | undefined {
   return "sessionID" in info && typeof info.sessionID === "string" ? info.sessionID : undefined
 }
 
-function hasText(part: Part): boolean {
-  return "text" in part && typeof part.text === "string" && part.text.length > 0
+export function findLatestContextTarget(messages: readonly MessageWithParts[]) {
+  const message = messages.findLast(({ info }) => info.role === "user")
+  if (message === undefined || !isRealUserMessage(message)) return undefined
+  const textIndex = message.parts.findIndex((part) => part.type === "text" && part.text.length > 0 && isRealUserTextPart(part))
+  return textIndex < 0 ? undefined : { message, textIndex }
 }
 
-export function createContextInjectorMessagesTransformHook(collector: ContextCollector): MessagesTransformHook {
+export function createContextInjectorMessagesTransformHook(
+  collector: ContextCollector,
+  partIdPrefix = "prt_synthetic_hook",
+): MessagesTransformHook {
   return {
     "experimental.chat.messages.transform": async (_input, output) => {
-      const { messages } = output
-      if (messages.length === 0) {
-        return
-      }
-
-      let lastUserMessageIndex = -1
-      for (let i = messages.length - 1; i >= 0; i--) {
-        const message = messages[i]
-        if (message?.info.role === "user") {
-          lastUserMessageIndex = i
-          break
-        }
-      }
-
-      if (lastUserMessageIndex === -1) {
-        return
-      }
-
-      const lastUserMessage = messages[lastUserMessageIndex]
-      if (lastUserMessage === undefined) {
-        return
-      }
-      if (!isRealUserMessage(lastUserMessage)) {
-        log("[context-injector] Latest user message is synthetic/internal, skipping injection", {
-          sessionID: getSessionIDFromMessageInfo(lastUserMessage.info) ?? getMainSessionID(),
-        })
-        return
-      }
+      const target = findLatestContextTarget(output.messages)
+      if (target === undefined) return
+      const { message: lastUserMessage, textIndex: textPartIndex } = target
       const messageSessionID = getSessionIDFromMessageInfo(lastUserMessage.info)
       const sessionID = messageSessionID ?? getMainSessionID()
       if (!sessionID) {
@@ -126,23 +107,13 @@ export function createContextInjectorMessagesTransformHook(collector: ContextCol
         return
       }
 
-      const textPartIndex = lastUserMessage.parts.findIndex((p) => isRealUserTextPart(p) && hasText(p))
-
-      if (textPartIndex === -1) {
-        log("[context-injector] No text part found in last user message, skipping injection", {
-          sessionID,
-          partsCount: lastUserMessage.parts.length,
-        })
-        return
-      }
-
       const pending = collector.consume(sessionID)
       if (!pending.hasContent) {
         return
       }
 
       const syntheticPart = {
-        id: `prt_synthetic_hook_${sessionID}`,
+        id: `${partIdPrefix}_${sessionID}`,
         messageID: lastUserMessage.info.id,
         sessionID: messageSessionID ?? "",
         type: "text" as const,

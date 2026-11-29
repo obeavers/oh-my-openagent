@@ -1,0 +1,17 @@
+{
+	"hooks": {
+		"UserPromptSubmit": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"${PLUGIN_ROOT}/components/atomic/dist/cli.js\" hook user-prompt-submit",
+						"timeout": 150,
+						"statusMessage": "(OmO 5.1.86) Preparing Atomic Context",
+						"commandWindows": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.ps1\" \"${PLUGIN_ROOT}\\components\\atomic\\dist\\cli.js\" hook user-prompt-submit"
+					}
+				]
+			}
+		]
+	}
+}

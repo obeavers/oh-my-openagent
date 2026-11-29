@@ -40,7 +40,13 @@
 		"./hooks/post-compact-resetting-lsp-diagnostics-cache.json",
 		"./hooks/stop-checking-ulw-execute-continuation.json",
 		"./hooks/stop-checking-ulw-loop-resume.json",
-		"./hooks/subagent-stop-verifying-lazycodex-executor-evidence.json"
+		"./hooks/subagent-stop-verifying-lazycodex-executor-evidence.json",
+		"./hooks/session-start-preparing-atomic-session.json",
+		"./hooks/user-prompt-submit-preparing-atomic-context.json",
+		"./hooks/pre-tool-use-checking-atomic-tool-start.json",
+		"./hooks/post-tool-use-checking-atomic-tool-result.json",
+		"./hooks/stop-checking-atomic-turn-finish.json",
+		"./hooks/session-end-closing-atomic-session.json"
 	],
 	"mcpServers": "./.mcp.json",
 	"interface": {

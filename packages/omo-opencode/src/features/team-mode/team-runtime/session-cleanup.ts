@@ -3,6 +3,7 @@ import { log } from "../../../shared/logger"
 import type { BackgroundManager } from "../../background-agent/manager"
 import type { TmuxSessionManager } from "../../tmux-subagent/manager"
 import { deleteTeam } from "./delete-team"
+import type { TeamAtomicWorkspaces } from "./atomic-member-workspace"
 import { getSessionCreatedTeamRunIds, unregisterTeamRunForSessionCleanup } from "./session-team-run-registry"
 
 export {
@@ -37,6 +38,7 @@ export async function cleanupSessionTeamRuns(args: {
   tmuxMgr?: TmuxSessionManager
   bgMgr?: BackgroundManager
   deps?: SessionTeamCleanupDeps
+  atomic?: TeamAtomicWorkspaces
 }): Promise<SessionTeamCleanupReport> {
   const deps = args.deps ?? defaultSessionTeamCleanupDeps
   const report: SessionTeamCleanupReport = {
@@ -47,7 +49,9 @@ export async function cleanupSessionTeamRuns(args: {
 
   for (const teamRunId of getSessionCreatedTeamRunIds()) {
     try {
-      const result = await deps.deleteTeam(teamRunId, args.config, args.tmuxMgr, args.bgMgr, { force: true })
+      const result = await deps.deleteTeam(teamRunId, args.config, args.tmuxMgr, args.bgMgr, {
+        force: true, ...(args.atomic ? { atomic: args.atomic } : {}),
+      })
       report.cleanedTeamRunIds.push(teamRunId)
       if (result.removedLayout) {
         report.removedLayoutTeamRunIds.push(teamRunId)

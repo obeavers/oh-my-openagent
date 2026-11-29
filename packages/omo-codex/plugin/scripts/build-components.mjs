@@ -36,7 +36,8 @@ for (const componentName of await readStandaloneComponentNames()) {
 	});
 }
 
-const tasks = [...workspaceComponents, ...standaloneComponents];
+// Atomic has no runtime npm dependencies or pre-bundle build step.
+const tasks = [...workspaceComponents, ...standaloneComponents, { componentPath: "components/atomic" }];
 const concurrency = Math.max(1, Math.min(tasks.length, availableParallelism()));
 await runTasksWithConcurrency(tasks, concurrency);
 
@@ -54,8 +55,10 @@ async function runTasksWithConcurrency(items, limit) {
 }
 
 async function buildComponent(task) {
-	await runCaptured(task.buildCommand, task.buildArgs, task.buildCwd, `Building ${task.componentPath}`);
-	if (await hasComponentOwnedBundle(task.componentPath)) return;
+	if (task.buildCommand) {
+		await runCaptured(task.buildCommand, task.buildArgs, task.buildCwd, `Building ${task.componentPath}`);
+		if (await hasComponentOwnedBundle(task.componentPath)) return;
+	}
 	await bundleCli(task.componentPath);
 }
 
@@ -81,7 +84,13 @@ async function hasBuildScript(relativePath) {
 async function bundleCli(workspace) {
 	const entry = join(root, workspace, "src", "cli.ts");
 	const output = join(root, workspace, "dist", "cli.js");
-	await runCaptured("bun", ["build", entry, "--target", "node", "--format", "esm", "--outfile", output], root, `Bundling ${workspace}/dist/cli.js`);
+	const label = `Bundling ${workspace}/dist/cli.js`;
+	if (workspace === "components/atomic") {
+		// The workspace service also has Bun consumers; remove their FFI paths from the Node artifact.
+		await runCaptured("bun", ["build", entry, "--target", "node", "--format", "esm", "--outfile", output, "--define", "process.versions.bun=undefined", "--minify-syntax"], root, label);
+	} else {
+		await runCaptured("bun", ["build", entry, "--target", "node", "--format", "esm", "--outfile", output], root, label);
+	}
 	await normalizeBuiltinImports(output);
 }
 
