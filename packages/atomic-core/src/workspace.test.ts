@@ -3,7 +3,7 @@ import { readFile, readdir, rename, stat, symlink, writeFile } from "node:fs/pro
 import { join } from "node:path"
 import { createAtomicMutationLock } from "./mutation-lock"
 import type { AtomicWorkspaceDescriptor } from "./workspace-descriptor"
-import { digest } from "./workspace-paths"
+import { digest, workspaceRoots } from "./workspace-paths"
 import { workspaceFixture } from "./workspace-test-fixture"
 
 let fixture: Awaited<ReturnType<typeof workspaceFixture>>
@@ -15,6 +15,35 @@ afterEach(async () => {
 })
 
 const state = () => join(fixture.home, ".omo", "atomic", "state", digest(fixture.repository))
+
+test("keeps private metadata in HOME when a user selects an external sandbox root", async () => {
+  // given
+  const sandboxRoot = join(fixture.temp, "external")
+  const input = { home: fixture.home, repository: fixture.repository, sandboxRoot }
+  // when
+  const roots = await workspaceRoots(input)
+  // then
+  expect(roots.sandboxes).toBe(join(sandboxRoot, digest(fixture.repository)))
+  expect(roots.state).toBe(state())
+  await expect(workspaceRoots({ ...input, sandboxRoot: join(fixture.repository, "nested") })).rejects.toMatchObject({
+    code: "unsafe_path",
+  })
+})
+
+test("retains a native end receipt without certifying it for a different child session", async () => {
+  // given
+  const { descriptor } = await fixture.prepare("worker")
+  await fixture.writeChange(descriptor.workspace_id)
+  // when
+  const stopped = fixture.service.stop(descriptor.workspace_id, async () => undefined, "sibling")
+  // then
+  await expect(stopped).rejects.toMatchObject({ code: "operation_indeterminate" })
+  expect(await fixture.service.load(descriptor.workspace_id)).toMatchObject({
+    phase: "indeterminate",
+    lifecycle_ended: true,
+    lifecycle_receipt: { views: [descriptor.view] },
+  })
+})
 const stop = (id: string) => fixture.service.stop(id, async () => undefined)
 const adopt = (id: string) =>
   fixture.service.adopt(id, { owner: { host: { pid: process.pid } }, sessionId: "lead", executor: "pi" })

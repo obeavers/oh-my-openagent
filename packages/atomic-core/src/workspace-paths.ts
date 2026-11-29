@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { lstat, mkdir, realpath } from "node:fs/promises"
-import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { AtomicError, type AtomicErrorCode } from "./errors"
 
 export function workspaceError(code: AtomicErrorCode, operation: string, message: string, sideEffectsPossible = false) {
@@ -37,7 +37,50 @@ export async function directory(path: string, create = false): Promise<boolean> 
   }
 }
 
-export async function workspaceRoots(input: { readonly home: string; readonly repository: string }) {
+export async function sandboxParent(home: string, repository: string, configured?: string) {
+  const standard = join(home, ".omo", "atomic", "wt")
+  if (configured !== undefined) {
+    if (
+      !isAbsolute(configured) ||
+      resolve(configured) !== configured ||
+      contains(repository, configured) ||
+      contains(configured, repository) ||
+      contains(configured, home) ||
+      (contains(join(home, ".omo"), configured) && configured !== standard)
+    ) {
+      throw workspaceError(
+        "unsafe_path",
+        "sandbox_root",
+        "Choose a private sandbox root outside the repository and OmO state.",
+      )
+    }
+    if (!(await directory(configured)) && !(await directory(dirname(configured))))
+      throw workspaceError(
+        "unsafe_path",
+        "sandbox_root",
+        "The sandbox root needs an existing canonical parent directory.",
+      )
+    return configured
+  }
+  let ancestor = standard
+  while (!(await directory(ancestor))) ancestor = dirname(ancestor)
+  const device = (await lstat(repository)).dev
+  if (device === (await lstat(ancestor)).dev) return standard
+  const sibling = join(dirname(repository), ".atomic-sandboxes")
+  if ((await lstat(dirname(repository))).dev !== device || sibling === repository)
+    throw workspaceError(
+      "unsafe_path",
+      "sandbox_root",
+      "Configure a private sandbox_root on the repository filesystem.",
+    )
+  return sibling
+}
+
+export async function workspaceRoots(input: {
+  readonly home: string
+  readonly repository: string
+  readonly sandboxRoot?: string
+}) {
   const home = await realpath(input.home)
   const repository = await realpath(input.repository)
   const omo = join(home, ".omo")
@@ -52,7 +95,7 @@ export async function workspaceRoots(input: { readonly home: string; readonly re
   const repoKey = digest(repository)
   const state = join(atomic, "state")
   const locks = join(atomic, "locks")
-  const worktrees = join(atomic, "wt")
+  const worktrees = await sandboxParent(home, repository, input.sandboxRoot)
   const roots = {
     home,
     repository,
