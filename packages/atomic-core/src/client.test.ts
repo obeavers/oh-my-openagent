@@ -131,6 +131,12 @@ const READ_CASES: readonly ReadCase[] = [
     invoke: (c) => c.triageReview({ ...call, view: "feature", into: "dev" }),
   },
   {
+    name: "triage review of a view without candidate changes",
+    fixture: "triage-review-empty-json.txt",
+    argv: ["triage", "review", "--json", "--into=dev", "--", "feature"],
+    invoke: (c) => c.triageReview({ ...call, view: "feature", into: "dev" }),
+  },
+  {
     name: "query search",
     fixture: "query-search-json.txt",
     argv: ["query", "search", "--json", "--limit=5", "--", "greet"],
