@@ -11,7 +11,9 @@ import type { Hooks } from "@opencode-ai/plugin"
 import type { PluginContext } from "../../plugin/types"
 import { isRealUserTextPart } from "../../shared"
 import { log } from "../../shared/logger"
+import { createOpenCodeBatchTransactions } from "./batch-transaction"
 import { createAtomicContextTransform } from "./context-transform"
+import { rewindAtomicSession } from "./operation-call"
 import { acquireOpenCodeAtomicRecordingLock } from "./recording-lock"
 import type { ActiveAtomicRuntime } from "./runtime"
 import { bindWorkspaceRecording, closeWorkspaceRecording, takeWorkspaceBootstrap } from "./workspace-recording"
@@ -108,6 +110,8 @@ export function createOpenCodeAtomicHooks(options: {
           filesFor: (sessionId) => sessions.get(sessionId)?.edited.list() ?? [],
         })
       : undefined
+
+  const batches = createOpenCodeBatchTransactions(runtime, async (sessionId) => getSession(sessionId)?.directory)
 
   function getSession(
     sessionId: string,
@@ -257,6 +261,7 @@ export function createOpenCodeAtomicHooks(options: {
   }
 
   const beforeTool: NonNullable<Hooks["tool.execute.before"]> = async (input, output) => {
+    await batches.before(input, output.args)
     const session = sessions.get(input.sessionID)
     const turn = session?.turn
     if (session === undefined || turn === undefined) return
@@ -274,6 +279,7 @@ export function createOpenCodeAtomicHooks(options: {
   }
 
   const afterTool: NonNullable<Hooks["tool.execute.after"]> = async (input, output) => {
+    await batches.after(input, output)
     const session = context === undefined ? sessions.get(input.sessionID) : getSession(input.sessionID)
     if (session === undefined) return
     const turn = session.turn
@@ -326,16 +332,11 @@ export function createOpenCodeAtomicHooks(options: {
       }
       case "message.part.updated": {
         const { part } = event.properties
+        if (part.type !== "tool" || part.state.status !== "error") break
+        void batches.failed(part.callID)
         const session = sessions.get(part.sessionID)
         const turn = session?.turn
-        if (
-          part.type !== "tool" ||
-          part.state.status !== "error" ||
-          session === undefined ||
-          turn === undefined ||
-          !turn.assistants.has(part.messageID)
-        )
-          break
+        if (session === undefined || turn === undefined || !turn.assistants.has(part.messageID)) break
         enqueue(
           session,
           "after-tool",
@@ -392,7 +393,20 @@ export function createOpenCodeAtomicHooks(options: {
     return disposing
   }
 
-  return { onPrompt, beforeTool, afterTool, onEvent, contextTransform: context?.transform, dispose }
+  async function rewind(sessionID: string) {
+    const session = getSession(sessionID)
+    // The finished turn must be recorded first, or the undo would miss it and it would land afterwards.
+    const bound = await session?.recording
+    if (bound !== undefined) await (await recording)?.flush(bound.session)
+    const directory = (await session?.directory) ?? ctx.directory
+    return rewindAtomicSession(runtime, {
+      sessionID,
+      directory,
+      teamIsolationEnabled: options.teamIsolationEnabled === true,
+    })
+  }
+
+  return { onPrompt, beforeTool, afterTool, onEvent, contextTransform: context?.transform, dispose, rewind }
 }
 
 export type OpenCodeAtomicHooks = ReturnType<typeof createOpenCodeAtomicHooks>

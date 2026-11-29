@@ -237,6 +237,7 @@ export function createManagers(args: {
     pluginConfig,
     modelCacheState,
     runtimeSkillSourceUrl,
+    atomicEnabled: args.atomicRuntime !== undefined,
   })
   return {
     tmuxSessionManager,

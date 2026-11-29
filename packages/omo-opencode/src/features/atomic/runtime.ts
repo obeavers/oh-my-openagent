@@ -8,6 +8,7 @@ import {
   intentKickoffReceipts,
   createAtomicWorkspaceService,
   probeAtomic,
+  openAtomicOpLedger,
   openAtomicRecordingJournal,
   resolveAtomicWorkspaceForCwd,
   spawnAtomicProcess,
@@ -26,7 +27,7 @@ import {
   type OmoAtomicSettingsLayer,
 } from "@oh-my-opencode/omo-config-core"
 import { log } from "../../shared/logger"
-import { readIntentAssignment, saveIntentAssignment } from "./session-state"
+import { opLedgerDirectory, readIntentAssignment, saveIntentAssignment } from "./session-state"
 import type { PluginContext } from "../../plugin/types"
 import { findInstalledOpenCodeRecorder, openCodeRecordingOwner } from "./recorder-inventory"
 
@@ -190,7 +191,13 @@ export async function createOpenCodeAtomicRuntime(
     let entry = operations.get(sessionId)
     if (entry === undefined) {
       entry = readIntentAssignment(repositoryRoot, sessionId).then((assignedIntentId) =>
-        createAtomicOperations({ client, context, sessionId, assignedIntentId }),
+        createAtomicOperations({
+          client,
+          context,
+          sessionId,
+          assignedIntentId,
+          opLedger: openAtomicOpLedger(opLedgerDirectory(), { repository: repositoryRoot, sessionId }),
+        }),
       )
       operations.set(sessionId, entry)
     }

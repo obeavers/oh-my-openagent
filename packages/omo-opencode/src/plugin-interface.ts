@@ -91,6 +91,7 @@ export function createPluginInterface(args: {
       hooks,
       mcpManager: managers.skillMcpManager,
       notify: (message) => showSkillSecurityNotice(ctx, message),
+      ...(args.atomicHooks === undefined ? {} : { rewind: args.atomicHooks.rewind }),
     }),
 
     "chat.message":

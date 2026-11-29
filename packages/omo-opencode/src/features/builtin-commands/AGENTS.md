@@ -26,6 +26,7 @@ Registry of built-in commands shipped inside the plugin. Each command is a templ
 | `handoff` | `templates/handoff.ts` | Session context summary |
 | `remove-ai-slops` | `templates/remove-ai-slops.ts` | AI code smell cleanup |
 | `hyperplan` | `templates/hyperplan.ts` | Adversarial team-mode planning |
+| `rewind` | `templates/rewind.ts` | Registered only while the Atomic runtime is active; `command.execute.before` runs the guarded `atomic_op` undo and the template has the model report it |
 
 ## STRUCTURE
 
