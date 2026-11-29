@@ -24,7 +24,16 @@ export type ResolveOmoAtomicPolicyOptions = {
   readonly profile?: string
 }
 
-const USER_ONLY_KEYS = ["enabled", "binary_path", "recording", "isolation", "displacement", "why_timeout_ms"] as const
+const USER_ONLY_KEYS = [
+  "enabled",
+  "binary_path",
+  "recording",
+  "isolation",
+  "displacement",
+  "why_timeout_ms",
+  "memory_scope",
+  "enrich",
+] as const
 const NARROWABLE_CONTEXT_LIMITS = ["limit", "budget_chars", "timeout_ms", "cache_ttl_ms"] as const
 
 type Position = readonly string[]

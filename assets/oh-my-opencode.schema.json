@@ -10014,6 +10014,27 @@
             }
           },
           "additionalProperties": false
+        },
+        "memory_scope": {
+          "type": "string",
+          "enum": [
+            "project_only",
+            "all"
+          ]
+        },
+        "enrich": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "debounce_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 60000
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

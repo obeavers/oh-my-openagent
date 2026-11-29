@@ -25,6 +25,8 @@ const DEFAULT_ATOMIC_SETTINGS: OmoAtomicSettings = {
     promotion: "manual",
   },
   displacement: { memory_recall: true, memory_tool: true, git_master: false },
+  memory_scope: "project_only",
+  enrich: { enabled: false, debounce_ms: 5000 },
 }
 
 describe("atomic settings schema", () => {
@@ -72,6 +74,10 @@ describe("atomic settings schema", () => {
     [{ recording: { unknown_switch: true } }],
     [{ displacement: { unknown_switch: true } }],
     [{ displacement: { memory_tool: "false" } }],
+    [{ memory_scope: "personal_only" }],
+    [{ enrich: { enabled: "yes" } }],
+    [{ enrich: { debounce_ms: 50 } }],
+    [{ enrich: { unknown_switch: true } }],
     [{ context: { limit: 0 } }],
     [{ context: { limit: 21 } }],
     [{ context: { budget_chars: 255 } }],

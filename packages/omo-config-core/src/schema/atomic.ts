@@ -40,6 +40,28 @@ const OmoAtomicDisplacementShape = {
   git_master: z.boolean(),
 }
 
+/**
+ * `project_only` keeps personal cross-repo memory (soul, people, agreements, preferences) in
+ * memory-core and routes only repository knowledge through the Atomic vault; `all` displaces
+ * every legacy memory surface while Atomic is active.
+ */
+const AtomicMemoryScopeSchema = z.enum(["project_only", "all"])
+
+const OmoAtomicEnrichShape = {
+  /** Run `atomic query enrich --change <HASH>` for changes OMO itself recorded (default: false). */
+  enabled: z.boolean(),
+  /** Quiet period after a recorded stop before one enrich call covers the burst, in milliseconds (default: 5000). */
+  debounce_ms: z.number().int().min(100).max(60_000),
+}
+
+const OmoAtomicEnrichLayerSchema = z.object(OmoAtomicEnrichShape).partial().strict()
+const OmoAtomicEnrichSchema = z
+  .object({
+    enabled: OmoAtomicEnrichShape.enabled.default(false),
+    debounce_ms: OmoAtomicEnrichShape.debounce_ms.default(5000),
+  })
+  .strict()
+
 const OmoAtomicIsolationShape = {
   enabled: z.boolean(),
   teams: z.boolean(),
@@ -102,6 +124,10 @@ export const OmoAtomicSettingsLayerSchema = z
     recording: OmoAtomicRecordingSettingsLayerSchema,
     isolation: OmoAtomicIsolationLayerSchema,
     displacement: OmoAtomicDisplacementLayerSchema,
+    /** Scope of legacy memory displaced by Atomic. Only the user config may set it. */
+    memory_scope: AtomicMemoryScopeSchema,
+    /** Incremental knowledge-graph enrichment of OMO-recorded changes. Only the user config may set it. */
+    enrich: OmoAtomicEnrichLayerSchema,
   })
   .partial()
   .strict()
@@ -115,9 +141,12 @@ export const OmoAtomicSettingsSchema = z
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
     isolation: OmoAtomicIsolationSchema.default(() => OmoAtomicIsolationSchema.parse({})),
     displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({})),
+    memory_scope: AtomicMemoryScopeSchema.default("project_only"),
+    enrich: OmoAtomicEnrichSchema.default(() => OmoAtomicEnrichSchema.parse({})),
   })
   .strict()
 
+export type OmoAtomicMemoryScope = z.infer<typeof AtomicMemoryScopeSchema>
 export type OmoAtomicContextSettings = z.infer<typeof OmoAtomicContextSettingsSchema>
 export type OmoAtomicRecordingSettings = z.infer<typeof OmoAtomicRecordingSettingsSchema>
 export type OmoAtomicSettings = z.infer<typeof OmoAtomicSettingsSchema>
