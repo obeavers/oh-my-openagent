@@ -7,6 +7,8 @@ import {
   AtomicLogSchema,
   type AtomicStatus,
   AtomicStatusSchema,
+  type AtomicTriageCandidates,
+  AtomicTriageCandidatesSchema,
   type AtomicTriageReview,
   AtomicTriageReviewSchema,
   type AtomicViewList,
@@ -24,6 +26,13 @@ export type AtomicVcsOperations = {
   change(call: AtomicCallOptions & { readonly hash: string }): Promise<AtomicChange>
   viewList(call: AtomicCallOptions): Promise<AtomicViewList>
   triageReview(call: AtomicCallOptions & { readonly view?: string; readonly into?: string }): Promise<AtomicTriageReview>
+  triageCandidates(call: AtomicCallOptions & { readonly view?: string; readonly into?: string }): Promise<AtomicTriageCandidates>
+}
+
+function triageArgs(command: "review" | "candidates", call: { readonly view?: string; readonly into?: string }) {
+  const into = call.into === undefined ? [] : [`--into=${call.into}`]
+  const view = call.view === undefined ? [] : ["--", call.view]
+  return ["triage", command, "--json", ...into, ...view]
 }
 
 export function createVcsOperations(run: AtomicRunner): AtomicVcsOperations {
@@ -53,11 +62,12 @@ export function createVcsOperations(run: AtomicRunner): AtomicVcsOperations {
       return parseJsonContract(AtomicViewListSchema, stdout, { operation: "view list", ...READ })
     },
     async triageReview(call) {
-      const into = call.into === undefined ? [] : [`--into=${call.into}`]
-      const view = call.view === undefined ? [] : ["--", call.view]
-      const args = ["triage", "review", "--json", ...into, ...view]
-      const stdout = await run({ operation: "triage review", args, mutation: false }, call)
+      const stdout = await run({ operation: "triage review", args: triageArgs("review", call), mutation: false }, call)
       return parseJsonContract(AtomicTriageReviewSchema, stdout, { operation: "triage review", ...READ })
+    },
+    async triageCandidates(call) {
+      const stdout = await run({ operation: "triage candidates", args: triageArgs("candidates", call), mutation: false }, call)
+      return parseJsonContract(AtomicTriageCandidatesSchema, stdout, { operation: "triage candidates", ...READ })
     },
   }
 }

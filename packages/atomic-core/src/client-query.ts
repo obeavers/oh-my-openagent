@@ -15,9 +15,15 @@ const READ = { sideEffectsPossible: false }
 
 export type AtomicQueryOperations = {
   querySearch(call: AtomicCallOptions & { readonly query: string; readonly limit?: number }): Promise<readonly AtomicGraphNode[]>
-  queryCode(call: AtomicCallOptions & { readonly pattern: string; readonly limit?: number }): Promise<AtomicCodeMatches>
+  queryCode(call: AtomicCallOptions & AtomicCodeFilters & { readonly pattern: string; readonly limit?: number }): Promise<AtomicCodeMatches>
   queryEntities(call: AtomicCallOptions & { readonly filePath: string }): Promise<readonly AtomicCodeEntity[]>
   queryNeighbors(call: AtomicCallOptions & { readonly nodeId: string; readonly depth?: 1 | 2 }): Promise<AtomicNeighbors>
+}
+
+export type AtomicCodeFilters = {
+  readonly pathFilter?: string
+  readonly fileType?: string
+  readonly caseInsensitive?: boolean
 }
 
 export function createQueryOperations(run: AtomicRunner): AtomicQueryOperations {
@@ -30,7 +36,12 @@ export function createQueryOperations(run: AtomicRunner): AtomicQueryOperations 
     },
     async queryCode(call) {
       const limit = call.limit === undefined ? [] : [`--max-results=${call.limit}`]
-      const args = ["query", "code", "--json", ...limit, "--", call.pattern]
+      const filters = [
+        ...(call.pathFilter === undefined ? [] : [`--path-filter=${call.pathFilter}`]),
+        ...(call.fileType === undefined ? [] : [`--file-type=${call.fileType}`]),
+        ...(call.caseInsensitive === true ? ["--case-insensitive"] : []),
+      ]
+      const args = ["query", "code", "--json", ...limit, ...filters, "--", call.pattern]
       const stdout = await run({ operation: "query code", args, mutation: false }, call)
       return parseJsonContract(AtomicQueryCodeSchema, stdout, { operation: "query code", ...READ })
     },
