@@ -134,7 +134,7 @@ Source: `packages/omo-config-core/src/schema/config.ts`.
 
 The optional `atomic` block turns on the Atomic CLI integration for OpenCode, Senpi and Codex (`schema/atomic.ts`). It's off by default, and with the block absent or `enabled: false` no harness spawns Atomic or registers anything. Setup, doctor, promotion and the support matrix are in [atomic.md](atomic.md).
 
-Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may set `enabled` and `binary_path`. A project layer that sets either, or `recording`, `isolation`, `displacement` or `broker`, is ignored with an `unauthorized-setting` diagnostic. A project layer may only narrow `context`: `enabled: false` turns injection off, and each numeric limit can be lowered but never raised.
+Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may set `enabled` and `binary_path`. A project layer that sets either, or `recording`, `isolation`, `git_bridge`, `displacement`, `why_timeout_ms`, `broker`, `memory_scope` or `enrich`, is ignored with an `unauthorized-setting` diagnostic. A project layer may only narrow `context`: `enabled: false` turns injection off, and each numeric limit can be lowered but never raised.
 
 | Field | Type | Default | Notes |
 |-------|------|---------|-------|
@@ -145,19 +145,31 @@ Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may 
 | `context.budget_chars` | integer 256 to 16000 | `8000` | Characters per injected block |
 | `context.timeout_ms` | integer 100 to 5000 | `1000` | Per retrieval |
 | `context.cache_ttl_ms` | integer 0 to 60000 | `15000` | `0` disables the cache |
+| `why_timeout_ms` | integer 1 to 1500 | `1500` | User layer only; time budget of the "why" card lookup that explains an edited file's history (OpenCode, Senpi and Codex). A slower lookup is skipped for that turn |
 | `recording.enabled` | boolean | `true` | Record agent turns into the Atomic graph |
-| `recording.owner` | `auto`, `omo`, `external` | `auto` | `auto` defers to an Atomic-installed recorder |
+| `recording.owner` | `auto`, `omo`, `external` | `auto` | `auto` defers to an Atomic-installed recorder, `omo` always records, `external` never does |
 | `recording.timeout_ms` | integer 1000 to 120000 | `30000` | Per recording call |
-| `isolation.enabled` | boolean | `true` | Atomic sandboxes for isolated work |
-| `isolation.teams` | boolean | `true` | Team members that request isolation |
-| `isolation.tasks` | boolean | `true` | Isolated Senpi tasks |
+| `isolation.enabled` | boolean | `true` | Atomic sandboxes for isolated work. Never falls back to git worktrees under this flag |
+| `isolation.teams` | boolean | `true` | Team members that request isolation get a sandbox |
+| `isolation.tasks` | boolean | `true` | Isolated tasks get a sandbox |
+| `isolation.subagents` | boolean | `true` | Writing task children get a sandbox without asking. `false` sandboxes only tasks that pass `isolated: true` |
+| `isolation.sandbox_root` | absolute path | unset | Directory that holds sandboxes; unset uses `~/.omo/atomic/wt`. A custom root must be canonical, private, outside the repository and outside `~/.omo`, and its parent must exist |
 | `isolation.timeout_ms` | integer 1000 to 600000 | `120000` | Per workspace operation |
-| `isolation.lease_seconds` | integer 60 to 86400 | `86400` | Lifecycle lease |
-| `isolation.promotion` | `manual`, `on_success` | `manual` | When promotion runs |
-| `displacement.memory_recall` | boolean | `true` | Senpi: suppress legacy memory recall while active |
-| `displacement.memory_tool` | boolean | `true` | Senpi: omit the legacy `memory` tool while active |
+| `isolation.lease_seconds` | integer 60 to 86400 | `86400` | Lifecycle lease, renewed when a process adopts the workspace |
+| `isolation.promotion` | `manual`, `on_success` | `manual` | `manual` waits for `atomic_workspace promote`; `on_success` promotes a settled task when it's deleted |
+| `isolation.remote.enabled` | boolean | `false` | Hand a child sandbox to a remote runner through a scoped Atomic grant |
+| `isolation.remote.ttl_seconds` | integer 1 to 31536000 | `7200` | Grant lifetime, capped at `isolation.lease_seconds` |
+| `isolation.remote.capabilities` | array of strings | `[]` | Capabilities the grant carries, such as `view.read` |
+| `isolation.oci.enabled` | boolean | `false` | Stage a child sandbox as an OCI layout |
+| `isolation.oci.out_dir` | absolute path | unset | Where OCI layouts are written, one subdirectory per workspace. Required when `oci.enabled` is `true` |
+| `git_bridge.enabled` | boolean | `false` | User layer only; turns on the `atomic_git_bridge` tool (preview, import, verify, publish). Publishing sandbox drafts is blocked on Atomic 0.22.1 |
+| `displacement.memory_recall` | boolean | `true` | Suppress legacy memory recall while active, within `memory_scope` |
+| `displacement.memory_tool` | boolean | `true` | Omit the legacy `memory` tool while active, within `memory_scope` |
 | `displacement.git_master` | boolean | `false` | Suppress git skill guidance and attribution while active |
 | `broker.transport` | `cli`, `reactor`, `napi` | `cli` | User layer only; how the broker reaches Atomic. An unverified choice falls back to `cli`, see [atomic.md](atomic.md#broker-transport) |
+| `memory_scope` | `project_only`, `all` | `project_only` | User layer only; `project_only` keeps personal cross-repo memory (soul, people, agreements, preferences) in memory-core, `all` displaces every legacy memory surface. See [atomic.md](atomic.md#memory-scope) |
+| `enrich.enabled` | boolean | `false` | User layer only; run `atomic query enrich --change <HASH>` for changes OmO recorded |
+| `enrich.debounce_ms` | integer 100 to 60000 | `5000` | Quiet period after a recorded stop before one enrich call covers the burst |
 
 ```jsonc
 // ~/.omo/omo.jsonc
@@ -165,7 +177,7 @@ Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may 
   "atomic": {
     "enabled": true,
     "recording": { "owner": "auto" },
-    "isolation": { "promotion": "manual" }
+    "isolation": { "promotion": "manual", "subagents": false, "teams": false }
   }
 }
 ```
