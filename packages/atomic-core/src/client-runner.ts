@@ -96,7 +96,13 @@ export function createAtomicRunner(options: AtomicRunnerOptions): AtomicRunner {
 
 export function requireRepositoryRelativePath(path: string, operation: string): string {
   const segments = path.split(/[\\/]/)
-  if (path.length === 0 || path.includes("\0") || isAbsolute(path) || win32.isAbsolute(path) || segments.includes("..")) {
+  if (
+    path.length === 0 ||
+    path.includes("\0") ||
+    isAbsolute(path) ||
+    win32.isAbsolute(path) ||
+    segments.includes("..")
+  ) {
     throw new AtomicError("unsafe_path", {
       operation,
       sideEffectsPossible: false,

@@ -39,7 +39,14 @@ export function createWorkspaceCommands(run: AtomicRunner) {
 
   return {
     async sandboxCreate(call: View & { readonly destination: string; readonly source: string }) {
-      await mutate(call, "sandbox create", ["sandbox", "create", `--dest=${call.destination}`, `--from=${call.source}`, "--", call.view])
+      await mutate(call, "sandbox create", [
+        "sandbox",
+        "create",
+        `--dest=${call.destination}`,
+        `--from=${call.source}`,
+        "--",
+        call.view,
+      ])
     },
     async viewDelete(call: View) {
       await mutate(call, "view delete", ["view", "delete", "-f", "--", call.view])
@@ -50,16 +57,29 @@ export function createWorkspaceCommands(run: AtomicRunner) {
     async lifecycleBegin(call: Begin) {
       const operation = "agent lifecycle begin"
       const stdout = await mutate(call, operation, [
-        "agent", "lifecycle", "begin", "--json", "--owner=omo", `--session=${call.session}`,
-        `--executor=${call.executor}`, `--view=${call.view}`, `--workdir=${call.workdir}`,
-        `--work-item=${call.workItem}`, `--ttl-seconds=${call.ttlSeconds}`,
+        "agent",
+        "lifecycle",
+        "begin",
+        "--json",
+        "--owner=omo",
+        `--session=${call.session}`,
+        `--executor=${call.executor}`,
+        `--view=${call.view}`,
+        `--workdir=${call.workdir}`,
+        `--work-item=${call.workItem}`,
+        `--ttl-seconds=${call.ttlSeconds}`,
       ])
       return parseJsonContract(LifecycleRunSchema, stdout, { operation, sideEffectsPossible: true })
     },
     async lifecycleRenew(call: Lease) {
       const operation = "agent lifecycle renew"
       const stdout = await mutate(call, operation, [
-        "agent", "lifecycle", "renew", "--json", `--run-id=${call.run}`, `--ttl-seconds=${call.ttlSeconds}`,
+        "agent",
+        "lifecycle",
+        "renew",
+        "--json",
+        `--run-id=${call.run}`,
+        `--ttl-seconds=${call.ttlSeconds}`,
       ])
       return parseJsonContract(LifecycleRunSchema, stdout, { operation, sideEffectsPossible: true })
     },

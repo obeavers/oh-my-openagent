@@ -13,6 +13,8 @@
         "script/build-omo-native.ts",
         "script/build-omo-schema.ts",
         "script/build-omob.ts",
+        "script/build-opencode-index.ts",
+        "script/opencode-sqlite.ts",
         "script/build-remote-sdk.ts",
         "script/build-schema.ts",
         "script/build-service-auth.ts",

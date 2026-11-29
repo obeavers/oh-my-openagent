@@ -480,7 +480,11 @@ export async function buildExtension(options = {}) {
   const bunshinTsInputs = await buildEntry(bunshinTsEntryPath, bunshinTsOutput, buildDefines, sdkExternalSpecifiers)
   const omoSdkInputs = await buildEntry(omoSdkEntryPath, omoSdkOutput, buildDefines, sdkExternalSpecifiers)
   const mainInputs = await buildEntry(entryPath, output, buildDefines)
-  const atomicInputs = await buildEntry(join(packageRoot, "src/components/atomic/runtime.ts"), join(dirname(output), ATOMIC_RUNTIME_NAME), buildDefines)
+  const atomicInputs = await buildEntry(
+    join(packageRoot, "src/components/atomic/runtime.ts"),
+    join(dirname(output), ATOMIC_RUNTIME_NAME),
+    buildDefines,
+  )
   const taskInputs = await buildEntry(taskEntryPath, taskOutput, buildDefines)
   const memberInputs = await buildEntry(memberEntryPath, memberOutput, buildDefines)
   const supervisorInputs = await buildEntry(supervisorEntryPath, supervisorOutput, buildDefines)

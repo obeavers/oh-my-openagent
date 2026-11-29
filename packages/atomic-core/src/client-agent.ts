@@ -26,8 +26,14 @@ export type AtomicAgentOperations = {
 export function createAgentOperations(run: AtomicRunner): AtomicAgentOperations {
   return {
     async agentStatus(call) {
-      const stdout = await run({ operation: "agent status", args: ["agent", "status", "--json"], mutation: false }, call)
-      return parseJsonContract(AtomicAgentStatusSchema, stdout, { operation: "agent status", sideEffectsPossible: false })
+      const stdout = await run(
+        { operation: "agent status", args: ["agent", "status", "--json"], mutation: false },
+        call,
+      )
+      return parseJsonContract(AtomicAgentStatusSchema, stdout, {
+        operation: "agent status",
+        sideEffectsPossible: false,
+      })
     },
     async lifecycleStatus(call) {
       const args = ["agent", "lifecycle", "status", "--json"]

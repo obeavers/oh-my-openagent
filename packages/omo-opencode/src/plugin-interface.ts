@@ -86,10 +86,13 @@ export function createPluginInterface(args: {
       notify: (message) => showSkillSecurityNotice(ctx, message),
     }),
 
-    "chat.message": atomicHooks === undefined ? chatMessage : async (input, output) => {
-      await atomicHooks.onPrompt(input, output)
-      await chatMessage(input, output)
-    },
+    "chat.message":
+      atomicHooks === undefined
+        ? chatMessage
+        : async (input, output) => {
+            await atomicHooks.onPrompt(input, output)
+            await chatMessage(input, output)
+          },
 
     "experimental.chat.messages.transform": createMessagesTransformHandler({
       hooks,
@@ -151,14 +154,20 @@ export function createPluginInterface(args: {
       },
     }),
 
-    "tool.execute.before": atomicHooks === undefined ? toolBefore : async (input, output) => {
-      await toolBefore(input, output)
-      await atomicHooks.beforeTool(input, output)
-    },
+    "tool.execute.before":
+      atomicHooks === undefined
+        ? toolBefore
+        : async (input, output) => {
+            await toolBefore(input, output)
+            await atomicHooks.beforeTool(input, output)
+          },
 
-    "tool.execute.after": atomicHooks === undefined ? toolAfter : async (input, output) => {
-      await atomicHooks.afterTool(input, output)
-      await toolAfter(input, output)
-    },
+    "tool.execute.after":
+      atomicHooks === undefined
+        ? toolAfter
+        : async (input, output) => {
+            await atomicHooks.afterTool(input, output)
+            await toolAfter(input, output)
+          },
   }
 }

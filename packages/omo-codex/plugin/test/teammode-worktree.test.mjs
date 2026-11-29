@@ -332,8 +332,34 @@ test("#given a V2 member #when Atomic isolation is selected #then it refuses wit
   try {
     // given
     initGitRepo(root)
-    runTeam(root, "init", "--name", "V2", "--session-name", "v2", "--session", "v2", "--transport", "multi_agent_v2", "--base-branch", "main")
-    runTeam(root, "add-member", "--team", "v2", "--id", "A", "--task-name", "alpha", "--focus", "alpha", "--lens", "area")
+    runTeam(
+      root,
+      "init",
+      "--name",
+      "V2",
+      "--session-name",
+      "v2",
+      "--session",
+      "v2",
+      "--transport",
+      "multi_agent_v2",
+      "--base-branch",
+      "main",
+    )
+    runTeam(
+      root,
+      "add-member",
+      "--team",
+      "v2",
+      "--id",
+      "A",
+      "--task-name",
+      "alpha",
+      "--focus",
+      "alpha",
+      "--lens",
+      "area",
+    )
     const before = readFileSync(teamJsonPath(root, "v2"), "utf8")
     // when
     const refused = runTeamRaw(root, "worktree-add", "--team", "v2", "--id", "A", "--intent", "REPO::lead::1")
@@ -354,12 +380,16 @@ test("#given installed team scripts without the Atomic runtime #when a member re
     initGitRepo(root)
     bootstrapTeam(root, "missing")
     const scripts = join(root, "scripts")
-    cpSync(fileURLToPath(new URL("../components/teammode/skills/teammode/scripts", import.meta.url)), scripts, { recursive: true })
+    cpSync(fileURLToPath(new URL("../components/teammode/skills/teammode/scripts", import.meta.url)), scripts, {
+      recursive: true,
+    })
     const before = readFileSync(teamJsonPath(root, "missing"), "utf8")
     // when
-    const refused = spawnSync(process.execPath, [
-      join(scripts, "team.mjs"), "worktree-add", "--team", "missing", "--id", "A", "--intent", "REPO::lead::1",
-    ], { cwd: root, encoding: "utf8" })
+    const refused = spawnSync(
+      process.execPath,
+      [join(scripts, "team.mjs"), "worktree-add", "--team", "missing", "--id", "A", "--intent", "REPO::lead::1"],
+      { cwd: root, encoding: "utf8" },
+    )
     // then
     assert.equal(refused.status, 1)
     assert.match(refused.stderr, /Atomic runtime bundle is missing/)

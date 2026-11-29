@@ -29,21 +29,42 @@ test("#given only project authorization and a pending legacy migration #when Cod
 
     // when
     const manifests = await readAggregateHookManifests()
-    const hooks = manifests.flatMap(({ source, hooks }) => collectCommandHooks(hooks, source))
+    const hooks = manifests
+      .flatMap(({ source, hooks }) => collectCommandHooks(hooks, source))
       .filter(({ handler }) => handler.command.includes("/components/atomic/dist/cli.js"))
     const outputs = hooks.map(({ eventName, handler }) => {
       const verb = handler.command.split(" ").at(-1)
-      const input = JSON.stringify({ cwd, session_id: "fixture", hook_event_name: eventName, turn_id: "turn", prompt: "test" })
+      const input = JSON.stringify({
+        cwd,
+        session_id: "fixture",
+        hook_event_name: eventName,
+        turn_id: "turn",
+        prompt: "test",
+      })
       return spawnSync(process.execPath, [join(install, "dist", "cli.js"), "hook", verb], {
-        input, cwd, env, encoding: "utf8", timeout: 5000,
+        input,
+        cwd,
+        env,
+        encoding: "utf8",
+        timeout: 5000,
       })
     })
 
     // then
     const lock = await readJson("package-lock.json")
     assert.ok(!Object.values(lock.packages).some((entry) => entry.link && entry.resolved === "components/atomic"))
-    assert.deepEqual(hooks.map(({ eventName }) => eventName).sort(), ["PostToolUse", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"])
-    assert.deepEqual(outputs.map(({ status, stdout, stderr }) => [status, stdout, stderr]), Array(6).fill([0, "", ""]))
+    assert.deepEqual(hooks.map(({ eventName }) => eventName).sort(), [
+      "PostToolUse",
+      "PreToolUse",
+      "SessionEnd",
+      "SessionStart",
+      "Stop",
+      "UserPromptSubmit",
+    ])
+    assert.deepEqual(
+      outputs.map(({ status, stdout, stderr }) => [status, stdout, stderr]),
+      Array(6).fill([0, "", ""]),
+    )
     assert.equal(existsSync(join(codex, "omo-atomic")), false)
     assert.equal(existsSync(join(home, ".omo", "omo.jsonc")), false)
     assert.equal(readFileSync(legacy, "utf8"), legacyBytes)
@@ -62,7 +83,9 @@ test("#given the packaged launcher #when the tool operation is not recognized #t
 
   // when
   const result = spawnSync(process.execPath, [launcher, "tool", "atomic_init", "--session-id", "fixture"], {
-    encoding: "utf8", input: "{}", timeout: 5000,
+    encoding: "utf8",
+    input: "{}",
+    timeout: 5000,
   })
 
   // then

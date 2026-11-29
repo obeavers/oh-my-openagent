@@ -8,7 +8,10 @@ describe("Atomic Codex pointer", () => {
 
     // when
     const output = serializeAtomicPointer({
-      sessionId: "fixture", recording: "recording_owner_unknown", contextPath, stale: true,
+      sessionId: "fixture",
+      recording: "recording_owner_unknown",
+      contextPath,
+      stale: true,
     })
 
     // then
@@ -25,7 +28,10 @@ describe("Atomic Codex pointer", () => {
 
     // when
     const output = serializeAtomicPointer({
-      sessionId: "fixture", recording: "disabled", contextPath, stale: false,
+      sessionId: "fixture",
+      recording: "disabled",
+      contextPath,
+      stale: false,
     })
 
     // then

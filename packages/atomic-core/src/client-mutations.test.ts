@@ -10,7 +10,12 @@ const INTENT_ID = "FIXT::fixture-author::1"
 
 function clientRouting(respond: (request: AtomicSpawnRequest) => AtomicSpawnOutcome, version = SUPPORTED) {
   const replay = createReplaySpawn(respond)
-  const client = createAtomicClient({ executable: "/opt/atomic/bin/atomic", spawn: replay.spawn, environment: {}, version })
+  const client = createAtomicClient({
+    executable: "/opt/atomic/bin/atomic",
+    spawn: replay.spawn,
+    environment: {},
+    version,
+  })
   return { client, requests: replay.requests }
 }
 
@@ -50,7 +55,9 @@ describe("atomic client vault mutations", () => {
   test("#given intent new reports an id #when the list lacks it #then the outcome is indeterminate", async () => {
     // given
     const { client } = clientRouting((request) =>
-      request.args[1] === "new" ? exited(readFixture("intent-new.txt")) : exited(readFixture("intent-list-empty-json.txt")),
+      request.args[1] === "new"
+        ? exited(readFixture("intent-new.txt"))
+        : exited(readFixture("intent-list-empty-json.txt")),
     )
 
     // when
@@ -63,10 +70,14 @@ describe("atomic client vault mutations", () => {
   test("#given a status change #when the read back matches or not #then success requires the typed read", async () => {
     // given
     const matching = clientRouting((request) =>
-      request.args[1] === "update" ? exited(readFixture("intent-update-needs-review.txt")) : exited(intentListWithStatus("needs-review")),
+      request.args[1] === "update"
+        ? exited(readFixture("intent-update-needs-review.txt"))
+        : exited(intentListWithStatus("needs-review")),
     )
     const stale = clientRouting((request) =>
-      request.args[1] === "update" ? exited(readFixture("intent-update-needs-review.txt")) : exited(intentListWithStatus("backlog")),
+      request.args[1] === "update"
+        ? exited(readFixture("intent-update-needs-review.txt"))
+        : exited(intentListWithStatus("backlog")),
     )
 
     // when
@@ -81,14 +92,25 @@ describe("atomic client vault mutations", () => {
 
   test("#given an unknown session #when starting work #then the exit 128 failure is command_failed", async () => {
     // given
-    const { client, requests } = clientRouting(() => exited("", 128, readFixture("intent-update-unknown-session.stderr.txt")))
+    const { client, requests } = clientRouting(() =>
+      exited("", 128, readFixture("intent-update-unknown-session.stderr.txt")),
+    )
 
     // when
-    const error = await rejection(client.intentUpdateStatus({ ...call, id: INTENT_ID, status: "in_progress", sessionId: "ses_x" }))
+    const error = await rejection(
+      client.intentUpdateStatus({ ...call, id: INTENT_ID, status: "in_progress", sessionId: "ses_x" }),
+    )
 
     // then
     expect([error.code, error.sideEffectsPossible]).toEqual(["command_failed", true])
-    expect(requests[0]?.args).toEqual(["intent", "update", "--status=in_progress", "--session-id=ses_x", "--", INTENT_ID])
+    expect(requests[0]?.args).toEqual([
+      "intent",
+      "update",
+      "--status=in_progress",
+      "--session-id=ses_x",
+      "--",
+      INTENT_ID,
+    ])
   })
 
   test("#given validate and attest output #when parsed #then the conformance verdict is typed", async () => {
@@ -99,7 +121,9 @@ describe("atomic client vault mutations", () => {
       "memory validate": "memory-validate.txt",
       "memory attest": "memory-attest.txt",
     }
-    const { client } = clientRouting((request) => exited(readFixture(outputs[request.args.slice(0, 2).join(" ")] ?? "")))
+    const { client } = clientRouting((request) =>
+      exited(readFixture(outputs[request.args.slice(0, 2).join(" ")] ?? "")),
+    )
 
     // when
     const verdicts = await Promise.all([
@@ -119,11 +143,23 @@ describe("atomic client vault mutations", () => {
     const { client, requests } = clientRouting(() => exited(readFixture("memory-new-json.txt")))
 
     // when
-    const created = await client.memoryNew({ ...call, kind: "lesson", text: "-not a flag", derivedFrom: ["urn:a", "urn:b"] })
+    const created = await client.memoryNew({
+      ...call,
+      kind: "lesson",
+      text: "-not a flag",
+      derivedFrom: ["urn:a", "urn:b"],
+    })
 
     // then
     expect(created).toEqual(JSON.parse(readFixture("memory-new-json.txt")))
-    expect(requests[0]?.args).toEqual(["memory", "new", "--kind=lesson", "--text=-not a flag", "--derived-from=urn:a,urn:b", "--json"])
+    expect(requests[0]?.args).toEqual([
+      "memory",
+      "new",
+      "--kind=lesson",
+      "--text=-not a flag",
+      "--derived-from=urn:a,urn:b",
+      "--json",
+    ])
   })
 })
 
@@ -176,7 +212,12 @@ describe("atomic client version gate", () => {
     // when
     const codes = versions.map((version) => {
       try {
-        createAtomicClient({ executable: "/opt/atomic/bin/atomic", spawn: createReplaySpawn(() => exited("")).spawn, environment: {}, version })
+        createAtomicClient({
+          executable: "/opt/atomic/bin/atomic",
+          spawn: createReplaySpawn(() => exited("")).spawn,
+          environment: {},
+          version,
+        })
         return "created"
       } catch (error) {
         return error instanceof AtomicError ? error.code : "other"

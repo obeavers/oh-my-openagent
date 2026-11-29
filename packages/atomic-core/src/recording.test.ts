@@ -41,12 +41,15 @@ test.each([
   ["none", "omo", "omo", "unavailable"],
   ["one", "external", "conflict", "external"],
   ["ambiguous", "unavailable", "conflict", "unavailable"],
-] as const)("classifies %s active recorders according to each explicit preference", (inventory, auto, omo, external) => {
-  // given the effective registration inventory, when each preference is resolved
-  const owners = (["auto", "omo", "external"] as const).map((mode) => resolveAtomicRecordingOwner(mode, inventory))
-  // then
-  expect(owners).toEqual([auto, omo, external])
-})
+] as const)(
+  "classifies %s active recorders according to each explicit preference",
+  (inventory, auto, omo, external) => {
+    // given the effective registration inventory, when each preference is resolved
+    const owners = (["auto", "omo", "external"] as const).map((mode) => resolveAtomicRecordingOwner(mode, inventory))
+    // then
+    expect(owners).toEqual([auto, omo, external])
+  },
+)
 
 test("deduplicates native dispatch and keeps out-of-order results incomplete", async () => {
   // given
@@ -92,14 +95,22 @@ test("ignores late results from retired generations without reactivating them", 
   // then
   expect(reopened).toBe(false)
   expect(requests.map(({ args }) => args[3])).toEqual([
-    "session-start", "user-prompt", "session-end", "session-start", "user-prompt", "stop",
+    "session-start",
+    "user-prompt",
+    "session-end",
+    "session-start",
+    "user-prompt",
+    "stop",
   ])
 })
 
 test("external ownership makes no lock acquisitions or recording spawns", async () => {
   // given
   let locks = 0
-  const { coordinator, requests } = setup(async () => { locks += 1; return () => {} })
+  const { coordinator, requests } = setup(async () => {
+    locks += 1
+    return () => {}
+  })
   coordinator.open({ ...session, owner: "external" })
   // when
   coordinator.enqueue(session, { ...base, verb: "session-start" })
@@ -132,7 +143,9 @@ test("a two-second lock timeout keeps the head ahead of later events", async () 
 
 test("a bounded drain hands off queued work while a checkout stays locked", async () => {
   // given
-  const { coordinator, requests } = setup(async () => { throw lockTimeout() })
+  const { coordinator, requests } = setup(async () => {
+    throw lockTimeout()
+  })
   coordinator.open(session)
   // when
   coordinator.enqueue(session, { ...base, verb: "session-start" })

@@ -108,7 +108,11 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     const lane = lanes.get(session.sessionId)
     if (lane !== undefined && lane.current.session.generation >= session.generation) return false
     const current: RecordingSessionState = {
-      session, seen: new Set(), started: false, retired: false, correlation: "complete",
+      session,
+      seen: new Set(),
+      started: false,
+      retired: false,
+      correlation: "complete",
     }
     if (lane === undefined) lanes.set(session.sessionId, { current, queue: [] })
     else lane.current = current
@@ -133,16 +137,29 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
   function drain(timeoutMs = DRAIN_TIMEOUT_MS): Promise<readonly AtomicPendingRecording[]> {
     closing = true
     draining ??= new Promise((resolve, reject) => {
-      const deadline = setTimeout(() => {
-        shutdown.abort()
-        resolve([...lanes.values()].flatMap((lane) => lane.queue.map((work): AtomicPendingRecording => ({
-          ...work,
-          state: lane.inFlight === work ? "in_flight" : "queued",
-        }))))
-      }, Math.min(timeoutMs, DRAIN_TIMEOUT_MS))
+      const deadline = setTimeout(
+        () => {
+          shutdown.abort()
+          resolve(
+            [...lanes.values()].flatMap((lane) =>
+              lane.queue.map((work): AtomicPendingRecording => ({
+                ...work,
+                state: lane.inFlight === work ? "in_flight" : "queued",
+              })),
+            ),
+          )
+        },
+        Math.min(timeoutMs, DRAIN_TIMEOUT_MS),
+      )
       void Promise.all([...lanes.values()].map((lane) => lane.worker)).then(
-        () => { clearTimeout(deadline); resolve([]) },
-        (error: unknown) => { clearTimeout(deadline); reject(error) },
+        () => {
+          clearTimeout(deadline)
+          resolve([])
+        },
+        (error: unknown) => {
+          clearTimeout(deadline)
+          reject(error)
+        },
       )
     })
     return draining
@@ -155,8 +172,11 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       const lane = lanes.get(session.sessionId)
       if (lane === undefined || lane.current.session.generation !== session.generation) return false
       await lane.worker
-      return lane.current.session.generation === session.generation && lane.queue.length === 0 &&
+      return (
+        lane.current.session.generation === session.generation &&
+        lane.queue.length === 0 &&
         !unhealthy.has(lane.current.session.repository)
+      )
     },
     drain,
     failure: (repository: string) => unhealthy.get(repository),
