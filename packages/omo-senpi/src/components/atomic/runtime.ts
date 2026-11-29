@@ -14,6 +14,7 @@ import {
   createAtomicWorkspaceService,
   OMO_ATOMIC_SKILL_PATH,
   openAtomicRecordingJournal,
+  openAtomicWorkspaceCompletion,
   probeAtomic,
   resolveAtomicWorkspaceCheckout,
   spawnAtomicProcess,
@@ -25,6 +26,8 @@ import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
 import { readSessionAncestry } from "@oh-my-opencode/senpi-task"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { registerHostPlanCreation } from "../ulw-loop/host-create"
+import { registerHostCheckpoint } from "../ulw-loop/host-checkpoint"
+import { registerSenpiCompletion } from "./completion"
 import { createAtomicPromptHandler } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
@@ -136,6 +139,16 @@ export async function registerAtomicRuntime(
   }
 
   if (ready.capabilities.mutations && ready.identity === "present") {
+    const home = homedir()
+    let completionStore: ReturnType<typeof openAtomicWorkspaceCompletion> | undefined
+    const childWorkspace = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
+    const completion = () =>
+      (completionStore ??= openAtomicWorkspaceCompletion({
+        home,
+        repository: childWorkspace?.repository_root ?? repositoryRoot,
+      }))
+    registerHostCheckpoint(pi, cwd, completion)
+    if (!childWorkspace) registerSenpiCompletion(pi, { cwd, completion, client, repository: repositoryRoot })
     const receipts = intentKickoffReceipts("senpi", repositoryRoot)
     const kickoff = createIntentKickoff(
       client,

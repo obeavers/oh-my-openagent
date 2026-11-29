@@ -114,6 +114,7 @@ function isKnownRequest(request: ToolkitDispatchRequest | ToolkitUnknownRequest)
 
 declare global {
   var omoCreateLoopPlan: AgentToolkit["createGoals"] | undefined
+  var omoCheckpointLoop: AgentToolkit["checkpoint"] | undefined
 }
 
 export const agentToolkit: SessionAgentToolkit = {
@@ -142,7 +143,10 @@ export const agentToolkit: SessionAgentToolkit = {
     invoke("checkpoint", (toolkit, context, warnings) => {
       if (args.printTemplate === true) return toolkit.checkpoint(args)
       const codexGoalJson = snapshot(args.codexGoalJson, context, warnings)
-      return toolkit.checkpoint({ ...args, ...(codexGoalJson === undefined ? {} : { codexGoalJson }) })
+      const request = { ...args, ...(codexGoalJson === undefined ? {} : { codexGoalJson }) }
+      return args.status === "complete" && globalThis.omoCheckpointLoop
+        ? globalThis.omoCheckpointLoop(request)
+        : toolkit.checkpoint(request)
     }),
   recordReviewBlockers: (args) =>
     invoke("record-review-blockers", (toolkit, context, warnings) => {
