@@ -22,7 +22,7 @@ const tools = {
   atomic_query: {
     description: "Search the Atomic graph, find code, inspect file entities or follow a node's neighbors.",
     parameters: shape({
-      operation: operation("search", "code", "entities", "neighbors"),
+      operation: operation("search", "code", "entities", "neighbors", "callers", "plan"),
       query: Type.Optional(text),
       file_path: Type.Optional(text),
       node_id: Type.Optional(text),
@@ -30,6 +30,24 @@ const tools = {
       path_filter: Type.Optional(text),
       file_type: Type.Optional(text),
       case_insensitive: Type.Optional(Type.Boolean()),
+      symbol: Type.Optional(text),
+      depth: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2)])),
+      predicate: Type.Optional(text),
+      plan: Type.Optional(shape({
+        schema_version: Type.Literal(1),
+        steps: Type.Array(Type.Object({ type: operation("kg_search", "kg_neighbors", "patch_evidence") })),
+      })),
+    }),
+  },
+  atomic_why: {
+    description: "Read recorded blame, change rationale and linked intent for a repository-relative path.",
+    parameters: shape({ path: text, line: Type.Optional(Type.Integer({ minimum: 1 })), symbol: Type.Optional(text) }),
+  },
+  atomic_session: {
+    description: "Read a session ledger, recorder status, or pending attestation summary.",
+    parameters: shape({
+      operation: operation("show", "status", "attest_summary"),
+      session_id: Type.Optional(text), view: Type.Optional(text), pending: Type.Optional(text),
     }),
   },
   atomic_context: {
