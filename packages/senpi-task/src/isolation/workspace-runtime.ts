@@ -92,6 +92,7 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
         const { cwd: childCwd, descriptor } = await atomic.service.prepare({
           cwd: source.cwd,
           sessionId: atomicAllocationOwner(spec.parent_session_id),
+          recorderSessionId: spec.parent_session_id,
           executor: "pi",
           workItem: source.intent,
           leaseSeconds: atomic.settings.lease_seconds,

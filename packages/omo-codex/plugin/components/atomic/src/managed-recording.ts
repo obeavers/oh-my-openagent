@@ -1,11 +1,15 @@
-import { readFile, realpath } from "node:fs/promises"
+import { readdir, readFile, realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import * as z from "zod"
-import { createAtomicWorkspaceService } from "../../../../../atomic-core/src/index"
+import {
+  AtomicError,
+  checkAtomicRecordingHealth,
+  createAtomicWorkspaceService,
+} from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
 import { probeCodexAtomic } from "./runtime-probe"
-import { errorCode, sessionRoot, withSession, writePrivate } from "./runtime-state"
+import { codexAtomicStateRoot, errorCode, sessionRoot, withSession, writePrivate } from "./runtime-state"
 
 const eventVerbs = {
   SessionStart: "session-start",
@@ -55,6 +59,30 @@ export async function readLaunchReceipt(session: string) {
     if (errorCode(error, "ENOENT")) return undefined
     throw error
   }
+}
+
+export async function codexManagedRecordingReceipts(repository: string) {
+  const root = codexAtomicStateRoot()
+  const directories = await readdir(root, { withFileTypes: true }).catch((error: unknown) => {
+    if (errorCode(error, "ENOENT")) return []
+    throw error
+  })
+  return (
+    await Promise.all(
+      directories
+        .filter((item) => item.isDirectory() && /^[a-f0-9]{64}$/.test(item.name))
+        .map(async (item) => {
+          const path = join(root, item.name, "managed-launch.json")
+          try {
+            const receipt = launch.parse(JSON.parse(await readFile(path, "utf8")))
+            return receipt.repository === repository ? [{ path, ...receipt }] : []
+          } catch (error) {
+            if (errorCode(error, "ENOENT")) return []
+            throw error
+          }
+        }),
+    )
+  ).flat()
 }
 
 function eventKey(hook: Hook) {
@@ -112,7 +140,8 @@ export async function recordManagedHook(
     const service = await createAtomicWorkspaceService({
       authorization: probe,
       home: homedir(),
-      recorderHealthy: () => true,
+      recorderHealthy: ({ cwd, sessionId }) =>
+        checkAtomicRecordingHealth(probe.client, { cwd, sessionId, agent: "codex" }),
       invalidateContext: () => undefined,
       warn: () => undefined,
     })
@@ -124,20 +153,26 @@ export async function recordManagedHook(
       descriptor.executor !== "codex"
     )
       return
+    const timeoutMs = policy.settings.recording.timeout_ms
+    const deadline = performance.now() + timeoutMs
+    const path = receiptPath(hook.session_id)
+    await writePrivate(path, JSON.stringify({ ...current, pending: key }))
     const release = await service.acquireRecordingLock({
       checkout: current.cwd,
-      timeoutMs: 5000,
-      signal: AbortSignal.timeout(5000),
+      timeoutMs,
+      signal: AbortSignal.timeout(timeoutMs),
     })
     try {
-      const path = receiptPath(hook.session_id)
-      await writePrivate(path, JSON.stringify({ ...current, pending: key }))
+      const remaining = Math.floor(deadline - performance.now())
+      if (remaining <= 0) {
+        throw new AtomicError("lock_timeout", { operation: "Codex recording lock", sideEffectsPossible: false })
+      }
       await probe.client.dispatchHook({
         agent: "codex",
         verb: eventVerbs[hook.hook_event_name],
         payload: hook,
         cwd: current.cwd,
-        timeoutMs: policy.settings.recording.timeout_ms,
+        timeoutMs: remaining,
       })
       await writePrivate(
         path,

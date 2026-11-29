@@ -64,6 +64,7 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
           sourceView: scope.view,
           targetView: scope.view,
           sessionId: `${lifecycleSessionPrefix(leadSessionId)}${randomUUID()}`,
+          recorderSessionId: leadSessionId,
           executor: "opencode",
           workItem,
           leaseSeconds: runtime.leaseSeconds,

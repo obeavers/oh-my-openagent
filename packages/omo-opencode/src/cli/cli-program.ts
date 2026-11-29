@@ -1,4 +1,6 @@
 import { Command, Option } from "commander"
+import { realpath } from "node:fs/promises"
+import { resolveAtomicRecording } from "../features/atomic/session-state"
 import { install } from "./install"
 import { configureCleanupCommand, resolveCleanupPlatform } from "./cleanup-command"
 import { run } from "./run"
@@ -39,6 +41,7 @@ type DoctorCommandOptions = {
   readonly verbose?: boolean
   readonly json?: boolean
   readonly platform?: DoctorOptions["target"]
+  readonly discardAtomicRecording?: string
 }
 
 export { resolveInstallArgs } from "./install-command-options"
@@ -198,6 +201,7 @@ program
   .option("--status", "Show compact system dashboard")
   .option("--verbose", "Show detailed diagnostic information")
   .option("--json", "Output results in JSON format")
+  .option("--discard-atomic-recording <agent:id>", "Discard an in-flight Atomic journal entry after checking the session")
   .addOption(new Option("--platform <platform>", "Doctor target platform: opencode, codex").choices(["opencode", "codex"]))
   .addHelpText("after", `
 Examples:
@@ -208,6 +212,22 @@ Examples:
   $ omo-agent-toolkit doctor --platform=codex   # Codex/LazyCodex diagnostics only
 `)
   .action(async (options: DoctorCommandOptions) => {
+    if (options.discardAtomicRecording !== undefined) {
+      const [agent, id, extra] = options.discardAtomicRecording.split(":")
+      const entry = Number(id)
+      if ((agent !== "opencode" && agent !== "pi") || !id || !/^[1-9]\d*$/.test(id) ||
+          !Number.isSafeInteger(entry) || extra !== undefined) {
+        process.stderr.write("Expected opencode:<id> or pi:<id>.\n")
+        process.exit(1)
+      }
+      const resolved = await resolveAtomicRecording(agent, await realpath(process.cwd()), entry)
+      if (!resolved) {
+        process.stderr.write("No matching inactive in-flight entry in this repository.\n")
+        process.exit(1)
+      }
+      process.stdout.write("Atomic recording entry discarded; queued entries are retained.\n")
+      return
+    }
     const rootOptions = program.opts<RootCommandOptions>()
     const rootDoctorPlatform = rootOptions.platform === "opencode" || rootOptions.platform === "codex" ? rootOptions.platform : undefined
     const mode = options.status ? "status" : options.verbose ? "verbose" : "default"

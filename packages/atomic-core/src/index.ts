@@ -28,7 +28,18 @@ export { atomicOperationInputs, atomicOperationMutates } from "./operation-input
 export { createAtomicOperations } from "./operations"
 export { type AtomicProbe, type AtomicProbeOptions, probeAtomic } from "./probe"
 export { type AtomicSpawn, type AtomicSpawnOutcome, type AtomicSpawnRequest, spawnAtomicProcess } from "./process"
-export { type AtomicPendingRecording, type AtomicRecordingLock, createAtomicRecordingCoordinator } from "./recording"
+export {
+  type AtomicPendingRecording,
+  type AtomicRecordingLock,
+  type AtomicRecordingJournal,
+  checkAtomicRecordingHealth,
+  createAtomicRecordingCoordinator,
+} from "./recording"
+export {
+  atomicRecordingJournalPath,
+  inspectAtomicRecordingJournal,
+  openAtomicRecordingJournal,
+} from "./recording-journal"
 export { type AtomicTurnUsage, type AtomicUsageLedger, createAtomicUsageLedger } from "./recording-usage"
 export {
   type AtomicRecorderInventory,

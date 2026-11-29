@@ -2,6 +2,7 @@ import { lstat } from "node:fs/promises"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { absent, directory, workspaceError, workspaceRoots } from "./workspace-paths"
+import { openAtomicDatabase } from "./sqlite"
 
 type LockRequest = { readonly timeoutMs: number; readonly signal?: AbortSignal }
 
@@ -16,7 +17,6 @@ function busy(error: unknown): boolean {
 export async function createAtomicMutationLock(input: { readonly home: string; readonly repository: string }) {
   const { lock } = await workspaceRoots(input)
   const path = join(lock, "mutation.sqlite")
-  const { DatabaseSync } = await import("node:sqlite")
 
   return async function acquire(request: LockRequest): Promise<() => void> {
     await directory(lock)
@@ -30,7 +30,7 @@ export async function createAtomicMutationLock(input: { readonly home: string; r
     } catch (error) {
       if (!absent(error)) throw error
     }
-    const db = new DatabaseSync(path)
+    const db = await openAtomicDatabase(path)
     try {
       db.exec("PRAGMA busy_timeout = 0")
       const deadline = performance.now() + request.timeoutMs
