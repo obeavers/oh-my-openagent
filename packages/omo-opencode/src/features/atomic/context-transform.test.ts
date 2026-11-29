@@ -19,14 +19,14 @@ function message(id: string, synthetic: boolean): Body["messages"][number] {
 
 function setup() {
   const settings = OmoAtomicSettingsSchema.parse({ enabled: true })
-  let reads = 0
+  const requests: { readonly files?: readonly string[] }[] = []
   const stop = new Error("Probe ran for ineligible context")
   const context = createAtomicContextService({
     policy: settings.context,
     warn: () => undefined,
     client: {
-      vaultContext: async () => {
-        reads++
+      vaultContext: async (request) => {
+        requests.push(request)
         return {
           schema_version: 1, context_markdown: "sentinel",
           memories: [{
@@ -43,12 +43,12 @@ function setup() {
     settings, context,
     scope: async (cwd) => ({ cwd, repository: cwd, view: "dev", needsReindex: false }),
     sessionOperations: async () => ({ assignedIntent: () => undefined, execute: async () => { throw stop } }),
-  }, async () => "/synthetic")
-  return { transform: transform.transform, reads: () => reads }
+  }, { directoryFor: async () => "/synthetic", filesFor: () => ["src/edited.ts"] })
+  return { transform: transform.transform, requests }
 }
 
 test("#given a real prompt #when OpenCode transforms it twice #then the model receives one Atomic part", async () => {
-  const { transform, reads } = setup()
+  const { transform, requests } = setup()
   const output = { messages: [message("msg_real", false)] }
 
   await transform({}, output)
@@ -57,15 +57,15 @@ test("#given a real prompt #when OpenCode transforms it twice #then the model re
   expect(output.messages.flatMap(({ parts }) => parts.map(({ id }) => id))).toEqual([
     "prt_synthetic_atomic_ses_context", "prt_msg_real",
   ])
-  expect(reads()).toBe(1)
+  expect(requests.map(({ files }) => files)).toEqual([["src/edited.ts"]])
 })
 
 test("#given a synthetic latest prompt #when OpenCode transforms the history #then Atomic does not retrieve", async () => {
-  const { transform, reads } = setup()
+  const { transform, requests } = setup()
   const output = { messages: [message("msg_real", false), message("msg_internal", true)] }
 
   await transform({}, output)
 
-  expect(reads()).toBe(0)
+  expect(requests).toHaveLength(0)
   expect(output.messages.flatMap(({ parts }) => parts.map(({ id }) => id))).toEqual(["prt_msg_real", "prt_msg_internal"])
 })

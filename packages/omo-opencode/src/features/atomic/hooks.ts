@@ -1,4 +1,11 @@
-import { AtomicError, createAtomicRecordingCoordinator, type AtomicHookVerb, type AtomicRecordingSession } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicError,
+  createAtomicEditedFiles,
+  createAtomicRecordingCoordinator,
+  type AtomicEditedFiles,
+  type AtomicHookVerb,
+  type AtomicRecordingSession,
+} from "@oh-my-opencode/atomic-core"
 import type { Hooks } from "@opencode-ai/plugin"
 import type { PluginContext } from "../../plugin/types"
 import { isRealUserTextPart } from "../../shared"
@@ -22,6 +29,7 @@ type Session = {
   readonly recording?: Promise<AtomicRecordingSession | undefined>
   readonly seen: Set<string>
   readonly tools: Map<string, string>
+  readonly edited: AtomicEditedFiles
   turn?: Turn
 }
 
@@ -47,7 +55,10 @@ export function createOpenCodeAtomicHooks(options: {
       })
     : undefined
   const context = options.contextEnabled && runtime.settings.context.enabled
-    ? createAtomicContextTransform(runtime, async (sessionId) => getSession(sessionId)?.directory)
+    ? createAtomicContextTransform(runtime, {
+        directoryFor: async (sessionId) => getSession(sessionId)?.directory,
+        filesFor: (sessionId) => sessions.get(sessionId)?.edited.list() ?? [],
+      })
     : undefined
 
   function getSession(sessionId: string, observedDirectory?: string): Session | undefined {
@@ -85,7 +96,7 @@ export function createOpenCodeAtomicHooks(options: {
       })
       return undefined
     })
-    const session: Session = { directory, recording: binding, seen: new Set(), tools: new Map() }
+    const session: Session = { directory, recording: binding, seen: new Set(), tools: new Map(), edited: createAtomicEditedFiles() }
     sessions.set(sessionId, session)
     enqueue(session, "session-start", { source: "startup" })
     return session
@@ -145,7 +156,11 @@ export function createOpenCodeAtomicHooks(options: {
   }
 
   const afterTool: NonNullable<Hooks["tool.execute.after"]> = async (input, output) => {
-    const session = sessions.get(input.sessionID)
+    const session = context === undefined ? sessions.get(input.sessionID) : getSession(input.sessionID)
+    const cwd = await session?.directory
+    if (session !== undefined && cwd !== undefined) {
+      session.edited.note({ repository: runtime.ready.repositoryRoot, cwd, tool: input.tool, input: input.args })
+    }
     const turn = session?.turn
     if (session === undefined || turn === undefined) return
     enqueue(session, "after-tool", {

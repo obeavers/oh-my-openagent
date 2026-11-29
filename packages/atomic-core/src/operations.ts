@@ -52,6 +52,7 @@ export function createAtomicOperations(options: OperationsOptions) {
           case "diff": return client.diff(call)
           case "log": return client.log({ ...call, limit: args.limit })
           case "change": return client.change({ ...call, hash: args.change_hash })
+          case "candidates": return client.triageCandidates({ ...call, view: args.view, into: args.into })
           default: { const unreachable: never = args; return unreachable }
         }
       }
@@ -60,7 +61,10 @@ export function createAtomicOperations(options: OperationsOptions) {
         const { limit, operation } = args
         switch (operation) {
           case "search": return client.querySearch({ ...call, query: args.query, limit })
-          case "code": return client.queryCode({ ...call, pattern: args.query, limit })
+          case "code": return client.queryCode({
+            ...call, pattern: args.query, limit,
+            pathFilter: args.path_filter, fileType: args.file_type, caseInsensitive: args.case_insensitive,
+          })
           case "entities": return (await client.queryEntities({ ...call, filePath: args.file_path })).slice(0, limit)
           case "neighbors": {
             const graph = await client.queryNeighbors({ ...call, nodeId: args.node_id })
@@ -115,6 +119,9 @@ export function createAtomicOperations(options: OperationsOptions) {
       }
       case "atomic_memory": {
         const args = parse(tool, inputs.atomic_memory, input)
+        if (args.operation === "list") return client.memoryList({ ...call, limit: args.limit })
+        if (args.operation === "show") return client.memoryShow({ ...call, id: args.memory_id })
+        if (args.operation === "verify") return client.memoryVerify({ ...call, id: args.memory_id })
         return serialize(async () => {
           const memory = await mutate(() => client.memoryNew({
             ...call, kind: args.kind, text: args.text, derivedFrom: args.derived_from, about: args.about,

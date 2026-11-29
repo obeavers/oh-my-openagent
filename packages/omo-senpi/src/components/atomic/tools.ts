@@ -1,5 +1,5 @@
 import { Type, type TProperties } from "@sinclair/typebox"
-import { AtomicError, type AtomicContextScope, type createAtomicOperations } from "@oh-my-opencode/atomic-core"
+import { AtomicError, atomicOperationMutates, type AtomicContextScope, type createAtomicOperations } from "@oh-my-opencode/atomic-core"
 import type { SenpiExtensionAPI } from "../../extension/types"
 
 const text = Type.String({ minLength: 1 })
@@ -10,11 +10,13 @@ const shape = <T extends TProperties>(value: T) =>
 
 const tools = {
   atomic_vcs: {
-    description: "Inspect Atomic repository status, diff, log or a recorded change.",
+    description: "Inspect Atomic status, diff, log, a recorded change with its provenance, or a view's review candidates.",
     parameters: shape({
-      operation: operation("status", "diff", "log", "change"),
+      operation: operation("status", "diff", "log", "change", "candidates"),
       limit,
       change_hash: Type.Optional(text),
+      view: Type.Optional(text),
+      into: Type.Optional(text),
     }),
   },
   atomic_query: {
@@ -25,6 +27,9 @@ const tools = {
       file_path: Type.Optional(text),
       node_id: Type.Optional(text),
       limit,
+      path_filter: Type.Optional(text),
+      file_type: Type.Optional(text),
+      case_insensitive: Type.Optional(Type.Boolean()),
     }),
   },
   atomic_context: {
@@ -53,10 +58,13 @@ const tools = {
     sequential: true,
   },
   atomic_memory: {
-    description: "Create, attest and validate a source-linked Atomic memory.",
+    description: "Create, attest and validate a source-linked Atomic memory, or list, show or verify existing ones.",
     parameters: shape({
-      kind: operation("decision", "lesson", "constraint", "preference", "context"),
-      text,
+      operation: Type.Optional(operation("new", "list", "show", "verify")),
+      memory_id: Type.Optional(text),
+      limit,
+      kind: Type.Optional(operation("decision", "lesson", "constraint", "preference", "context")),
+      text: Type.Optional(text),
       derived_from: Type.Optional(Type.Array(text)),
       about: Type.Optional(Type.Array(text)),
     }),
@@ -73,7 +81,7 @@ export function registerAtomicTools(pi: SenpiExtensionAPI, session: {
   readonly saveAssignment: (intentId: string) => void
 }): void {
   for (const [name, tool] of Object.entries(tools)) {
-    if (session.mutationRefusal !== undefined && (name === "atomic_memory" || name === "atomic_sync")) continue
+    if (session.mutationRefusal !== undefined && name === "atomic_sync") continue
     pi.registerTool({
       name,
       label: name,
@@ -82,9 +90,7 @@ export function registerAtomicTools(pi: SenpiExtensionAPI, session: {
       ...("sequential" in tool ? { executionMode: "sequential" } : {}),
       async execute(_id: string, input: unknown, signal: AbortSignal | undefined, _update: unknown, eventCtx: unknown) {
         try {
-          if (session.mutationRefusal !== undefined && name === "atomic_intent" &&
-            (typeof input !== "object" || input === null || !("operation" in input) ||
-              !["list", "show", "validate"].some((operation) => operation === input.operation))) {
+          if (session.mutationRefusal !== undefined && atomicOperationMutates(name, input)) {
             throw new AtomicError(session.mutationRefusal, { operation: name, sideEffectsPossible: false })
           }
           const { operations, scope } = await session.resolve(eventCtx, signal)
