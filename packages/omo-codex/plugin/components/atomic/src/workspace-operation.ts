@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto"
 import { readFile, realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import * as z from "zod"
 import {
   AtomicError,
@@ -20,7 +19,7 @@ import {
   readLaunchReceipt,
   recordManagedHook,
 } from "./managed-recording"
-import type { CodexBackendInvocation } from "./runtime-probe"
+import { codexAtomicCliPath, type CodexBackendInvocation } from "./runtime-probe"
 import { runAtomicHook } from "./runtime"
 import { ownsWorkspaceSession, workspaceOwnerSession } from "./workspace-owner"
 
@@ -155,7 +154,7 @@ export async function runWorkspace(
   }
   if (!recorderEligible) throw capability("An exclusive OmO recorder is required for Codex Atomic isolation.")
   const nonce = randomUUID()
-  const bundle = fileURLToPath(import.meta.url)
+  const bundle = codexAtomicCliPath()
   const inventory = startManagedCodex({ cwd: repository, nonce, bundle })
   try {
     await inventory.initialize()

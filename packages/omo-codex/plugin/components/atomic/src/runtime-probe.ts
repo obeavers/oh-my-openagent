@@ -1,3 +1,4 @@
+import { basename } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { connectAtomicBackend, type AtomicBackend } from "../../../../../atomic-broker/src/index"
@@ -6,6 +7,12 @@ import { resolveOmoProfileName, type ResolvedOmoAtomicPolicy } from "../../../..
 
 export function codexAtomicEnvironment(): Readonly<Record<string, string>> {
   return atomicEnvironment(process.env)
+}
+
+/** The bundled `dist/cli.js`, whether this module runs inside that bundle or from `src/`. */
+export function codexAtomicCliPath(): string {
+  const here = fileURLToPath(import.meta.url)
+  return basename(here) === "cli.js" ? here : fileURLToPath(new URL("../dist/cli.js", import.meta.url))
 }
 
 export function probeCodexAtomic(cwd: string, policy: ResolvedOmoAtomicPolicy, signal?: AbortSignal) {
@@ -44,7 +51,7 @@ export function codexBackendInvocation(connect: typeof connectAtomicBackend = co
           readyTimeoutMs: 1500,
           daemon: {
             executable: process.execPath,
-            args: [fileURLToPath(import.meta.url), "broker", "daemon", ...(profile ? [`--profile=${profile}`] : [])],
+            args: [codexAtomicCliPath(), "broker", "daemon", ...(profile ? [`--profile=${profile}`] : [])],
           },
         }).then(
           (resolved) => {
