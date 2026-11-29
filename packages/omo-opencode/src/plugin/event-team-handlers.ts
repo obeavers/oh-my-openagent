@@ -24,7 +24,9 @@ export function createEventTeamHandlers(args: {
   const teamMemberErrorHandler = teamModeConfig
     ? createTeamMemberErrorHandler(teamModeConfig, { client: args.pluginContext.client })
     : undefined
-  const teamMemberStatusHandler = teamModeConfig ? createTeamMemberStatusHandler(teamModeConfig) : undefined
+  const teamMemberStatusHandler = teamModeConfig
+    ? createTeamMemberStatusHandler(teamModeConfig, args.managers.atomicTeamWorkspaces)
+    : undefined
   const teamIdleWakeHint = teamModeConfig
     ? createTeamIdleWakeHint(
         {

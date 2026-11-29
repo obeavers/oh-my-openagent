@@ -85,6 +85,28 @@ test("deduplicates native dispatch and keeps out-of-order results incomplete", a
   expect(remaining).toEqual([])
 })
 
+test("splits a parent harness turn before a child without losing the following parent edit", async () => {
+  // given
+  const { coordinator, requests } = setup()
+  coordinator.open(session)
+  coordinator.enqueue(session, { ...base, verb: "session-start" })
+  coordinator.enqueue(session, { ...base, verb: "user-prompt" })
+  // when
+  expect(await coordinator.settleParent(session)).toBe(true)
+  coordinator.enqueue(session, { ...base, verb: "before-tool", toolCallId: "second" })
+  coordinator.enqueue(session, { ...base, verb: "stop" })
+  await coordinator.drain()
+  // then
+  expect(requests.map(({ args }) => args[3])).toEqual([
+    "session-start",
+    "user-prompt",
+    "stop",
+    "user-prompt",
+    "before-tool",
+    "stop",
+  ])
+})
+
 test("ignores late results from retired generations without reactivating them", async () => {
   // given
   const { coordinator, requests } = setup()

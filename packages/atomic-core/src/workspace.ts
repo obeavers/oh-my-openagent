@@ -3,16 +3,17 @@ import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identi
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import type { AtomicRecordingLock } from "./recording"
 import { createAtomicMutationLock } from "./mutation-lock"
+import { createRunView, integrateRunChild, type RunBinding } from "./run-view"
 import { promoteWorkspace } from "./promotion"
 import type { AtomicReadyProbe } from "./probe"
 import { adoptWorkspace, type AtomicWorkspaceAdoption } from "./workspace-adoption"
 import { allocateWorkspace, type AtomicWorkspaceRequest } from "./workspace-allocation"
 import { workspaceLeases } from "./workspace-leases"
 import { endWorkspaceLifecycle, workspaceLifecycle } from "./workspace-lifecycle"
-import { markWorkspace, verifiedSandbox, workspaceOwner } from "./workspace-owner"
+import { markWorkspace, resolveAtomicWorkspaceCheckout, verifiedSandbox, workspaceOwner } from "./workspace-owner"
 import { workspaceError, workspaceRoots } from "./workspace-paths"
 import { prepareSandboxHandoff } from "./workspace-sandbox-handoff"
-import { stoppedSourceProjection } from "./workspace-snapshot"
+import { stoppedSourceProjection, verifyChildDeletions } from "./workspace-snapshot"
 import { openWorkspaceStore } from "./workspace-store"
 import { sweepWorkspace } from "./workspace-sweep"
 
@@ -26,6 +27,8 @@ export type AtomicWorkspaceOptions = {
   }) => boolean | Promise<boolean>
   readonly invalidateContext: (repository: string) => void
   readonly warn: (message: string) => void
+  readonly flushParent?: (sessionId: string) => Promise<boolean>
+  readonly settleParent?: (scope: { cwd: string; sessionId: string; untracked: readonly string[] }) => Promise<boolean>
   readonly ownerProbe?: OwnerProbe
   readonly isolation?: OmoAtomicSettings["isolation"]
 }
@@ -78,6 +81,43 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     }
   }
 
+  const settlingParents = new Map<string, Promise<void>>()
+  function settleParent(cwd: string, sessionId: string) {
+    const key = JSON.stringify([cwd, sessionId])
+    const pending = settlingParents.get(key)
+    if (pending) return pending
+    const settle = settleParentOnce(cwd, sessionId).finally(() => settlingParents.delete(key))
+    settlingParents.set(key, settle)
+    return settle
+  }
+  async function settleParentOnce(cwd: string, sessionId: string) {
+    if (!options.settleParent) return
+    if (options.flushParent && !(await options.flushParent(sessionId)))
+      throw workspaceError(
+        "recording_owner_conflict",
+        "parent settle",
+        "Parent recorder could not flush before admission.",
+      )
+    const source = await client.status({ cwd })
+    if (source.repository_root !== repository)
+      throw workspaceError("ownership_mismatch", "parent settle", "Not the canonical checkout.")
+    if (!source.clean || source.entries.length) {
+      await healthy({ cwd, sessionId })
+      if (
+        !(await options.settleParent({
+          cwd,
+          sessionId,
+          untracked: source.entries.filter((entry) => entry.code === "?").map((entry) => entry.path),
+        }))
+      )
+        throw workspaceError(
+          "recording_owner_conflict",
+          "parent settle",
+          "No active parent recording turn could be settled.",
+        )
+    }
+  }
+
   const leases = workspaceLeases({
     client,
     store,
@@ -105,7 +145,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
       return { descriptor: item, stoppedSource: await stoppedSourceProjection(client, item, status) }
     })
     if (descriptor.lifecycle_ended) return descriptor
-    await endWorkspaceLifecycle(client, descriptor)
+    const lifecycleReceipt = await endWorkspaceLifecycle(client, descriptor)
     return locked(async () => {
       const current = await store.load(id)
       if ((await workspaceLifecycle(client, current)) !== undefined) {
@@ -120,6 +160,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
         ...current,
         phase: "stopped",
         lifecycle_ended: true,
+        lifecycle_receipt: lifecycleReceipt,
         owner: { host: current.owner.host },
         stopped_source: stoppedSource,
       } as const
@@ -164,6 +205,15 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     const release = await acquire(request)
     try {
       await verifyNoInterruptedInsert()
+      if (
+        request.checkout !== repository &&
+        (request.recordingVerb === "stop" || request.recordingVerb === "session-end")
+      ) {
+        const descriptor = await resolveAtomicWorkspaceCheckout({ client, home, checkout: request.checkout })
+        if (!descriptor)
+          throw workspaceError("ownership_mismatch", "child settle", "Child no longer owns its recording checkout.")
+        await verifyChildDeletions(client, descriptor)
+      }
       return release
     } catch (error) {
       release()
@@ -173,10 +223,33 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
   return {
     load: store.load,
     acquireRecordingLock: recordingLock,
-    prepare(request: AtomicWorkspaceRequest) {
+    createRun(request: RunBinding) {
+      admission()
+      return track(async () => {
+        await settleParent(request.cwd, request.sessionId)
+        return locked(async () => {
+          await healthy({ cwd: request.cwd, sessionId: request.sessionId })
+          await verifyNoInterruptedInsert()
+          return createRunView(client, store, request)
+        })
+      })
+    },
+    integrate(id: string) {
       admission()
       return track(() =>
         locked(async () => {
+          await verifyNoInterruptedInsert()
+          const descriptor = await integrateRunChild(client, store, await store.load(id))
+          options.invalidateContext(repository)
+          return descriptor
+        }),
+      )
+    },
+    prepare(request: AtomicWorkspaceRequest) {
+      admission()
+      return track(async () => {
+        await settleParent(request.cwd, request.recorderSessionId ?? request.sessionId)
+        return locked(async () => {
           await healthy({ cwd: request.cwd, sessionId: request.recorderSessionId ?? request.sessionId })
           await verifyNoInterruptedInsert()
           const handoff = await prepareSandboxHandoff(client, options.isolation, request.handoff)
@@ -195,8 +268,8 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
           leases.schedule(result.descriptor.workspace_id, request.leaseSeconds)
           const artifact = await handoff?.(result.descriptor)
           return artifact === undefined ? result : { ...result, handoff: artifact }
-        }),
-      )
+        })
+      })
     },
     adopt(id: string, request: AtomicWorkspaceAdoption) {
       admission()

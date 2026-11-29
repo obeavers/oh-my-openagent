@@ -43,7 +43,9 @@ export async function endWorkspaceLifecycle(client: AtomicClient, descriptor: At
     throw workspaceError("operation_indeterminate", "lifecycle end", "The lifecycle has no verifiable end receipt.")
   }
   const ended = await client[workspaceCommands].lifecycleEnd({ cwd: descriptor.repository_root, run: run.run_id })
-  if (!lifecycleMatches(ended, descriptor) || ended.run_id !== run.run_id) {
+  if (!lifecycleMatches(ended.lifecycle, descriptor) || ended.lifecycle.run_id !== run.run_id) {
     throw workspaceError("operation_indeterminate", "lifecycle end", "Unexpected lifecycle end receipt.", true)
   }
+  const { sessions, change_hashes, views } = ended
+  return { sessions, change_hashes, views }
 }

@@ -14,7 +14,7 @@ export async function readWorkspaceFile(path: string): Promise<string> {
   return file.readFile("utf8")
 }
 
-async function writeDurable(path: string, data: unknown) {
+export async function writeDurable(path: string, data: unknown) {
   const temporary = `${path}.${randomUUID()}.tmp`
   const dir = join(path, "..")
   try {

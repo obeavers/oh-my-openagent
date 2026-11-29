@@ -208,6 +208,7 @@ const RuntimeStateTmuxLayoutSchema = z
   .strict()
 
 export const RuntimeStateSchema = z.object({
+  atomic_run_view: z.string().optional(),
   intent_id: z.string().optional(),
   version: z.literal(1),
   teamRunId: z.string().uuid(),

@@ -97,6 +97,9 @@ export function createOpenCodeAtomicHooks(options: {
                 cwd,
               }),
             )
+            runtime.bindParentRecorder?.((scope) =>
+              coordinator.settleParent({ repository: runtime.ready.repositoryRoot, ...scope }),
+            )
             return coordinator
           })
           .catch((error: unknown) => {

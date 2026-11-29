@@ -1,5 +1,6 @@
 import * as z from "zod"
 import { AtomicAgentStatusSchema, AtomicFileSnapshotSchema, AtomicLifecycleStatusSchema } from "./agent"
+import { LifecycleReceiptSchema } from "../workspace-descriptor"
 import { parseShortConflicts } from "./conflicts"
 import {
   AtomicPublicationReportSchema,
@@ -29,7 +30,7 @@ export const LifecycleRunSchema = z.object({
   owner_agent: z.string(),
   owner_session_id: z.string(),
   executor_agent: z.string().nullable(),
-  work_item_id: z.string().nullable(),
+  work_item_id: z.string().nullish(),
   view: z.string().nullable(),
   workdir: z.string(),
   expires_at: z.number(),
@@ -42,7 +43,7 @@ const contracts022 = {
   fileSnapshot: AtomicFileSnapshotSchema,
   lifecycleStatus: AtomicLifecycleStatusSchema,
   lifecycleRun: LifecycleRunSchema,
-  lifecycleEnd: z.object({ ended: z.literal(true), lifecycle: LifecycleRunSchema }),
+  lifecycleEnd: LifecycleReceiptSchema.extend({ ended: z.literal(true), lifecycle: LifecycleRunSchema }),
   change: AtomicChangeSchema,
   diff: AtomicDiffSchema,
   log: AtomicLogSchema,

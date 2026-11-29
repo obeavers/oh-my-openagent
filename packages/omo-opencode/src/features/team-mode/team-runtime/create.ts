@@ -125,7 +125,7 @@ function buildMemberPrompt(
   if (resource.atomic_workspace) {
     promptLines.push(
       `Atomic workspace: ${resource.atomic_workspace.workspace_id}`,
-      `Work intent: ${resource.atomic_workspace.work_item}. On an intent task, add an exact ::file-ref{path=...} for every file you change, then run atomic_sync.`,
+      `Inherited work intent: ${resource.atomic_workspace.work_item}. Leave the intent file unchanged; the lead updates its file references after integration.`,
     )
   } else if (resource.worktreePath) promptLines.push(`Worktree: ${resource.worktreePath}`)
   if (member.prompt) promptLines.push(member.prompt)
@@ -224,6 +224,14 @@ export async function createTeamRun(
   let createdLayout = false
 
   try {
+    if (isolation?.kind === "atomic") {
+      const view = await isolation.createRun(runtimeState.teamRunId)
+      runtimeState = await transitionRuntimeState(
+        runtimeState.teamRunId,
+        (state) => ({ ...state, atomic_run_view: view }),
+        config,
+      )
+    }
     let nextMemberIndex = 0
     let failure: Error | undefined
     const workerCount = Math.min(config.max_parallel_members, spec.members.length)
@@ -246,7 +254,7 @@ export async function createTeamRun(
             const reusedLead = reusesCallerLeadSession && member.name === spec.leadAgentId
             let cwd: string | undefined
             if (member.worktreePath && !reusedLead && isolation?.kind === "atomic") {
-              const prepared = await isolation.prepare()
+              const prepared = await isolation.prepare(runtimeState.teamRunId)
               resource.atomic_workspace = prepared.descriptor
               cwd = prepared.cwd
               await updateMemberInRuntimeState(

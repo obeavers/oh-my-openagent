@@ -79,7 +79,7 @@ export async function sweepWorkspace(
       return retain("view_changed")
     }
     const target = await viewSnapshot(client, cwd, descriptor.target_view)
-    if (descriptor.promoted_generation !== source.state) {
+    if ((descriptor.integrated_generation ?? descriptor.promoted_generation) !== source.state) {
       if (source.state !== descriptor.base_state) return retain("unpromoted_changes")
     } else {
       const targetHashes = new Set(target.hashes)

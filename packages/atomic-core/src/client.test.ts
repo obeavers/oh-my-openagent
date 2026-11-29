@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import lifecycleEnd from "./__fixtures__/0.22.1/lifecycle-end.json"
+import { workspaceCommands } from "./client-workspace"
 
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
 import { AtomicQueryPlanInputSchema, AtomicSignedProvenanceSchema } from "./contracts"
@@ -70,6 +72,17 @@ async function rejection(promise: Promise<unknown>): Promise<AtomicError> {
   if (!(error instanceof AtomicError)) throw new Error(`expected an AtomicError, got ${String(error)}`)
   return error
 }
+
+test("parses the 0.22.1 multi-session lifecycle receipt without losing change hashes", async () => {
+  // given
+  const { client } = clientReplaying(exited(JSON.stringify(lifecycleEnd)))
+  // when
+  const receipt = await client[workspaceCommands].lifecycleEnd({ ...call, run: lifecycleEnd.lifecycle.run_id })
+  // then
+  expect(receipt.sessions).toHaveLength(2)
+  expect(receipt.change_hashes).toEqual(receipt.sessions.flatMap((session) => session.change_hashes))
+  expect(receipt.views).toEqual(["receipt-child"])
+})
 
 type ReadCase = {
   readonly name: string

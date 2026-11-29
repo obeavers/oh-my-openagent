@@ -43,6 +43,8 @@ const helpProbes = {
   intent_update: ["intent update", "--status"],
   intent_attest: ["intent attest", "<ID>"],
   vault_goal_start: ["vault goal start", "--name", "--intent"],
+  add_files: ["add", "[FILES]..."],
+  view_switch_force: ["view switch", "--force"],
 } as const
 
 const capabilityNames = [

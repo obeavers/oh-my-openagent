@@ -21,6 +21,7 @@ export type AtomicRecordingEvent = {
   readonly turnId?: string
   readonly toolCallId?: string
   readonly synthetic?: boolean
+  readonly settleUntracked?: readonly string[]
   readonly internal?: boolean
 }
 

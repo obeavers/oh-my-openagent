@@ -208,6 +208,8 @@ export async function registerAtomicRuntime(
       authorization: canonical === undefined ? ready : { ...ready, repositoryRoot: canonical },
       isolation: settings.isolation,
       home,
+      flushParent: async (sessionId) => recorder?.flushParent(sessionId) ?? false,
+      settleParent: async (scope) => recorder?.settleParent({ repository, ...scope }) ?? false,
       recorderHealthy: async ({ sessionId, cwd, workspaceId }) => {
         if (owner !== "omo" && owner !== "external") return false
         const healthy =

@@ -75,6 +75,10 @@ export async function createTeam(
     intentId,
   )
   const teamRunId = runtimeState.teamRunId
+  if (isolate) {
+    const view = await deps.manager.startAtomicRun?.(deps.leadSessionId, teamRunId, "teams")
+    if (view) await transitionRuntimeState(teamRunId, (state) => ({ ...state, atomic_run_view: view }), config)
+  }
   await ensureTeamRuntimeDirs(
     deps.stateDir,
     teamRunId,

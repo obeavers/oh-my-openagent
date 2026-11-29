@@ -52,6 +52,7 @@
     "packages/atomic-core/src/recording-session.ts",
     "packages/atomic-core/src/recording-usage.ts",
     "packages/atomic-core/src/recording.ts",
+    "packages/atomic-core/src/run-view.ts",
     "packages/atomic-core/src/skill.ts",
     "packages/atomic-core/src/sqlite.ts",
     "packages/atomic-core/src/why-injector.ts",

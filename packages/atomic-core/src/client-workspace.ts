@@ -1,4 +1,5 @@
 import * as z from "zod"
+import { requireRepositoryRelativePath } from "./client-runner"
 import type { AtomicCallOptions, AtomicCommand, AtomicRunner } from "./client-runner"
 import { parseJsonContract } from "./contracts"
 import type { AtomicContracts } from "./contracts/families"
@@ -33,11 +34,30 @@ export function createWorkspaceCommands(
   ) => run({ ...command, mutation: true, timeoutMs: 30_000 }, call)
 
   return {
+    async stageParentFiles(call: AtomicCallOptions & { files: readonly string[] }) {
+      await mutate(call, {
+        operation: "stage parent files",
+        capability: "add_files",
+        args: ["add", "--", ...call.files.map((path) => requireRepositoryRelativePath(path, "stage parent files"))],
+      })
+    },
     async sandboxCreate(call: View & { readonly destination: string; readonly source: string }) {
       await mutate(call, {
         operation: "sandbox create",
         capability: "sandbox_create",
         args: ["sandbox", "create", `--dest=${call.destination}`, `--from=${call.source}`, "--", call.view],
+      })
+    },
+    async rematerializeNewSandbox(call: View & { lead: string }) {
+      await mutate(call, {
+        operation: "reset new sandbox projection",
+        capability: "view_switch_force",
+        args: ["view", "switch", "--force", "--", call.lead],
+      })
+      await mutate(call, {
+        operation: "materialize child projection",
+        capability: "sandbox_view_release",
+        args: ["view", "switch", "--", call.view],
       })
     },
     async viewDelete(call: View) {
@@ -91,7 +111,7 @@ export function createWorkspaceCommands(
         capability: "lifecycle_end",
         args: ["agent", "lifecycle", "end", "--json", `--run-id=${call.run}`],
       })
-      return parseJsonContract(contracts.lifecycleEnd, stdout, { operation, sideEffectsPossible: true }).lifecycle
+      return parseJsonContract(contracts.lifecycleEnd, stdout, { operation, sideEffectsPossible: true })
     },
     async insertPreview(call: Transfer) {
       return read(call, "insert preview", ["insert", "preview", `--to-view=${call.target}`, "--", call.view])

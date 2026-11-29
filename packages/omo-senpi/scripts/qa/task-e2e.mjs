@@ -241,8 +241,14 @@ async function main() {
   const pids = []
   const sandboxes = []
   try {
-    sandboxes.push(await runMainFlow(senpiBin, checks, capture, pids))
-    if (process.env.TASK_E2E_SCOPE !== "task-output") {
+    if (process.env.TASK_E2E_SCOPE === "atomic-receipt") {
+      const { runAtomicReceipt } = await import("./task-e2e-atomic-receipt.mjs")
+      const scenario = seedScenario(SYNC_SCRIPT)
+      sandboxes.push(scenario.sandbox)
+      capture.atomicReceipt = runAtomicReceipt({ scenario, senpiBin, driveSenpi, env: taskParentEnv(scenario), pids })
+      checks.child_lifecycle_receipt = capture.atomicReceipt.verified ? "PASS" : "FAIL"
+    } else sandboxes.push(await runMainFlow(senpiBin, checks, capture, pids))
+    if (!["atomic-receipt", "task-output"].includes(process.env.TASK_E2E_SCOPE)) {
       for (const runner of [runBatchFlow, runSyncFlow, runNegativeFlow]) {
         sandboxes.push(runner(senpiBin, checks, capture, pids))
       }
@@ -280,6 +286,7 @@ async function main() {
     sandboxAgentDirs: sandboxes.map((sandbox) => sandbox.agentDir),
     sandboxCwds: sandboxes.map((sandbox) => sandbox.cwd),
     sandboxTokens,
+    ...(capture.atomicReceipt ? { atomicReceipt: capture.atomicReceipt } : {}),
     markerChildExtensions: capture.markerCount,
     mainTaskId: capture.mainTaskId,
     mainSignatures: capture.mainSignatures,
@@ -294,6 +301,9 @@ async function main() {
 
 function evidenceReceipt(payload) {
   return {
+    ...(payload.atomicReceipt
+      ? { atomicReceipt: payload.atomicReceipt, sandboxAgentDirs: payload.sandboxAgentDirs }
+      : {}),
     result: payload.result,
     checks: payload.checks,
     leakedPids: payload.leakedPids,

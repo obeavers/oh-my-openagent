@@ -21,7 +21,12 @@ export type AtomicVcsOperations = {
   status(call: AtomicCallOptions): Promise<AtomicStatus>
   diff(call: AtomicCallOptions): Promise<AtomicDiff>
   log(
-    call: AtomicCallOptions & { readonly limit?: number; readonly view?: string; readonly all?: boolean },
+    call: AtomicCallOptions & {
+      readonly limit?: number
+      readonly view?: string
+      readonly all?: boolean
+      readonly path?: string
+    },
   ): Promise<readonly AtomicLogEntry[]>
   change(call: AtomicCallOptions & { readonly hash: string }): Promise<AtomicChange>
   blame(call: AtomicCallOptions & { readonly path: string }): Promise<AtomicBlameLine[]>
@@ -54,7 +59,8 @@ export function createVcsOperations(run: AtomicRunner, contracts: AtomicContract
     async log(call) {
       const count = call.limit === undefined ? [] : [`--count=${call.limit}`]
       const view = call.view === undefined ? [] : [`--view=${call.view}`]
-      const args = ["log", "--format", "json", ...count, ...view, ...(call.all ? ["--all"] : [])]
+      const path = call.path === undefined ? [] : [`--path=${requireRepositoryRelativePath(call.path, "log")}`]
+      const args = ["log", "--format", "json", ...count, ...view, ...path, ...(call.all ? ["--all"] : [])]
       const stdout = await run({ operation: "log", args, mutation: false }, call)
       return parseJsonContract(contracts.log, stdout, { operation: "log", ...READ })
     },
