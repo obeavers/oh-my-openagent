@@ -80,13 +80,18 @@ export async function selectAtomicTransport(
     if (found.service.kind === "unavailable") return fallback(found.service.reason)
     const { environment } = found.service
     const transport = createReactorTransport(request.binding, environment)
+    // Hooks record through the service's provenance area, where every routed hook failed in gate G2, so the
+    // service must answer a provenance read as well as a repository read before any hook is routed to it.
     const reason = await mismatch({
       subject: "the Atomic service",
-      operation: "status",
+      operation: "status and the provenance summary",
       cli: clientOf(cli),
       candidate: clientOf(transport),
-      read: (client) => client.status(call),
-      facts: (status) => [status.repository_root, status.view, status.state],
+      read: async (client) => {
+        const status = await client.status(call)
+        return { status, provenance: await client.attestSummary({ ...call, view: status.view }) }
+      },
+      facts: ({ status, provenance }) => [status.repository_root, status.view, status.state, provenance],
     })
     if (reason !== undefined) return fallback(reason)
     const detail = boundedText(found.service.detail)

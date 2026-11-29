@@ -149,7 +149,7 @@ Use `omo/retire` on the authenticated connection, or send SIGTERM to the verifie
 | Value | What the broker does | Used only when |
 |---|---|---|
 | `cli` (default) | Spawns the `atomic` executable for every command | Always |
-| `reactor` | Spawns the same executable with `ATOMIC_SERVICE=reactor`, so Atomic routes each command through its `atomicd` service | `atomicd` is found (`ATOMIC_DAEMON_BIN`, else PATH outside the repository, else a live service socket) and the service answers `status` exactly as the CLI does |
+| `reactor` | Spawns the same executable with `ATOMIC_SERVICE=reactor`, so Atomic routes each command through its `atomicd` service | `atomicd` is found (`ATOMIC_DAEMON_BIN`, else PATH outside the repository, else a live service socket) and the service answers `status` and the provenance summary exactly as the CLI does. Hooks record through that provenance area, so no hook is routed to a service that cannot serve it |
 | `napi` | Loads `libatomic` from the runtime directory of the `atomic` executable and answers `query plan` inside the broker process. Every other command still goes through the CLI | `libatomic-runtime.json` matches the executable's release, platform and checksums, the library loads, and it answers a probe plan exactly as the CLI does |
 
 A choice that fails its check falls back to `cli`, and the broker keeps running. Doctor prints the outcome on one line:

@@ -95,7 +95,7 @@ describe("transport selection", () => {
     expect(replay.requests.filter(routed)).toEqual([])
   })
 
-  test("#given reactor is requested and the service answers status like the CLI #when selected #then every later command is routed to the service", async () => {
+  test("#given reactor is requested and the service answers the repository and provenance reads like the CLI #when selected #then every later command is routed to the service", async () => {
     // given
     const paths = layout({ atomicd: true })
     const replay = replayCli()
@@ -118,18 +118,37 @@ describe("transport selection", () => {
   })
 
   test.each([
-    ["cannot start the service", () => exited("", 128, ROUTING_FAILURE), "reactor service routing failed"],
     [
-      "reports another view",
+      "status cannot start the service",
+      "status",
+      () => exited("", 128, ROUTING_FAILURE),
+      "reactor service routing failed",
+    ],
+    [
+      "status reports another view",
+      "status",
       () => exited(cliCapture("status-json.txt").replace("lingering-forest-6f46", "another-view")),
-      "answered status differently",
+      "answered status and the provenance summary differently",
+    ],
+    [
+      "provenance read fails although status answers",
+      "agent",
+      () =>
+        exited("", 128, "✗ Internal error: provenance journal unavailable: the atomic daemon could not be started\n"),
+      "did not answer status and the provenance summary: command_failed: ✗ Internal error: provenance journal unavailable",
+    ],
+    [
+      "provenance read reports other authorship",
+      "agent",
+      () => exited(cliCapture("agent-attest-pending.txt").replace("50%", "100%")),
+      "answered status and the provenance summary differently",
     ],
   ])(
-    "#given reactor is requested and the routed status %s #when selected #then the CLI transport stays with that reason",
-    async (_name, outcome, reason) => {
+    "#given reactor is requested and the routed %s #when selected #then the CLI transport stays with that reason and nothing else is routed",
+    async (_name, command, outcome, reason) => {
       // given
       const paths = layout({ atomicd: true })
-      const replay = replayCli((request) => (routed(request) ? outcome() : undefined))
+      const replay = replayCli((request) => (routed(request) && request.args[0] === command ? outcome() : undefined))
 
       // when
       const { transport, selection, client } = await select("reactor", paths, replay)

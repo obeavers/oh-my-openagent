@@ -12,6 +12,7 @@ const CAPTURE_BY_COMMAND: Readonly<Record<string, string>> = {
   status: "status-json.txt",
   "identity whoami": "identity-whoami.txt",
   "agent status": "agent-status-json.txt",
+  "agent attest": "agent-attest-pending.txt",
   "view list": "view-list-json.txt",
   "query plan": "query-plan.json",
 }
