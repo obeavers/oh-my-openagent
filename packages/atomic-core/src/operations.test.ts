@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
 import { createAtomicClient } from "./client"
 import { createAtomicContextService } from "./context"
+import { atomicOperationMutates } from "./operation-input"
 import { createAtomicOperations } from "./operations"
 import type { AtomicSpawnRequest } from "./process"
 
@@ -139,8 +140,48 @@ test("validates the newly attested memory and sync refreshes a previously cached
   expect(requests.at(-1)?.args.at(-1)).toBe(memoryId)
 })
 
+test("memory reads neither serialize behind mutations nor invalidate cached context", async () => {
+  // given
+  const { execute, requests } = setup(({ args }) =>
+    args[0] === "vault" ? exited(readFixture("vault-context-json.txt")) :
+      args[1] === "list" ? exited(readFixture("memory-list-json.txt")) :
+        args[1] === "show" ? exited(readFixture("memory-show-json.txt")) : exited(readFixture("memory-verify.txt")))
+  await execute("atomic_context", {})
+  // when
+  const listed = await execute("atomic_memory", { operation: "list" })
+  const shown = await execute("atomic_memory", { operation: "show", memory_id: memoryId })
+  const verified = await execute("atomic_memory", { operation: "verify", memory_id: memoryId })
+  await execute("atomic_context", {})
+  // then
+  expect(listed).toEqual(JSON.parse(readFixture("memory-list-json.txt")))
+  expect(shown).toMatchObject({ memoryKind: "constraint", status: "active" })
+  expect(verified).toMatchObject({ id: memoryId })
+  expect(requests.map(({ args }) => args.slice(0, 2))).toEqual([
+    ["vault", "context"], ["memory", "list"], ["memory", "show"], ["memory", "verify"],
+  ])
+})
+
+test.each([
+  ["atomic_memory", { kind: "decision", text: "x" }, true],
+  ["atomic_memory", { operation: "new", kind: "decision", text: "x" }, true],
+  ["atomic_memory", { operation: "list" }, false],
+  ["atomic_memory", { operation: "verify", memory_id: "m" }, false],
+  ["atomic_intent", { operation: "show", intent_id: "i" }, false],
+  ["atomic_intent", { operation: "attest", intent_id: "i" }, true],
+  ["atomic_intent", { title: "no operation" }, true],
+  ["atomic_sync", {}, true],
+  ["atomic_vcs", { operation: "candidates" }, false],
+] as const)("classifies %s %j as mutating=%s", (tool, input, mutates) => {
+  expect(atomicOperationMutates(tool, input)).toBe(mutates)
+})
+
 test.each([
   ["atomic_vcs", { operation: "record" }],
+  ["atomic_vcs", { operation: "candidates", into: "--all" }],
+  ["atomic_query", { operation: "code", query: "x", file_type: "--json" }],
+  ["atomic_query", { operation: "search", query: "x", path_filter: "src" }],
+  ["atomic_memory", { operation: "show" }],
+  ["atomic_memory", { operation: "list", kind: "decision" }],
   ["atomic_vcs", { operation: "add" }],
   ["atomic_vcs", { operation: "status", limit: 1 }],
   ["atomic_query", { operation: "entities", query: "needle", file_path: "source.ts" }],

@@ -22,12 +22,14 @@ export {
   type AtomicMemoryKind,
   type AtomicVersion,
 } from "./contracts"
+export { type AtomicEditedFiles, createAtomicEditedFiles } from "./edited-files"
 export { AtomicError, type AtomicErrorCode } from "./errors"
-export { atomicOperationInputs } from "./operation-input"
+export { atomicOperationInputs, atomicOperationMutates } from "./operation-input"
 export { createAtomicOperations } from "./operations"
 export { type AtomicProbe, type AtomicProbeOptions, probeAtomic } from "./probe"
 export { type AtomicSpawn, type AtomicSpawnOutcome, type AtomicSpawnRequest, spawnAtomicProcess } from "./process"
 export { type AtomicPendingRecording, type AtomicRecordingLock, createAtomicRecordingCoordinator } from "./recording"
+export { type AtomicTurnUsage, type AtomicUsageLedger, createAtomicUsageLedger } from "./recording-usage"
 export {
   type AtomicRecorderInventory,
   type AtomicRecordingAdmission,
