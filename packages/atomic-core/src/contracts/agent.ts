@@ -99,6 +99,7 @@ export const AtomicSessionLedgerSchema = z.tuple([
       session_id: z.string(),
       turn_number: z.number().int().nonnegative(),
       change_hashes: z.array(z.string()),
+      timestamp: z.number().int().nonnegative().optional(),
       plan_id: z.string().nullable().optional(),
     }),
   ),

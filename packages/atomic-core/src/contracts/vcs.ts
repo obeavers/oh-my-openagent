@@ -28,7 +28,7 @@ export const AtomicLogSchema = z.array(
 export const AtomicChangeSchema = z.object({
   hash: z.string(),
   message: z.string(),
-  authors: z.array(AuthorSchema).optional(),
+  authors: z.array(AuthorSchema.partial({ email: true })).optional(),
   timestamp: z.string(),
   dependencies: z.array(z.string()),
   hunks: z.array(z.object({ hunk_type: z.string(), path: z.string() })),

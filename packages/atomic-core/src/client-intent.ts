@@ -15,6 +15,27 @@ import { ATOMIC_VAULT_MUTATION_TIMEOUT_MS, type AtomicCallOptions, type AtomicRu
 import { runConformance } from "./client-vault"
 import { AtomicError } from "./errors"
 
+const IntentGraphSchema = z.object({
+  schema_version: z.literal(1),
+  root: z.string(),
+  nodes: z.array(
+    z.object({
+      id: z.string(),
+      types: z.array(z.string()),
+      label: z.string(),
+      metadata: z
+        .object({
+          turn_number: z.number().int().nonnegative().optional(),
+          created_at: z.string().optional(),
+        })
+        .optional(),
+    }),
+  ),
+  edges: z.array(z.object({ from_id: z.string(), to_id: z.string(), kind: z.string() })),
+})
+
+type IntentGraph = z.infer<typeof IntentGraphSchema>
+
 /** 0.22.1 intent show omits the revision; hash its canonical JSON-LD response in that case. */
 export function atomicIntentRevision(intent: AtomicIntentDocument): string {
   return intent.revision_hash ?? createHash("sha256").update(JSON.stringify(intent)).digest("hex")
@@ -44,6 +65,7 @@ export type AtomicIntentOperations = {
   activeIntentTurn(call: AtomicCallOptions & { readonly sessionId: string }): Promise<number>
   intentList(call: AtomicCallOptions): Promise<readonly AtomicIntentSummary[]>
   intentShow(call: AtomicCallOptions & { readonly id: string }): Promise<AtomicIntentDocument>
+  intentGraph(call: AtomicCallOptions & { readonly id: string }): Promise<IntentGraph>
   intentNew(
     call: AtomicCallOptions & { readonly title: string; readonly kind?: AtomicIntentKind },
   ): Promise<AtomicIntentSummary>
@@ -102,6 +124,12 @@ export function createIntentOperations(run: AtomicRunner): AtomicIntentOperation
         operation: "intent show",
         sideEffectsPossible: false,
       })
+    },
+    async intentGraph(call) {
+      const operation = "intent graph"
+      const args = ["intent", "graph", "--json", "--", call.id]
+      const stdout = await run({ operation, args, mutation: false }, call)
+      return parseJsonContract(IntentGraphSchema, stdout, { operation, sideEffectsPossible: false })
     },
     async intentNew(call) {
       const kind = call.kind === undefined ? [] : [`--kind=${call.kind}`]
