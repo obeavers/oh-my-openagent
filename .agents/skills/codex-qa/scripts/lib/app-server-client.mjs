@@ -79,7 +79,7 @@ function main() {
   ]
   const args = overrides.flatMap((o) => ["-c", o]).concat("app-server")
 
-  const child = spawn(CODEX_BIN, args, { stdio: ["pipe", "pipe", "pipe"], env: process.env })
+  const child = spawn(CODEX_BIN, args, { cwd: CWD, stdio: ["pipe", "pipe", "pipe"], env: process.env })
   let stderr = ""
   child.stderr.on("data", (c) => (stderr += c))
 
@@ -126,6 +126,9 @@ function main() {
         pluginId: run.pluginId,
         hookName: run.hookName ?? run.name,
         runId: run.id,
+        statusMessage: run.statusMessage,
+        durationMs: run.durationMs,
+        errors: run.entries?.filter((entry) => entry.kind === "error").map((entry) => entry.text),
       })
     } else if (msg.method === "item/completed") {
       const item = msg.params?.item
