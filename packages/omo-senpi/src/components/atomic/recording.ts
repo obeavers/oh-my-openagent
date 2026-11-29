@@ -20,6 +20,11 @@ import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import { readAtomicSession } from "./session"
 
 const STALE_LOCK_MS = 300_000
+// F3-Gate's paired Stop + end p99 was 2381.93 ms (2728.74 ms on rerun); 3500 ms leaves about 28% headroom.
+const ATOMIC_LANE_DRAIN_MS = 3500
+// Process quit shares 2 s across handlers; legacy memory reserves 1.5 s.
+const ATOMIC_QUIT_DRAIN_MS = 250
+
 function recordingLock(logger: ComponentLogger): AtomicRecordingLock {
   return async ({ checkout, timeoutMs, signal }) => {
     const deadline = performance.now() + timeoutMs
@@ -74,7 +79,6 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
   readonly repository: string
   readonly expectedCwd?: string
   readonly timeoutMs: number
-  readonly drainMs: number
   readonly journal: AtomicRecordingJournal
   readonly resolveOwner: (surface: Surface) => AtomicRecordingSession["owner"]
   readonly acquireLock?: AtomicRecordingLock
@@ -122,14 +126,16 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
     })
   }
 
-  async function flushSession(current: AtomicRecordingSession) {
-    const drained = await coordinator.flush(current)
-    if (!drained || options.receipt === undefined) return
+  async function issueReceipt(current: AtomicRecordingSession, signal?: AbortSignal) {
     try {
-      await options.receipt.issue(current.sessionId)
+      await options.receipt?.issue(current.sessionId, signal)
     } catch (error) {
-      options.logger.warn("Atomic member recording receipt unavailable", { error: String(error) })
+      if (!signal?.aborted) options.logger.warn("Atomic member recording receipt unavailable", { error: String(error) })
     }
+  }
+
+  async function flushSession(current: AtomicRecordingSession) {
+    if (await coordinator.flush(current)) await issueReceipt(current)
   }
 
   pi.on("session_start", (event, ctx) => {
@@ -221,15 +227,31 @@ export function registerPiRecording(pi: Pick<SenpiExtensionAPI, "on" | "cwd">, o
     usage.clear()
     if (options.awaitShutdown === true && session !== undefined) return flushSession(session)
   }, { hookLabel: "atomic.recording", settleDelivery: true })
-  pi.on("session_shutdown", (_event, ctx) => {
+  pi.on("session_shutdown", (event, ctx) => {
+    const { reason, closed } = fields(event)
+    // Senpi also uses reason=quit for an explicit session close on a surviving host.
+    const quitting = reason === "quit" && closed !== true
+    const budget = quitting ? ATOMIC_QUIT_DRAIN_MS : ATOMIC_LANE_DRAIN_MS
+    const deadline = performance.now() + budget
     const surface = readAtomicSession(ctx)
     if (surface !== undefined) enqueue("session-end", surface, { reason: "shutdown" })
-    if (options.receipt !== undefined && session !== undefined) {
-      closing = flushSession(session)
-      return closing
-    }
-    closing = coordinator.drain(options.drainMs).then(() => undefined)
-    if (options.awaitShutdown === true) return closing
+    closing ??= coordinator.drain(Math.max(0, Math.ceil(deadline - performance.now()))).then(async (pending) => {
+      const remaining = Math.floor(deadline - performance.now())
+      if (pending.length !== 0 || session === undefined || options.receipt === undefined || remaining <= 0) return
+      const controller = new AbortController()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          issueReceipt(session, controller.signal),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(() => { controller.abort(); resolve() }, remaining)
+          }),
+        ])
+      } finally {
+        clearTimeout(timer)
+      }
+    })
+    if (!quitting || options.awaitShutdown === true) return closing
   })
   return {
     finish: () => closing,

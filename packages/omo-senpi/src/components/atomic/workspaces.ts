@@ -22,7 +22,6 @@ export async function registerAtomicWorkspaces(pi: SenpiExtensionAPI, ctx: Compo
   readonly cwd: string
   readonly context: AtomicContextService
   readonly timeoutMs: number
-  readonly drainMs: number
   readonly journal: AtomicRecordingJournal
   readonly resolveOwner: (surface: NonNullable<ReturnType<typeof readAtomicSession>>) => AtomicRecordingSession["owner"]
 }): Promise<AtomicTaskWorkspacePort> {
@@ -74,7 +73,7 @@ export async function registerAtomicWorkspaces(pi: SenpiExtensionAPI, ctx: Compo
     recorder: (descriptor) => (child) => {
       registerPiRecording(child, {
         client, context: options.context, logger: ctx.logger, checkout: descriptor.sandbox_dir, repository: repositoryRoot,
-        journal: options.journal, drainMs: options.drainMs,
+        journal: options.journal,
         expectedCwd: resolve(descriptor.sandbox_dir, descriptor.relative_cwd),
         timeoutMs: options.timeoutMs, acquireLock: service.acquireRecordingLock,
         resolveOwner: options.resolveOwner, awaitShutdown: true,

@@ -34,8 +34,6 @@ const ENV_KEYS = [
   "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
 ] as const
 const SKILL_NAME = "omo-atomic"
-// F3 measured a paired Stop plus session-end p99 of 2381.93 ms.
-const DRAIN_MS = 3500
 const packagedSkill = fileURLToPath(new URL("./atomic/omo-atomic/SKILL.md", import.meta.url))
 
 export async function registerAtomicRuntime(
@@ -154,13 +152,13 @@ export async function registerAtomicRuntime(
     }
     const workspace = canonical === undefined ? await registerAtomicWorkspaces(pi, ctx, {
       cwd, context, settings: settings.isolation, service: serviceOptions, timeoutMs: settings.recording.timeout_ms,
-      journal, drainMs: DRAIN_MS,
+      journal,
       resolveOwner: (surface) => atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions),
     }) : undefined
     if (workspace !== undefined) ctx.atomicWorkspace = workspace
     const lockService = workspace?.service ?? await createAtomicWorkspaceService(serviceOptions)
     recorder = registerPiRecording(pi, {
-      client, context, checkout: repositoryRoot, repository, journal, drainMs: DRAIN_MS,
+      client, context, checkout: repositoryRoot, repository, journal,
       timeoutMs: settings.recording.timeout_ms, logger: ctx.logger,
       resolveOwner, acquireLock: lockService.acquireRecordingLock,
       ...(canonical === undefined ? {} : { awaitShutdown: true }),
