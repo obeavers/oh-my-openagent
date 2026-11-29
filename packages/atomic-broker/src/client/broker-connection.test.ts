@@ -149,6 +149,75 @@ test("given a connect still waiting on the daemon when the caller aborts then th
     rmSync(root, { recursive: true, force: true })
   }
 })
+const recordingSession = (root: string) =>
+  ({
+    sessionId: "s",
+    owner: "omo",
+    agent: "pi",
+    checkout: root,
+    repository: root,
+    cwd: root,
+    generation: 1,
+    timeoutMs: 500,
+  }) as const
+test("given a record that failed while the broker was away when the parent settles then the event is delivered again and settle answers", async () => {
+  // given
+  const { root } = fixture()
+  const sent: string[] = []
+  let reachable = false
+  const port = createBrokerRecordingPort(
+    {
+      async request(method, p) {
+        if (method === "atomic/record.settle") return true
+        sent.push(Reflect.get(p, "eventId"))
+        if (!reachable) throw new ConnectionLost("record", false, true)
+        return { admission: "queued" }
+      },
+      close() {},
+    },
+    join(root, "inbox"),
+  )
+  try {
+    const event = { agent: "pi", verb: "session-start", payload: { session_id: "s" } } as const
+    await expect(port.record(recordingSession(root), event, "first")).rejects.toBeInstanceOf(ConnectionLost)
+    reachable = true
+    // when
+    const settled = await port.settleParent?.({ sessionId: "s", cwd: root, untracked: [] })
+    // then
+    expect(settled).toBe(true)
+    expect(sent).toEqual(["first", "first", "first"])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+test("given a broker that never answers when a session keeps recording then its undelivered backlog stays bounded", async () => {
+  // given
+  const { root } = fixture(),
+    inbox = join(root, "inbox")
+  const port = createBrokerRecordingPort(
+    {
+      async request() {
+        throw new ConnectionLost("record", false, true)
+      },
+      close() {},
+    },
+    inbox,
+  )
+  const event = { agent: "pi", verb: "user-prompt", turnId: "t", payload: { session_id: "s" } } as const
+  try {
+    // when
+    const outcomes = await Promise.allSettled(
+      Array.from({ length: 2001 }, (_, i) => port.record(recordingSession(root), event, `e${i}`)),
+    )
+    await port.close({ timeoutMs: 250 })
+    // then
+    expect(outcomes.at(-1)).toEqual({ status: "fulfilled", value: "degraded" })
+    const [file] = readdirSync(inbox)
+    expect(readFileSync(join(inbox, file ?? ""), "utf8").trim().split("\n")).toHaveLength(2000)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 test("given an unreachable recorder when closing then it spools every unacknowledged id in FIFO order", async () => {
   const { root } = fixture(),
     inbox = join(root, "inbox")
