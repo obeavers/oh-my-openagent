@@ -1,5 +1,6 @@
 import type { AtomicClient } from "./client"
 import { workspaceCommands } from "./client-workspace"
+import { hasAtomicPublicationShapes } from "./publication-policy"
 import { promotionVerdict } from "./promotion"
 import { loadRunView, verifyPredecessors } from "./run-view"
 import { fileProjection, sameSet, viewSnapshot } from "./workspace-snapshot"
@@ -13,7 +14,7 @@ export type RunCompletion = {
 }
 
 export async function finishRunView(client: AtomicClient, store: WorkspaceStore, input: RunCompletion) {
-  const { view, run, file } = await loadRunView(client, store, input.runId)
+  const { view, run, file, cwd: runCwd } = await loadRunView(client, store, input.runId)
   if (run.owner !== input.sessionId)
     throw workspaceError("ownership_mismatch", "run completion", "The lead does not own the run.")
   await verifyPredecessors(store, run, input.workspaces)
@@ -63,6 +64,10 @@ export async function finishRunView(client: AtomicClient, store: WorkspaceStore,
       candidates,
     ) === "approved"
   if (!(await approved()) || !(await commands.exactInsertSupported({ cwd }))) return "review_required" as const
+  if (await hasAtomicPublicationShapes(cwd)) {
+    const publication = await client.queryValidatePublication({ cwd: runCwd })
+    if (!publication.conforms) return "review_required" as const
+  }
   await commands.insertPreview(transfer)
   await loadRunView(client, store, input.runId)
   if ((await lead())?.state !== target.state || !(await approved())) return "review_required" as const

@@ -23,7 +23,8 @@ export function createExecHandler(input: {
       release?.()
       if (changed) {
         input.dropScope(checkout)
-        if (/^(vault|intent|memory|insert)/.test(command.operation)) input.dropContext()
+        if (/^(vault|intent|memory|insert|query enrich|op (?:undo|restore|rewind)|git import|agent hooks)/.test(command.operation))
+          input.dropContext()
       }
     }
   }

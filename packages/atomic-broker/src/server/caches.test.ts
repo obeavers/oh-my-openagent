@@ -42,6 +42,8 @@ function setup() {
         await block
         return fixture(c.args.includes("--candidates-only") ? "vault-candidates-json.txt" : "vault-context-json.txt")
       }
+      if (c.operation === "intent show") return fixture("intent-show-json.txt")
+      if (c.operation === "query entities") return fixture("query-entities-json.txt")
       return ""
     },
   }
@@ -168,6 +170,27 @@ test("given concurrent readers when one cancels then the shared retrieval surviv
   expect((await c.context.read(p, scope, signal)).cache).toBe("miss")
   await c.exec({ operation: "memory new", args: [], mutation: true }, c.root, c.root, signal)
   expect((await c.context.read(p, scope, signal)).cacheKey).not.toBe(initial.cacheKey)
+})
+test("given a warm context cache hit when intentId is set then neither prepare nor retrieve runs subprocesses, and query enrich / op rewind invalidate the cache", async () => {
+  const c = setup()
+  const scope = await c.scope.read(c.root)
+  const policy = OmoAtomicSettingsSchema.parse({}).context
+  const intentId = "urn:atomic:intent:" + "A".repeat(26)
+  const request = { cwd: c.root, sessionId: "s", policy, files: ["src/index.ts"], intentId, tiers: ["vault-v1" as const] }
+  const first = await c.context.read(request, scope, new AbortController().signal)
+  expect(first.cache).toBe("miss")
+  const callsAfterFirst = c.calls.length
+  const second = await c.context.read(request, scope, new AbortController().signal)
+  expect(second.cache).toBe("hit")
+  expect(c.calls.length).toBe(callsAfterFirst)
+
+  await c.exec({ operation: "query enrich", args: [], mutation: true }, c.root, c.root, new AbortController().signal)
+  const afterEnrich = await c.context.read(request, scope, new AbortController().signal)
+  expect(afterEnrich.cache).toBe("miss")
+
+  await c.exec({ operation: "op rewind", args: [], mutation: true }, c.root, c.root, new AbortController().signal)
+  const afterRewind = await c.context.read(request, scope, new AbortController().signal)
+  expect(afterRewind.cache).toBe("miss")
 })
 test("given a native failing verb when reading health then it is scoped and clears only after same-verb success", async () => {
   const c = setup()

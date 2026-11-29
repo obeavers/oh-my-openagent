@@ -166,7 +166,17 @@ export async function runBrokerDaemon(input: {
         throw new AtomicError("ownership_mismatch", { operation: "journal fence", sideEffectsPossible: false })
     }
     journal = await openJournal(paths.journal, owner, fence)
-    recording = await createRecordingHost(paths, client, journal, gate, scope.invalidate, environment)
+    recording = await createRecordingHost(
+      paths,
+      client,
+      journal,
+      gate,
+      (checkout) => {
+        scope.invalidate(checkout)
+        context.invalidate()
+      },
+      environment,
+    )
     merge = createMergeQueue({
       client,
       journal,

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { readFile, readdir, rename, stat, symlink, writeFile } from "node:fs/promises"
+import { mkdir, readFile, readdir, rename, stat, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { createAtomicMutationLock } from "./mutation-lock"
@@ -362,7 +362,12 @@ test("reconstructs the child receipt after a crash between exact insert and run 
   fixture.faults.verdict = "blocked"
   expect(await fixture.service.finishRun(finish)).toBe("review_required")
   expect(fixture.insertCount()).toBe(1)
+  await mkdir(join(fixture.repository, ".atomic", "shapes"), { recursive: true })
   fixture.faults.verdict = "ready"
+  fixture.faults.publication = "violating"
+  expect(await fixture.service.finishRun(finish)).toBe("review_required")
+  expect(fixture.insertCount()).toBe(1)
+  fixture.faults.publication = "conforming"
   expect(await fixture.service.finishRun(finish)).toBe("promoted")
   expect(await fixture.service.finishRun(finish)).toBe("promoted")
   expect(fixture.insertCount()).toBe(2)
