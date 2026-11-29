@@ -28,6 +28,7 @@ import { registerHostPlanCreation } from "../ulw-loop/host-create"
 import { createAtomicPromptHandler } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
+import { registerAtomicCompaction } from "./compaction"
 import { registerAtomicTools } from "./tools"
 import { registerAtomicWorkspaces } from "./workspaces"
 import { registerSenpiWhyInjector } from "./why-injector"
@@ -130,10 +131,19 @@ export async function registerAtomicRuntime(
         repository: repositoryRoot,
         view: status.view,
         state: status.state,
+        clean: status.clean,
         needsReindex: status.needs_reindex,
       },
     }
   }
+
+  registerAtomicCompaction(pi, {
+    client,
+    policy: settings.context,
+    resolve,
+    lifetime: lifetime.signal,
+    logger: ctx.logger,
+  })
 
   if (ready.capabilities.mutations && ready.identity === "present") {
     const receipts = intentKickoffReceipts("senpi", repositoryRoot)
