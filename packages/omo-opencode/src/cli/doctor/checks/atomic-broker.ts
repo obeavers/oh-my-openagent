@@ -55,7 +55,7 @@ export async function atomicBrokerDetails(
   return {
     healthy: result.running
       ? result.health.healthy
-      : !result.corrupt && !counts.queued && !counts.inFlight && !counts.parked,
+      : !result.corrupt && !counts.queued && !counts.inFlight && !counts.parked && !counts.abandoned,
     details: [
       result.running
         ? `Atomic backend: broker (pid ${result.pid}, protocol ${result.protocol}, health ${result.health.healthy ? "healthy" : result.health.broker === "ok" ? "unhealthy" : result.health.broker})`

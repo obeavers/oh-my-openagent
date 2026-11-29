@@ -11,11 +11,19 @@ import type { CheckResult } from "../framework/types"
 import { atomicCapabilityDetails } from "./atomic-capability-details"
 
 export const CODEX_ATOMIC_CHECK_NAME = "Codex Atomic"
+const RECORDER_UNVERIFIED =
+  "Effective recorder collisions cannot be verified. OmO does not record. Attribution from external recorders in a shared checkout may be approximate."
 
-export async function checkCodexAtomic(): Promise<CheckResult> {
+export type CodexAtomicDoctorDeps = {
+  readonly cwd?: string
+  readonly policy?: ReturnType<typeof readCodexAtomicPolicy>
+  readonly probe?: typeof probeCodexAtomic
+}
+
+export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promise<CheckResult> {
   const name = CODEX_ATOMIC_CHECK_NAME
-  const cwd = process.cwd()
-  const policy = readCodexAtomicPolicy({ cwd })
+  const cwd = deps.cwd ?? process.cwd()
+  const policy = deps.policy ?? readCodexAtomicPolicy({ cwd })
   const diagnostics = policy.diagnostics
     .filter((diagnostic) => diagnostic.kind === "unauthorized-setting")
     .map((diagnostic) => diagnostic.message)
@@ -29,7 +37,7 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
     }
   const broker = await atomicBrokerDetails(cwd, policy.settings, inspectAtomicBroker)
   const authorization = `Authorization: ${policy.authorization_source ?? "user configuration"}`
-  const probe = await probeCodexAtomic(cwd, policy)
+  const probe = await (deps.probe ?? probeCodexAtomic)(cwd, policy)
   if (probe.kind !== "ready") {
     const error = probe.kind === "unavailable" ? probe.error : undefined
     return {
@@ -42,7 +50,7 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
         ...diagnostics,
         ...(error ? [`${error.code}: ${error.recovery}`] : []),
       ],
-      issues: [],
+      issues: error ? [{ title: error.code, description: error.recovery, severity: "warning" }] : [],
     }
   }
   const status = await probe.client.status({ cwd }).catch(() => undefined)
@@ -72,13 +80,9 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
       `Identity: ${probe.identity}`,
       `Index: ${status ? (status.needs_reindex ? "needs reindex" : "current") : "unknown"}`,
       `Platform capability: ${probe.capabilities.mutations ? "reads and semantic writes" : "read-only"}`,
-      ...(await atomicCapabilityDetails(probe.client)),
+      ...(await atomicCapabilityDetails(probe.client, AbortSignal.timeout(5000))),
       `Recording owner: ${owner === "disabled" ? "disabled" : "unavailable (recording_owner_unknown)"}`,
-      ...(owner === "disabled"
-        ? []
-        : [
-            "Effective recorder collisions cannot be verified. OmO does not record. Attribution from external recorders in a shared checkout may be approximate.",
-          ]),
+      ...(owner === "disabled" ? [] : [RECORDER_UNVERIFIED]),
       ...(pending === undefined
         ? ["Codex managed recording receipts unavailable."]
         : [
@@ -98,6 +102,9 @@ export async function checkCodexAtomic(): Promise<CheckResult> {
           ]
         : ["Git adoption and ignore status unavailable."]),
     ],
-    issues: [],
+    issues:
+      owner === "disabled"
+        ? []
+        : [{ title: "recording_owner_unknown", description: RECORDER_UNVERIFIED, severity: "warning" }],
   }
 }
