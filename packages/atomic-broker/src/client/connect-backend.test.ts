@@ -204,7 +204,7 @@ test("given an enabled repository when connecting through the public API then on
     raw.close()
     rmSync(root, { recursive: true, force: true })
   }
-}, 15000)
+})
 test("given a transport the broker cannot verify when a client connects then the daemon keeps the CLI transport with the reason, and a client asking for another transport restarts it once", async () => {
   const { root, repo, paths, exitListener, connect, daemonExit } = await daemonFixture()
   const raw = createBrokerConnection(paths, async () => {})
@@ -248,7 +248,7 @@ test("given a transport the broker cannot verify when a client connects then the
     raw.close()
     rmSync(root, { recursive: true, force: true })
   }
-}, 30000)
+})
 test("given an unknown transport argument when the daemon CLI starts then it refuses before touching the repository", async () => {
   await expect(
     runAtomicBrokerCli(["daemon", "--repository=/missing/repository", "--transport=grpc"], {}),

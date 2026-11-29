@@ -192,7 +192,7 @@ test("a resumed run reconciles the interrupted child once and admits the join fr
     .readEvents(crashed.runId, 0, { limit: 200 })
     .events.flatMap((e) => (e.type === "dag.node.transitioned" && e.atomic_receipt ? [`${e.nodeId}:${e.to}`] : []))
   expect(journaled).toEqual(["C:completed", "D:completed"])
-}, 30_000)
+})
 
 test("a run with a cancelled node keeps its partial view for the human", async () => {
   // given a node cancelled while the run was paused, beside a chain that still integrates
@@ -204,7 +204,7 @@ test("a run with a cancelled node keeps its partial view for the human", async (
   expect(manager.inputs.get("B")).toEqual(["workspace-A"])
   expect([record?.status, record?.atomic_promotion]).toEqual(["completed", "review_required"])
   expect(manager.finished).toEqual([])
-}, 30_000)
+})
 
 test("disabled scheduler emits the unchanged PR 36 WAL bytes", async () => {
   // given

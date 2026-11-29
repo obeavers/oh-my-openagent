@@ -52,7 +52,8 @@ const queue = (client: AtomicClient = f.client, slot = createCheckoutGate()) =>
 test("given concurrent receipts when the first insert holds the slot then FIFO is durable, no second consumer runs, and the lead finalizes once", async () => {
   // given
   await make(3)
-  const ids = [await child("a"), await child("b"), await child("c")],
+  const first = await child("a")
+  const ids = [first, await child("b"), await child("c")],
     entered = Promise.withResolvers<void>(),
     release = Promise.withResolvers<void>(),
     accepted = Promise.withResolvers<void>()
@@ -94,7 +95,7 @@ test("given concurrent receipts when the first insert holds the slot then FIFO i
   expect(updates).toBe(0)
   release.resolve()
   expect((await results).map((d) => d.workspace_id)).toEqual(ids)
-  await q.enqueue(ids[0]!)
+  await q.enqueue(first)
   await q.close()
   expect(max).toBe(1)
   expect(updates).toBe(1)

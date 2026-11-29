@@ -404,7 +404,7 @@ describe("createMemoryRecallWiring collectCandidates", () => {
 
     // then
     expect(collected?.candidates.map((candidate) => candidate.path)).toEqual([DRAINS_PATH])
-  }, 30_000)
+  })
 
   test("#given memory-owned hidden entries carrying the only match #when candidates are collected #then they are excluded from the query window", async () => {
     // given

@@ -214,4 +214,4 @@ for (const row of ["A", "B", "C", "D", "E", "F", "G", "H"])
       }
       rmSync(root, { recursive: true, force: true })
     }
-  }, 30000)
+  })
