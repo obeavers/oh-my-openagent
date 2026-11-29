@@ -7,6 +7,7 @@ import { describe, expect, onTestFinished, test } from "bun:test"
 
 import type { BoulderState, BoulderWorkState } from "./types"
 import { getWorkForSession, readBoulderState } from "./storage/read-state"
+import { createBoulderState, writeBoulderState } from "./storage/write-state"
 import { normalizeSessionId } from "./storage/shared"
 
 function createTempDirectory(): string {
@@ -60,6 +61,17 @@ function createState(works: readonly BoulderWorkState[]): BoulderState {
 }
 
 describe("readBoulderState", () => {
+  for (const intentId of [undefined, "boulder-intent"])
+    test(`#given work with intent ${intentId} #when reloaded #then the optional join key survives`, () => {
+      const directory = createTempDirectory()
+      const state = createBoulderState("plan.md", "session", undefined, undefined, intentId)
+      // when
+      expect(writeBoulderState(directory, state)).toBe(true)
+      const [work] = Object.values(readBoulderState(directory)?.works ?? {})
+      // then
+      expect(work?.intent_id).toBe(intentId)
+      expect(Object.hasOwn(work ?? {}, "intent_id")).toBe(intentId !== undefined)
+    })
   test("#given no boulder file #when reading state #then null is returned", () => {
     // given
     const directory = createTempDirectory()

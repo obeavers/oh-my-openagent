@@ -124,6 +124,7 @@ export async function createRuntimeState(
   leadSessionId: string | undefined,
   specSource: "project" | "user",
   config: TeamModeConfig,
+  intentId?: string,
 ): Promise<RuntimeState> {
   const baseDir = resolveBaseDir(config)
   const teamRunId = randomUUID()
@@ -133,12 +134,14 @@ export async function createRuntimeState(
       version: 1,
       teamRunId,
       teamName: spec.name,
+      ...(intentId ? { intent_id: intentId } : {}),
       specSource,
       createdAt: Date.now(),
       status: "creating",
       leadSessionId,
       members: spec.members.map((member) => ({
         name: member.name,
+        ...(intentId ? { intent_id: intentId } : {}),
         agentType: spec.leadAgentId === member.name ? "leader" : "general-purpose",
         status: "pending",
         color: member.color,
