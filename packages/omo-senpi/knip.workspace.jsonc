@@ -35,6 +35,7 @@
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        "scripts/qa/task-e2e.mjs",
         "scripts/qa/fused-equivalence-e2e.mjs",
         // run by path as the bunshin-ts eval SDK's live QA driver (scripts/qa/AGENTS.md)
         "scripts/qa/bunshin-ts-eval-sdk-qa.mjs",
@@ -242,7 +243,6 @@
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/task-e2e-scenarios.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/task-e2e.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/task-fallback-notification.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -506,7 +506,7 @@
       ],
       // pre-existing at origin dev 4686e425b5: executables this package runs that it does not declare
       // plutil, screencapture: macOS tools run by scripts/qa/capture-consent-probe-macos.mjs
-      "ignoreBinaries": ["icacls", "pgrep", "plutil", "screencapture", "taskkill.exe", "vmmap"],
+      "ignoreBinaries": ["atomic", "icacls", "pgrep", "pkill", "plutil", "screencapture", "taskkill.exe", "vmmap"],
       "ignoreIssues": {
         // pre-existing at origin dev 4686e425b5: imports of undeclared packages @code-yeongyu/comment-checker
         "scripts/qa/drive.mjs": ["unlisted"],

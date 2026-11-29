@@ -3,24 +3,6 @@ export const CHILD_SECOND = "omo e2e child second unit complete"
 export const SYNC_FINAL = "omo e2e sync child final text"
 export const BATCH_FINAL = "omo e2e batch child final text"
 
-export const MAIN_SCRIPT = {
-  childSteps: [
-    { type: "text", text: CHILD_FIRST },
-    { type: "text", text: CHILD_SECOND },
-  ],
-  parentSteps: [
-    {
-      type: "tool_call",
-      name: "task",
-      arguments: { category: "mockcat", prompt: "do the first unit", run_in_background: true, name: "e2echild" },
-    },
-    { type: "text", text: "parent turn one done, going idle" },
-    { type: "tool_call", name: "task_send", arguments: { to: "e2echild", message: "do the second unit" } },
-    { type: "tool_call", name: "task_output", arguments: { name: "e2echild", mode: "tail" } },
-    { type: "text", text: "parent peeked the child tail, all done" },
-  ],
-}
-
 export const MAIN_SPAWN_SCRIPT = {
   rpcParent: true,
   childSteps: [{ type: "text", text: CHILD_FIRST }],
