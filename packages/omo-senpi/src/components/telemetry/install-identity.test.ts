@@ -240,12 +240,15 @@ describe("telemetry is off by default for automated runs that cannot hold a stab
   })
 
   it("#given an automated run #then the enablement gate is off, unless OMO_TELEMETRY_ALLOW_AUTOMATION opts back in", () => {
-    recordOmoNativeConsent(getOmoNativeStateDir(realHome), "accepted")
+    const agentDir = home()
+    expect(
+      recordOmoNativeConsent(getOmoNativeStateDir({ ...realHome, OMO_CODING_AGENT_DIR: agentDir }), "accepted"),
+    ).toBe(true)
     const enabled = (env: Record<string, string>, automationDeps?: typeof realDeps) =>
       isOmoNativeTelemetryEnabled(
         { isConfigEnabled: () => true, ...(automationDeps === undefined ? {} : { automationDeps }) },
         {},
-        env,
+        { ...env, OMO_CODING_AGENT_DIR: agentDir },
       )
     expect(enabled({ ...realHome }, realDeps)).toBe(true)
     expect(enabled({ ...realHome, CI: "true" })).toBe(false)
