@@ -28,6 +28,24 @@ OmO never sets Atomic up for you. It won't run `atomic init`, `atomic identity n
 
 Only the user layer can set `atomic.enabled` and `atomic.binary_path`. A project `.omo/omo.json` that tries is ignored with an `unauthorized-setting` diagnostic, so a cloned repository can't switch Atomic on for you.
 
+### A safe starting config
+
+Turn Atomic on with automatic sandboxing narrowed, then widen it once a promotion has worked end to end in your repository:
+
+```jsonc
+{
+  "atomic": {
+    "enabled": true,
+    "isolation": {
+      "subagents": false, // only tasks that pass isolated: true get a sandbox
+      "teams": false       // team members keep running in the canonical checkout
+    }
+  }
+}
+```
+
+With `isolation.subagents` at its default `true`, every writing task child gets its own Atomic sandbox, and its work waits for a reviewed promotion before it reaches your view. That's the provenance guarantee, but it also means a first session can end with work parked in sandboxes you haven't learned to promote yet. Setting both keys to `false` keeps recording, context and the read-only tools, while a sandbox only appears when you ask for one. Every key is listed in [omo-json.md](omo-json.md#atomic-every-harness).
+
 `atomic agent enable` is optional. It installs Atomic's own recorder for a harness, may fetch content over the network, and its OpenCode installer may widen permissions. If you've run it, OmO's default `recording.owner: "auto"` defers to that recorder instead of recording twice.
 
 ## Doctor
@@ -57,12 +75,10 @@ The report covers the authorization source, binary path and version, repository 
 | Surface | OpenCode | Senpi | Codex |
 |---|---|---|---|
 | Tools | `atomic_vcs`, `atomic_query`, `atomic_context`, `atomic_sync`, `atomic_intent`, `atomic_memory`, `atomic_op` | Same tools | Same operations through the `omo-atomic` guide and the bundled CLI |
-| Rewind | `/rewind` command; pre-op markers around `lsp_rename` and ast-grep rewrites | `/rewind` command; the same markers | `atomic_op` only |
-| Vault context | Once per turn through the messages transform | System prompt block | Byte-bounded pointer on `UserPromptSubmit` (at most 4096 bytes) |
+| Rewind | `/rewind` command; pre-op markers around `lsp_rename` and ast-grep rewrites | `/rewind` command; the same markers | No `/rewind` and no markers; `atomic_op` only |
+| Vault context | Once per turn through the messages transform | A hidden `omo-atomic:vault-context` message on each user prompt; the system prompt is left as is, and an `omo-atomic` block an older build wrote there is removed | Byte-bounded pointer on `UserPromptSubmit` (at most 4096 bytes) |
 | Recording | OpenCode hook protocol | Pi hook protocol | Codex hook protocol |
-| Workspace tool | `atomic_workspace` (team mode for workspace management, not journal recovery) | `atomic_workspace` | `team.mjs workspace` for team workspaces; `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
-| Displacement | git guidance when `displacement.git_master` is set | Legacy memory recall and the `memory` tool by default; git guidance when set | None |
-| Workspace tool | `atomic_workspace` (needs team mode) | `atomic_workspace` | `team.mjs workspace` operation |
+| Workspace tool | `atomic_workspace` whenever Atomic workspaces are active, including task isolation with team mode off; team locks are consulted only when team mode is on | `atomic_workspace` | `team.mjs workspace` for team workspaces; `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
 | Displacement | git guidance when `displacement.git_master` is set | Scoped by `memory_scope` (below); git guidance when set | None |
 | Distillation | None | `atomic_distill` tool, `/atomic-distill [apply]` command, and automatically after `atomic_intent submit_review` | None |
 | Intent projection | None | A Boulder plan bound to an intent carries a projection block of `intent show --json`; a bound ulw-loop plan shows the intent's checklist in the steering reminder | None |
@@ -179,6 +195,8 @@ When something is unavailable, OmO keeps every unrelated feature working:
 - **Shared checkout attribution is approximate.** A `stop` hook records every pending change in the working copy and attributes it to the calling session. Two sessions sharing one checkout can therefore swap attribution. Use isolated sandboxes when you need exact attribution.
 - **Senpi uses the `pi` agent key.** Atomic has no `senpi` registry entry, so Senpi records through the Pi protocol and appears as `pi` in `atomic agent status`.
 - **Codex hook entries are static.** Codex's aggregate hook manifest always lists the Atomic hooks. With the flag off they exit immediately and print nothing, but `hook/started` and `hook/completed` notifications still appear.
+- **Codex needs Node 22.13 or later for Atomic.** The Codex Atomic component uses `node:sqlite` unflagged, which first shipped in Node 22.13.0. On an older Node its hooks and the broker stay quiet (hooks print one stderr line), tools fail with `unsupported_capability`, and the workspace policy reports `enabled: false`, so teammode falls back to git worktrees.
+- **Codex has no `/rewind`.** Codex hooks run as separate processes, so they can't hold pre-op markers across a batch rewrite. Use `atomic_op` with `undo` or `restore` instead.
 - **Deep swap isn't available.** Moving memory or Boulder state onto the Atomic vault is a later series; its flags aren't accepted.
 
 ## Local broker
