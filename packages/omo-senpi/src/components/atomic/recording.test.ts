@@ -1,5 +1,5 @@
-import { describe, expect, jest, test } from "bun:test"
-import { mkdir, mkdtemp, rm } from "node:fs/promises"
+import { describe, expect, jest, onTestFinished, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
@@ -34,14 +34,15 @@ test.each([
   { kind: "explicit session close", reason: "quit", closed: true, budget: 3500 },
   { kind: "process quit", reason: "quit", closed: false, budget: 250 },
 ] as const)("Atomic $kind applies its own drain budget", async ({ reason, closed, budget }) => {
-  const cwd = await mkdtemp(join(tmpdir(), "atomic-drain-test-"))
+  const cwd = mkdtempSync(join(tmpdir(), "atomic-drain-test-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
   const path = join(cwd, "journal.sqlite")
   const journal = await openAtomicRecordingJournal(path)
   const held = Promise.withResolvers<AtomicSpawnOutcome>()
   let shutdown: Promise<unknown> | undefined
   try {
     // given a claimed hook and an end hook that will queue behind it
-    await mkdir(join(cwd, ".atomic"))
+    mkdirSync(join(cwd, ".atomic"))
     const started = Promise.withResolvers<AbortSignal>()
     const dispatched: string[] = []
     const success = { kind: "exited", exitCode: 0, stdout: "", stderr: "" } as const
@@ -100,6 +101,5 @@ test.each([
     await shutdown
     await setImmediate()
     journal.close()
-    await rm(cwd, { recursive: true, force: true })
   }
 })
