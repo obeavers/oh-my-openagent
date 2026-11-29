@@ -41,6 +41,7 @@ export async function workspaceFixture(settleParent?: (scope: { cwd: string; ses
   const faults = {
     dirty: false,
     rematerialize: true,
+    phantomDeletion: false,
     badMarker: false,
     owner: "alive" as "alive" | "dead" | "unknown",
     failCreate: false,
@@ -87,14 +88,16 @@ export async function workspaceFixture(settleParent?: (scope: { cwd: string; ses
         repository_root: branch.dir,
         view: branch.released ? target.name : branch.name,
         state: state(branch.released ? target : branch),
-        clean: !faults.dirty && !projectedSiblingEdit,
+        clean: !faults.dirty && !projectedSiblingEdit && !faults.phantomDeletion,
         needs_reindex: false,
         stale_index_count: 0,
-        entries: faults.dirty
-          ? [{ path: "dirty", code: "?", status: "untracked", details: null }]
-          : projectedSiblingEdit
-            ? [{ path: "turn.txt", code: "M", status: "modified", details: null }]
-            : [],
+        entries: faults.phantomDeletion
+          ? [{ path: "sibling.txt", code: "D", status: "deleted", details: null }]
+          : faults.dirty
+            ? [{ path: "dirty", code: "?", status: "untracked", details: null }]
+            : projectedSiblingEdit
+              ? [{ path: "turn.txt", code: "M", status: "modified", details: null }]
+              : [],
       })
     }
     if (command === "intent list") {
@@ -127,6 +130,7 @@ export async function workspaceFixture(settleParent?: (scope: { cwd: string; ses
       })
     }
     if (args[0] === "log") {
+      if (flag("path") === "sibling.txt") return output([])
       const hashes = branches.get(flag("view") ?? branch.name)?.hashes ?? []
       return output(
         hashes.map((hash, sequence) => ({

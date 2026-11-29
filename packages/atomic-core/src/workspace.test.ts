@@ -182,6 +182,22 @@ for (const [fault, phase] of [
   })
 }
 
+test("refuses a child Stop that would record a sibling-only file deletion", async () => {
+  // given
+  const { descriptor } = await fixture.prepare()
+  fixture.faults.phantomDeletion = true
+  // when
+  const attempt = fixture.service.acquireRecordingLock({
+    checkout: descriptor.sandbox_dir,
+    recordingVerb: "stop",
+    timeoutMs: 500,
+    signal: AbortSignal.timeout(1000),
+  })
+  // then
+  await expect(attempt).rejects.toMatchObject({ code: "promotion_conflict" })
+  expect((await fixture.service.load(descriptor.workspace_id)).lifecycle_ended).toBe(false)
+})
+
 test("locks independently attached services to the same canonical repository", async () => {
   // given
   const acquire = await createAtomicMutationLock({ home: fixture.home, repository: fixture.repository })
