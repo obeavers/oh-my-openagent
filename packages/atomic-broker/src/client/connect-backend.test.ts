@@ -1,5 +1,7 @@
 import { test, expect } from "bun:test"
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync, existsSync, realpathSync, readFileSync } from "node:fs"
+import { createServer } from "node:net"
+import { once } from "node:events"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
@@ -77,6 +79,14 @@ test("given an enabled repository when connecting through the public API then on
     `#!/bin/sh\nexec "${process.execPath}" "${join(import.meta.dirname, "../__fixtures__/fake-atomic.mjs")}" "$@"\n`,
     { mode: 0o700 },
   )
+  const exitListener = createServer()
+  const exited = once(exitListener, "connection", { signal: AbortSignal.timeout(15000) })
+  void exited.catch(() => {})
+  const listening = once(exitListener, "listening")
+  exitListener.listen(0, "127.0.0.1")
+  await listening
+  const address = exitListener.address()
+  if (!address || typeof address === "string") throw new Error("missing exit listener")
   const paths = await brokerPaths({ repository: repo, binaryPath, environment })
   const raw = createBrokerConnection(paths, async () => {})
   let backend: Awaited<ReturnType<typeof connectAtomicBackend>> | undefined
@@ -89,7 +99,10 @@ test("given an enabled repository when connecting through the public API then on
       policy: { settings: { ...settings, binary_path: binaryPath }, authorized: true },
       platform: process.platform,
       spawn: spawnAtomicProcess,
-      daemon: { executable: process.execPath, args: [join(import.meta.dirname, "../cli.ts"), "daemon"] },
+      daemon: {
+        executable: process.execPath,
+        args: [join(import.meta.dirname, "../__fixtures__/cli-child.ts"), String(address.port), "daemon"],
+      },
     })
     expect(backend.mode).toBe("broker")
     expect(backend.probe.kind).toBe("ready")
@@ -107,6 +120,14 @@ test("given an enabled repository when connecting through the public API then on
       ).context_markdown.trim(),
     })
     await expect(raw.request("atomic/scope", { cwd: home })).rejects.toMatchObject({ code: "ownership_mismatch" })
+    const { createHash } = await import("node:crypto")
+    const id = "atomic-" + "1".repeat(32),
+      unregistered = join(home, ".omo", "atomic", "wt", createHash("sha256").update(repo).digest("hex"), id, "tree")
+    mkdirSync(unregistered, { recursive: true })
+    writeFileSync(join(unregistered, ".atomic-sandbox"), JSON.stringify({ canonical: repo, view: id }))
+    await expect(raw.request("atomic/scope", { cwd: unregistered })).rejects.toMatchObject({
+      code: "ownership_mismatch",
+    })
     if (backend.probe.kind !== "ready" || !backend.recording) throw new Error("missing ready backend")
     expect((await backend.probe.client.status({ cwd: repo })).view).toBe("main")
     const session = {
@@ -131,25 +152,12 @@ test("given an enabled repository when connecting through the public API then on
   } finally {
     await backend?.close({ timeoutMs: 250 })
     if (existsSync(paths.owner)) {
-      const stop = Promise.withResolvers<void>()
-      const { watch } = await import("node:fs")
-      const observer = watch(paths.dir, () => {
-        if (!existsSync(paths.owner)) stop.resolve()
-      })
-      try {
-        await raw.request("omo/retire", {})
-        if (existsSync(paths.owner))
-          await Promise.race([
-            stop.promise,
-            new Promise((_, reject) => {
-              const t = setTimeout(() => reject(new Error("retire timeout")), 5000)
-              t.unref()
-            }),
-          ])
-      } finally {
-        observer.close()
-      }
+      await raw.request("omo/retire", {})
+      const [socket] = await exited
+      socket.destroy()
+      expect(existsSync(paths.owner)).toBe(false)
     }
+    exitListener.close()
     raw.close()
     rmSync(root, { recursive: true, force: true })
   }

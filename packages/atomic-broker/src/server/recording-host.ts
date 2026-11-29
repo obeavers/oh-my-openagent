@@ -13,6 +13,7 @@ import {
 } from "@oh-my-opencode/atomic-core"
 import { unavailable } from "../protocol/wire-error"
 import type { BrokerPaths } from "../protocol/broker-paths"
+import { checkoutLocation } from "./checkout-location"
 import { createCheckoutGate } from "./checkout-gate"
 import { ingestInbox } from "./inbox"
 import { createHealth } from "./health"
@@ -135,6 +136,9 @@ export async function createRecordingHost(
   async function startup() {
     if (state.corrupt) return
     await ingestInbox(paths.inbox, async (p) => {
+      const location = await checkoutLocation(paths, p.session.cwd)
+      if (p.session.repository !== paths.repository || p.session.checkout !== location.checkout)
+        throw new AtomicError("ownership_mismatch", { operation: "recording inbox", sideEffectsPossible: false })
       const prev = state.lanes.get(laneKey(p.session))
       if (prev?.accepted.has(p.eventId)) return
       const preview: RecordingSessionState = prev

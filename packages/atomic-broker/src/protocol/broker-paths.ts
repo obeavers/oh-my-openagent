@@ -3,7 +3,7 @@ import { realpath } from "node:fs/promises"
 import { isAbsolute, join, relative, resolve, sep, dirname, basename } from "node:path"
 import { AtomicError } from "@oh-my-opencode/atomic-core"
 import { daemonEndpointPaths } from "@oh-my-opencode/daemon-core"
-export const inside = (base: string, path: string) => {
+const inside = (base: string, path: string) => {
   const part = relative(base, path)
   return part !== ".." && !part.startsWith(`..${sep}`) && !isAbsolute(part)
 }

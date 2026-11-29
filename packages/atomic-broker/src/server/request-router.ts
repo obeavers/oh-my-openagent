@@ -1,9 +1,6 @@
-import { realpath } from "node:fs/promises"
-import { join } from "node:path"
-import { createHash } from "node:crypto"
-import { AtomicError, locateAtomicRepository } from "@oh-my-opencode/atomic-core"
+import { AtomicError } from "@oh-my-opencode/atomic-core"
+import { checkoutLocation } from "./checkout-location"
 import type { BrokerPaths } from "../protocol/broker-paths"
-import { inside } from "../protocol/broker-paths"
 import type { BrokerRequest } from "../protocol/wire-schema"
 import type { createScopeCache } from "./scope-cache"
 import type { createProbeCache } from "./probe-cache"
@@ -22,18 +19,7 @@ export function createRequestRouter(
 ) {
   const mismatch = () =>
     new AtomicError("ownership_mismatch", { operation: "broker checkout", sideEffectsPossible: false })
-  async function locate(path: string) {
-    const cwd = await realpath(path)
-    const location = await locateAtomicRepository(cwd)
-    if (!location || location.repository !== paths.repository) throw mismatch()
-    const checkout = location.checkout
-    if (checkout !== paths.repository) {
-      const root = join(paths.home, ".omo", "atomic", "wt", createHash("sha256").update(paths.repository).digest("hex"))
-      if (!inside(root, checkout) || !/^atomic-[a-f0-9]{32}\/tree$/.test(checkout.slice(root.length + 1)))
-        throw mismatch()
-    }
-    return { cwd, checkout }
-  }
+  const locate = (cwd: string) => checkoutLocation(paths, cwd)
   return async (request: BrokerRequest, signal: AbortSignal) => {
     switch (request.method) {
       case "atomic/probe":

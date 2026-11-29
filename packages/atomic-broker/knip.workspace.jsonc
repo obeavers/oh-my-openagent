@@ -10,6 +10,7 @@
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
         "src/__fixtures__/daemon-child.ts",
+        "src/__fixtures__/cli-child.ts",
         "src/__fixtures__/fake-atomic.mjs",
       ],
     }

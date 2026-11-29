@@ -59,7 +59,7 @@ export type { AtomicWorkspaceAdoption, AtomicWorkspaceAdoptionResult } from "./w
 export { AtomicWorkspaceDescriptorSchema, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 export type { AtomicCleanupResult } from "./workspace-sweep"
 export { resolveAtomicWorkspaceCheckout } from "./workspace-owner"
-export { resolveAtomicWorkspaceForCwd } from "./workspace-resolve"
+export { resolveAtomicWorkspaceForCwd, locateRegisteredAtomicWorkspace } from "./workspace-resolve"
 export { createAtomicWhyInjector, loadAtomicWhyCard, withinAtomicWhyBudget } from "./why-injector"
 
 export { createCliTransport, type AtomicTransport, type AtomicCommand, ATOMIC_READ_TIMEOUT_MS } from "./transport"

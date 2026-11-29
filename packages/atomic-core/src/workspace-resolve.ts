@@ -39,11 +39,7 @@ async function defaultClient(home: string, cwd: string) {
 }
 
 /** Resolve only registered workspaces. A sandbox-looking miss must not bind as an independent checkout. */
-export async function resolveAtomicWorkspaceForCwd(input: {
-  readonly home: string
-  readonly cwd: string
-  readonly client?: AtomicClient
-}) {
+export async function locateRegisteredAtomicWorkspace(input: { readonly home: string; readonly cwd: string }) {
   let sandbox = true
   const notRegistered = () => ({ kind: "not_registered" as const, sandbox })
   try {
@@ -96,6 +92,23 @@ export async function resolveAtomicWorkspaceForCwd(input: {
     sandboxCwd(sandboxDir, descriptor.relative_cwd)
     const owner = await workspaceOwner(descriptor, processOwnerProbe)
     if (owner !== "live" && owner !== "dead") return notRegistered()
+    return { kind: "registered" as const, descriptor, cwd, home }
+  } catch (error) {
+    if (error instanceof Error) return notRegistered()
+    throw error
+  }
+}
+
+export async function resolveAtomicWorkspaceForCwd(input: {
+  readonly home: string
+  readonly cwd: string
+  readonly client?: AtomicClient
+}) {
+  const result = await locateRegisteredAtomicWorkspace(input)
+  if (result.kind !== "registered") return result
+  const { home, cwd, descriptor } = result
+  const notRegistered = () => ({ kind: "not_registered" as const, sandbox: true })
+  try {
     const client = input.client ?? (await defaultClient(home, cwd))
     if (!client) return notRegistered()
     const status = await verifiedSandbox(client, descriptor)
