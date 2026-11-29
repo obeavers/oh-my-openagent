@@ -13,6 +13,7 @@ import {
   intentKickoffReceipts,
   createAtomicWorkspaceService,
   OMO_ATOMIC_SKILL_PATH,
+  openAtomicOpLedger,
   openAtomicRecordingJournal,
   probeAtomic,
   resolveAtomicWorkspaceCheckout,
@@ -25,8 +26,10 @@ import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
 import { readSessionAncestry } from "@oh-my-opencode/senpi-task"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { registerHostPlanCreation } from "../ulw-loop/host-create"
+import { registerSenpiBatchTransactions } from "./batch-transaction"
 import { createAtomicPromptHandler } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
+import { registerAtomicRewindCommand } from "./rewind-command"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicTools } from "./tools"
 import { registerAtomicWorkspaces } from "./workspaces"
@@ -108,23 +111,44 @@ export async function registerAtomicRuntime(
     files.note({ repository: repositoryRoot, cwd, ...started })
   })
 
-  async function resolve(eventCtx: unknown, signal?: AbortSignal) {
+  const opLedgers = join(resolveAgentHome({ env: process.env }), "atomic-ops")
+  let sandboxOwned: Promise<boolean> | undefined
+  // A process child inside a managed sandbox owns that sandbox's working-copy journal.
+  const ownsSandbox = () =>
+    (sandboxOwned ??= resolveAtomicWorkspaceCheckout({ home: homedir(), client, checkout: repositoryRoot }).then(
+      (workspace) => workspace?.owner.child?.kind === "process" && workspace.owner.child.pid === process.pid,
+      () => false,
+    ))
+
+  function sessionOperations(eventCtx: unknown) {
     const surface = readAtomicSession(eventCtx)
-    if (surface === undefined || surface.cwd !== cwd) {
+    if (surface === undefined || surface.cwd !== cwd) return undefined
+    let operations = sessions.get(surface.id)
+    if (operations === undefined) {
+      operations = createAtomicOperations({
+        client,
+        context,
+        sessionId: surface.id,
+        assignedIntentId: surface.assignedIntent(),
+        opLedger: openAtomicOpLedger(opLedgers, { repository: repositoryRoot, sessionId: surface.id }),
+      })
+      sessions.set(surface.id, operations)
+    }
+    return operations
+  }
+
+  async function resolve(eventCtx: unknown, signal?: AbortSignal) {
+    const operations = sessionOperations(eventCtx)
+    if (operations === undefined) {
       throw new AtomicError("ownership_mismatch", { operation: "session binding", sideEffectsPossible: false })
     }
     const status = await client.status({ cwd, signal })
     if (status.repository_root !== repositoryRoot) {
       throw new AtomicError("ownership_mismatch", { operation: "repository binding", sideEffectsPossible: false })
     }
-    let operations = sessions.get(surface.id)
-    if (operations === undefined) {
-      const assignedIntentId = surface.assignedIntent()
-      operations = createAtomicOperations({ client, context, sessionId: surface.id, assignedIntentId })
-      sessions.set(surface.id, operations)
-    }
     return {
       operations,
+      ownedSandbox: await ownsSandbox(),
       scope: {
         cwd,
         repository: repositoryRoot,
@@ -180,17 +204,25 @@ export async function registerAtomicRuntime(
     }
     registerHostPlanCreation(pi, cwd, ctx.kickoffIntent)
   }
+  const mutationRefusal = !ready.capabilities.mutations
+    ? process.platform === "win32"
+      ? "unsupported_platform"
+      : "version_unsupported"
+    : ready.identity === "missing"
+      ? "identity_missing"
+      : undefined
   registerAtomicTools(pi, {
     resolve,
-    mutationRefusal: !ready.capabilities.mutations
-      ? process.platform === "win32"
-        ? "unsupported_platform"
-        : "version_unsupported"
-      : ready.identity === "missing"
-        ? "identity_missing"
-        : undefined,
+    mutationRefusal,
     saveAssignment: (intentId) => pi.appendEntry?.(atomicAssignmentEntry, intentId),
   })
+  if (mutationRefusal === undefined) {
+    registerSenpiBatchTransactions(pi, { cwd, logger: ctx.logger, operations: sessionOperations })
+    registerAtomicRewindCommand(pi, async (commandCtx) => {
+      const session = await resolve(commandCtx)
+      return session.operations.execute({ ...session, tool: "atomic_op", input: { operation: "undo" } })
+    })
+  }
   if (ready.capabilities.mutations && ready.identity === "present") ctx.atomicDisplacement = settings.displacement
   const path = existsSync(packagedSkill) ? packagedSkill : OMO_ATOMIC_SKILL_PATH
   pi.on("resources_discover", () => {

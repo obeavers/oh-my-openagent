@@ -15,14 +15,24 @@ const shape = <T extends TProperties>(value: T) => Type.Object(value, { addition
 const tools = {
   atomic_vcs: {
     description:
-      "Inspect Atomic status, diff, log, a recorded change with its provenance, or a view's review candidates.",
+      "Inspect Atomic status, diff, log, a recorded change with its provenance, a view's review candidates, or a proposed pull request stack for a view (view_split, a dry run that creates nothing).",
     parameters: shape({
-      operation: operation("status", "diff", "log", "change", "candidates"),
+      operation: operation("status", "diff", "log", "change", "candidates", "view_split"),
       limit,
       change_hash: Type.Optional(text),
       view: Type.Optional(text),
       into: Type.Optional(text),
     }),
+  },
+  atomic_op: {
+    description:
+      "Read the Atomic operation journal (log, show), undo this session's last operation, or restore the state after one of this session's operations. Undo and restore refuse when another actor's operation sits above the target.",
+    parameters: shape({
+      operation: operation("log", "show", "undo", "restore"),
+      op_id: Type.Optional(text),
+      limit,
+    }),
+    sequential: true,
   },
   atomic_query: {
     description: "Search the Atomic graph, find code, inspect file entities or follow a node's neighbors.",
@@ -113,6 +123,7 @@ export function registerAtomicTools(
     ) => Promise<{
       readonly scope: AtomicContextScope
       readonly operations: ReturnType<typeof createAtomicOperations>
+      readonly ownedSandbox: boolean
     }>
     readonly saveAssignment: (intentId: string) => void
   },
@@ -130,9 +141,9 @@ export function registerAtomicTools(
           if (session.mutationRefusal !== undefined && atomicOperationMutates(name, input)) {
             throw new AtomicError(session.mutationRefusal, { operation: name, sideEffectsPossible: false })
           }
-          const { operations, scope } = await session.resolve(eventCtx, signal)
+          const { operations, scope, ownedSandbox } = await session.resolve(eventCtx, signal)
           const previous = operations.assignedIntent()
-          const result = await operations.execute({ tool: name, input, scope, signal })
+          const result = await operations.execute({ tool: name, input, scope, signal, ownedSandbox })
           const assigned = operations.assignedIntent()
           if (assigned !== undefined && assigned !== previous) session.saveAssignment(assigned)
           return { content: [{ type: "text", text: JSON.stringify(result ?? null) }], details: result }
