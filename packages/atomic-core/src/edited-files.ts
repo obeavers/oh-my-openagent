@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs"
 import { isAbsolute, posix, relative, resolve, sep } from "node:path"
 
 const EDIT_TOOLS = new Set(["edit", "multiedit", "write", "patch", "apply_patch", "notebookedit"])
@@ -20,15 +21,24 @@ function candidates(input: unknown): string[] {
   return found
 }
 
+// Harnesses report paths under the session directory; Atomic reports the canonical root.
+function canonical(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
 function toRepositoryPath(repository: string, cwd: string, candidate: string): string | undefined {
   if (candidate.length === 0 || candidate.includes("\0")) return undefined
-  const path = relative(repository, resolve(cwd, candidate))
+  const path = relative(canonical(repository), canonical(resolve(cwd, candidate)))
   if (path === "" || isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`)) return undefined
   return path.split(sep).join(posix.sep)
 }
 
-export function createAtomicEditedFiles(limit = DEFAULT_LIMIT) {
-  let recent: string[] = []
+export function createAtomicEditedFiles(limit = DEFAULT_LIMIT, previous: readonly string[] = []) {
+  let recent = previous.slice(0, limit)
   return {
     note(call: { readonly repository: string; readonly cwd: string; readonly tool: string; readonly input: unknown }) {
       if (!EDIT_TOOLS.has(call.tool.toLowerCase())) return
