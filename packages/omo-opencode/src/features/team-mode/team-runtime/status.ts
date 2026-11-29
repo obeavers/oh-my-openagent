@@ -8,6 +8,7 @@ import { listTasks } from "../team-tasklist/list"
 import { getTasksDir, resolveBaseDir } from "../team-registry/paths"
 import { readdir } from "node:fs/promises"
 import path from "node:path"
+import { memberWorkspaceDirectory } from "./atomic-member-workspace"
 
 export interface TeamStatus {
   teamName: string
@@ -21,6 +22,7 @@ export interface TeamStatus {
     status: RuntimeState["members"][number]["status"]
     color?: string
     worktreePath?: string
+    atomic_workspace?: { readonly id: string; readonly view: string; readonly directory: string }
     unreadMessages: number
     paneId?: string
   }>
@@ -150,6 +152,12 @@ export async function aggregateStatus(
       status: member.status,
       color: member.color,
       worktreePath: member.worktreePath,
+        ...(member.atomic_workspace ? {
+          atomic_workspace: {
+            id: member.atomic_workspace.workspace_id, view: member.atomic_workspace.view,
+            directory: memberWorkspaceDirectory(member) ?? member.atomic_workspace.sandbox_dir,
+          },
+        } : {}),
       unreadMessages,
       paneId: member.tmuxPaneId,
     })),

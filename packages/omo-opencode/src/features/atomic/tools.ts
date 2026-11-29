@@ -16,7 +16,7 @@ function failure(error: AtomicError) {
   }
 }
 
-export function createAtomicToolsRecord(runtime: OpenCodeAtomicRuntime): Record<string, ToolDefinition> {
+export function createAtomicToolsRecord(runtime: OpenCodeAtomicRuntime, teamIsolationEnabled = false): Record<string, ToolDefinition> {
   function define(
     name: string,
     description: string,
@@ -27,7 +27,8 @@ export function createAtomicToolsRecord(runtime: OpenCodeAtomicRuntime): Record<
       async execute(input, ctx) {
         if (runtime.kind === "uninitialized") return JSON.stringify(failure(runtime.error))
         try {
-          if (atomicOperationMutates(name, input)) {
+          const writes = atomicOperationMutates(name, input)
+          if (writes) {
             if (runtime.mutationRefusal !== undefined) {
               throw new AtomicError(runtime.mutationRefusal, { operation: name, sideEffectsPossible: false })
             }
@@ -36,7 +37,17 @@ export function createAtomicToolsRecord(runtime: OpenCodeAtomicRuntime): Record<
           const scope = await runtime.scope(ctx.directory, ctx.abort)
           const operations = await runtime.sessionOperations(ctx.sessionID)
           const previousIntent = operations.assignedIntent()
-          const result = await operations.execute({ tool: name, input, scope, signal: ctx.abort })
+          const release = writes && (scope.workspace || (teamIsolationEnabled && runtime.workspaceActive))
+            ? await (await runtime.workspaceService()).acquireRecordingLock({
+                checkout: scope.repository, timeoutMs: 5000, signal: ctx.abort,
+              })
+            : undefined
+          let result: Awaited<ReturnType<typeof operations.execute>>
+          try {
+            result = await operations.execute({ tool: name, input, scope, signal: ctx.abort })
+          } finally {
+            release?.()
+          }
           const currentIntent = operations.assignedIntent()
           if (currentIntent !== undefined && currentIntent !== previousIntent) {
             try {

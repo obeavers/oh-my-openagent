@@ -3,6 +3,7 @@ import { dispatchInternalPrompt, isInternalPromptDispatchAccepted } from "../../
 import { isPreSendConnectionFailure } from "../../../shared/live-server-route"
 import { log } from "../../../shared/logger"
 import { buildMemberPromptBody } from "../member-session-routing"
+import { memberWorkspaceDirectory } from "../team-runtime/atomic-member-workspace"
 import { readUnreadMessageById } from "@oh-my-opencode/team-core/team-mailbox/inbox"
 import { loadRuntimeState } from "@oh-my-opencode/team-core/team-state-store/store"
 import type { RuntimeState } from "@oh-my-opencode/team-core/types"
@@ -38,7 +39,7 @@ export async function enqueueFallbackMailboxWake(input: {
     input: {
       path: { id: input.recipientSessionId },
       body: buildMemberPromptBody(input.recipientMember, "You have a new team message in your mailbox."),
-      query: { directory: input.recipientMember.worktreePath ?? input.directory },
+      query: { directory: memberWorkspaceDirectory(input.recipientMember) ?? input.directory },
     },
   })
   if (isInternalPromptDispatchAccepted(promptResult)) return

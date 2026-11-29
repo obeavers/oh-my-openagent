@@ -1,0 +1,115 @@
+import { randomUUID } from "node:crypto"
+import { resolve } from "node:path"
+import { AtomicError, type AtomicWorkspaceDescriptor, type AtomicWorkspaceService } from "@oh-my-opencode/atomic-core"
+import type { PluginContext } from "../../../plugin/types"
+import { log } from "../../../shared/logger"
+import type { ActiveAtomicRuntime } from "../../atomic/runtime"
+import { drainSession } from "../../atomic/workspace-recording"
+import type { BackgroundManager } from "../../background-agent/manager"
+import type { RuntimeStateMember } from "../types"
+
+export type TeamAtomicWorkspaces = Omit<ReturnType<typeof createTeamAtomicWorkspaces>, "service"> & {
+  readonly service: () => Promise<Pick<AtomicWorkspaceService, "load" | "promote" | "cleanup">>
+}
+
+const lifecycleSessionPrefix = (leadSessionId: string) => `${leadSessionId}:team:`
+
+export function leadOwnsWorkspace(workspace: AtomicWorkspaceDescriptor, leadSessionId: string) {
+  return workspace.executor === "opencode" && workspace.session_id.startsWith(lifecycleSessionPrefix(leadSessionId))
+}
+
+export function memberWorkspaceDirectory(member: Pick<RuntimeStateMember, "atomic_workspace" | "worktreePath">) {
+  const workspace = member.atomic_workspace
+  return workspace === undefined ? member.worktreePath : resolve(workspace.sandbox_dir, workspace.relative_cwd)
+}
+
+export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: PluginContext) {
+  const { client } = ctx
+  const refusal = (message: string, code: AtomicError["code"] = "invalid_input") =>
+    new AtomicError(code, { operation: "team workspace", message, sideEffectsPossible: false })
+
+  async function startTeam(cwd: string, leadSessionId: string) {
+    if (!runtime.workspaceActive) throw refusal("Atomic team isolation needs a supported CLI, identity and enabled recorder.",
+      runtime.mutationRefusal ?? "unsupported_capability")
+    const scope = await runtime.scope(cwd)
+    if (scope.workspace !== undefined) throw refusal("Start isolated teams from the canonical checkout.")
+    const owner = await runtime.recordingOwner(client, cwd)
+    if (owner === "external") {
+      const error = refusal("External OpenCode recording cannot settle team sandboxes. Using legacy member directories.", "unsupported_capability")
+      log("[atomic] OpenCode team workspace unavailable", { code: error.code, message: error.message })
+      return { kind: "legacy" as const, code: error.code, message: error.message }
+    }
+    if (owner !== "omo") throw refusal("Set up a healthy OpenCode recorder before creating isolated members.", "recording_owner_conflict")
+    const operations = await runtime.sessionOperations(leadSessionId)
+    const workItem = operations.assignedIntent()
+    const intents = await runtime.ready.client.intentList({ cwd })
+    if (!workItem || !intents.some((intent) => intent.id === workItem && intent.status === "in_progress")) {
+      throw refusal("Use atomic_intent new and start before creating isolated members.")
+    }
+    log("[atomic] Team worktreePath requests isolation; the configured destination is ignored.")
+    const service = await runtime.workspaceService()
+    return {
+      kind: "atomic" as const,
+      prepare: () => service.prepare({
+        // Atomic lifecycle begin replaces the previous run for the same owner session.
+        cwd, sourceView: scope.view, targetView: scope.view, sessionId: `${lifecycleSessionPrefix(leadSessionId)}${randomUUID()}`,
+        executor: "opencode", workItem, leaseSeconds: runtime.leaseSeconds,
+      }),
+    }
+  }
+
+  async function attach(workspace: AtomicWorkspaceDescriptor, sessionId: string) {
+    const service = await runtime.workspaceService()
+    const current = await service.load(workspace.workspace_id)
+    const child = current.owner.child
+    if (child !== undefined && (child.kind !== "host-session" || child.session_path !== sessionId)) {
+      throw refusal("The previous member session needs settlement before this workspace can be reused.", "cleanup_incomplete")
+    }
+    return service.setChild(workspace.workspace_id, {
+      kind: "host-session", socket: ctx.serverUrl?.origin ?? "opencode", session_path: sessionId,
+    })
+  }
+
+  async function stop(id: string, member: {
+    readonly sessionId?: string
+    readonly taskId?: string
+    readonly neverLaunched?: boolean
+    readonly cancelTask?: BackgroundManager["cancelTask"]
+  }) {
+    const service = await runtime.workspaceService()
+    const workspace = await service.load(id)
+    if (workspace.lifecycle_ended) return
+    const child = workspace.owner.child
+    const sessionId = child?.kind === "host-session" ? child.session_path : member.sessionId
+    await service.stop(id, async () => {
+      if (sessionId !== undefined) {
+        const cancelled = member.taskId !== undefined && await member.cancelTask?.(member.taskId, {
+          source: "team-atomic-settlement", skipNotification: true,
+        })
+        if (!cancelled) {
+          const statuses = await client.session.status({
+            query: { directory: workspace.sandbox_dir }, signal: AbortSignal.timeout(3000),
+          })
+          const status = statuses.data?.[sessionId]
+          const session = await client.session.get({
+            path: { id: sessionId }, query: { directory: workspace.sandbox_dir }, signal: AbortSignal.timeout(3000),
+          })
+          const directory = session.data?.directory
+          if (!statuses.data || !directory || (status !== undefined && status.type !== "idle") ||
+              (await runtime.scope(directory)).workspace?.workspace_id !== id) {
+            throw refusal("member_not_idle", "cleanup_incomplete")
+          }
+        }
+        const receipt = await drainSession(sessionId, { timeoutMs: 5000 })
+        if (receipt.kind !== "drained") throw refusal(receipt.reason, "cleanup_incomplete")
+        log("[atomic] Workspace recording drained", { workspaceId: id, sessionId, verbs: receipt.verbs })
+      } else if (!member.neverLaunched) {
+        throw refusal("missing_child_session", "cleanup_incomplete")
+      }
+      const status = await runtime.ready.client.status({ cwd: workspace.sandbox_dir })
+      if (!status.clean || status.entries.length !== 0) throw refusal("unrecorded_changes", "cleanup_incomplete")
+    })
+  }
+
+  return { startTeam, attach, stop, service: runtime.workspaceService }
+}

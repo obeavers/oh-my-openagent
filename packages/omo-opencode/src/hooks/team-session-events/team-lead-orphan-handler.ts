@@ -1,5 +1,6 @@
 import type { TeamModeConfig } from "../../config/schema/team-mode"
 import type { BackgroundManager } from "../../features/background-agent/manager"
+import type { TeamAtomicWorkspaces } from "../../features/team-mode/team-runtime/atomic-member-workspace"
 import { lookupTeamSession } from "../../features/team-mode/team-session-registry"
 import {
   loadRuntimeState,
@@ -60,6 +61,7 @@ export function createTeamLeadOrphanHandler(
   config: TeamModeConfig,
   tmuxMgr?: TmuxSessionManager,
   bgMgr?: BackgroundManager,
+  atomic?: TeamAtomicWorkspaces,
 ): HookImpl {
   return async ({ event }: HookInput): Promise<void> => {
     if (event.type !== "session.deleted") return
@@ -94,7 +96,7 @@ export function createTeamLeadOrphanHandler(
 
       try {
         const { deleteTeam } = await import("../../features/team-mode/team-runtime/delete-team")
-        await deleteTeam(teamRunId, config, tmuxMgr, bgMgr, { force: true })
+        await deleteTeam(teamRunId, config, tmuxMgr, bgMgr, { force: true, ...(atomic ? { atomic } : {}) })
       } catch (deleteError) {
         log("team lead orphan cleanup failed (non-fatal)", {
           event: "team-mode-lead-orphan-cleanup-error",

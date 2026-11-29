@@ -3,7 +3,8 @@
 // allow: SIZE_OK - team runtime creation tests share filesystem and tmux mock state; this release adds small lock/spawn coverage and future edits should split by runtime phase.
 
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
-import { access, mkdtemp, readdir, rm } from "node:fs/promises"
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -16,6 +17,9 @@ import { BackgroundManager } from "../../background-agent/manager"
 import { loadRuntimeState, transitionRuntimeState } from "../team-state-store/store"
 import { clearTeamSessionRegistry, lookupTeamSession } from "../team-session-registry"
 import type { TeamSpec } from "../types"
+import type { AtomicWorkspaceDescriptor } from "@oh-my-opencode/atomic-core"
+import type { TeamAtomicWorkspaces } from "./atomic-member-workspace"
+import { deleteTeam } from "./delete-team"
 import { clearSessionTeamRunCleanupRegistry, getSessionCreatedTeamRunIds } from "./session-cleanup"
 import { createLaunchConcurrencyProbe } from "../test-support/async-test-helpers"
 import { preserveModuleMocksForTestFile } from "../../../testing/module-mock-lifecycle"
@@ -103,7 +107,103 @@ async function loadSingleRuntimeState(baseDir: string) {
   return await loadRuntimeState(teamRunId ?? "", createConfig(baseDir))
 }
 
+function ownedWorkspace(baseDir: string) {
+  const id = "atomic-00000000000000000000000000000001"
+  const tree = path.join(baseDir, "owned", id, "tree")
+  const descriptor: AtomicWorkspaceDescriptor = {
+    schema_version: 1, provider: "atomic", workspace_id: id, repository_root: baseDir, source_view: "dev",
+    view: id, target_view: "dev", base_dir: path.dirname(tree), sandbox_dir: tree, relative_cwd: "",
+    owner: { host: { pid: process.pid } }, phase: "running", session_id: "lead-session:team:fixture",
+    executor: "opencode", work_item: "REPO::owner::1", lease_seconds: 3600,
+    lifecycle_ended: false, base_state: "A".repeat(52), operation_id: randomUUID(),
+  }
+  const cleanup = mock(async () => ({ kind: "retained" as const, workspaceId: id, reason: "unpromoted_changes" }))
+  const atomic: TeamAtomicWorkspaces = {
+    async startTeam() {
+      return {
+        kind: "atomic",
+        async prepare() {
+          await mkdir(tree, { recursive: true })
+          return { cwd: tree, descriptor }
+        },
+      }
+    },
+    async attach(item) { return item },
+    async stop() { await readFile(path.join(tree, "changed.txt")) },
+    async service() {
+      return { async load() { return descriptor }, async promote() { return { kind: "promoted", descriptor } }, cleanup }
+    },
+  }
+  return { atomic, descriptor, cleanup, tree }
+}
+
 describe("createTeamRun", () => {
+  test("persists Atomic members before launch and keeps changed workspace separate from runtime deletion", async () => {
+    // given
+    const baseDir = await mkdtemp(path.join(tmpdir(), "team-runtime-atomic-"))
+    temporaryDirectories.push(baseDir)
+    const { atomic, descriptor, cleanup, tree } = ownedWorkspace(baseDir)
+    const spec = createSpec(3, true)
+    const lead = spec.members[0]
+    const shared = spec.members[2]
+    if (!lead || !shared) throw new Error("Expected the fixture lead and shared member")
+    spec.members[0] = { ...lead, kind: "subagent_type", subagent_type: "sisyphus" }
+    shared.worktreePath = undefined
+    const { manager, launchMock } = createManager(baseDir, async (input) => {
+      if (input.cwd === tree) {
+        const state = await loadSingleRuntimeState(baseDir)
+        expect(state.members[1]).toMatchObject({ atomic_workspace: descriptor })
+        expect(state.members[1]?.worktreePath).toBeUndefined()
+        await writeFile(path.join(tree, "changed.txt"), "unpromoted\n")
+      }
+      const sessionId = input.cwd === tree ? "sandbox-child" : "shared-child"
+      await input.onSessionCreated?.(sessionId)
+      return { id: sessionId, sessionId, status: "running" } as BackgroundTask
+    })
+    const config = createConfig(baseDir)
+
+    // when
+    const state = await createTeamRun(spec, "lead-session", createContext(baseDir, manager), config, manager, undefined, {
+      atomic, callerAgentTypeId: "sisyphus",
+    })
+    const deleted = await deleteTeam(state.teamRunId, config, undefined, undefined, { atomic, force: true })
+
+    // then
+    expect(state.members[0]).toMatchObject({ sessionId: "lead-session" })
+    expect(state.members[0]?.worktreePath).toBeUndefined()
+    expect(state.members[0]?.atomic_workspace).toBeUndefined()
+    expect(launchMock.mock.calls.map(([input]) => input.cwd).sort()).toEqual([tree, undefined])
+    expect(state.members[2]?.atomic_workspace).toBeUndefined()
+    expect(await pathExists(path.join(baseDir, "worktrees", "member-2"))).toBe(false)
+    expect(deleted).toMatchObject({
+      removedWorktrees: [], retainedWorkspaces: [{ id: descriptor.workspace_id, reason: "unpromoted_changes" }],
+    })
+    expect(await pathExists(path.join(baseDir, "runtime", state.teamRunId))).toBe(false)
+    expect(await readFile(path.join(tree, "changed.txt"), "utf8")).toBe("unpromoted\n")
+    expect(cleanup).toHaveBeenCalledWith(descriptor.workspace_id)
+  })
+
+  test("reports a changed Atomic workspace on member launch failure without removing its tree", async () => {
+    // given
+    const baseDir = await mkdtemp(path.join(tmpdir(), "team-runtime-atomic-rollback-"))
+    temporaryDirectories.push(baseDir)
+    const { atomic, descriptor, tree } = ownedWorkspace(baseDir)
+    const { manager } = createManager(baseDir, async () => {
+      await writeFile(path.join(tree, "changed.txt"), "unpromoted\n")
+      throw new Error("member launch failed")
+    })
+
+    // when
+    const run = createTeamRun(createSpec(1, true), "lead-session", createContext(baseDir, manager), createConfig(baseDir),
+      manager, undefined, { atomic })
+
+    // then
+    await expect(run).rejects.toMatchObject({
+      cleanupReport: { removedWorktrees: [], retainedWorkspaces: [{ id: descriptor.workspace_id, reason: "unpromoted_changes" }] },
+    })
+    expect(await readFile(path.join(tree, "changed.txt"), "utf8")).toBe("unpromoted\n")
+  })
+
   const temporaryDirectories: string[] = []
 
   beforeEach(() => {
