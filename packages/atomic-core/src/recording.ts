@@ -35,6 +35,8 @@ type RecordingOptions = {
   readonly invalidateContext: InvalidateAtomicContext
   readonly warn: (failure: { readonly session: AtomicRecordingSession; readonly error: unknown }) => void
   readonly journal?: AtomicRecordingJournal
+  /** Fires once per `stop` hook Atomic acknowledged, after the context cache was invalidated. */
+  readonly onStopRecorded?: (session: AtomicRecordingSession) => void
 }
 
 export type AtomicRecordingJournal = {
@@ -114,7 +116,10 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
         signal: shutdown.signal,
       })
       if (work.id !== undefined) journal?.acknowledge(work.id)
-      if (event.verb === "stop") options.invalidateContext(session.repository)
+      if (event.verb === "stop") {
+        options.invalidateContext(session.repository)
+        options.onStopRecorded?.(session)
+      }
       return true
     } finally {
       release()

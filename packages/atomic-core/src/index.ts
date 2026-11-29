@@ -20,12 +20,38 @@ export {
   type AtomicCompatibility,
   type AtomicHookAgent,
   type AtomicHookVerb,
+  type AtomicIntentDocument,
   type AtomicIntentKind,
   type AtomicIntentStatus,
   type AtomicMemoryKind,
   type AtomicVersion,
 } from "./contracts"
+export {
+  type ApplyDistillationOptions,
+  type DistillationAction,
+  type DistillationCandidate,
+  type DistillationLedger,
+  type DistillationLedgerEntry,
+  type DistillationMove,
+  type DistillationPlan,
+  type DistillationReport,
+  applyDistillation,
+  distillationLedger,
+  planDistillation,
+} from "./distillation"
 export { type AtomicEditedFiles, atomicEditPaths, createAtomicEditedFiles } from "./edited-files"
+export {
+  type AtomicEnrichScheduler,
+  type AtomicEnrichSchedulerOptions,
+  createAtomicEnrichScheduler,
+} from "./enrich-scheduler"
+export {
+  type IntentProjection,
+  type IntentProjectionItem,
+  applyIntentProjection,
+  projectIntent,
+} from "./intent-projection"
+export type { AtomicMemoryStatus } from "./memory-lifecycle"
 export { AtomicError, type AtomicErrorCode } from "./errors"
 export { atomicOperationInputs, atomicOperationMutates } from "./operation-input"
 export { createAtomicOperations } from "./operations"

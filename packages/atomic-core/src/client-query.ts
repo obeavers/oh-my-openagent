@@ -14,9 +14,17 @@ import {
   AtomicQuerySearchSchema,
   parseJsonContract,
 } from "./contracts"
-import { type AtomicCallOptions, type AtomicRunner, requireRepositoryRelativePath } from "./client-runner"
+import {
+  ATOMIC_VAULT_MUTATION_TIMEOUT_MS,
+  type AtomicCallOptions,
+  type AtomicRunner,
+  requireRepositoryRelativePath,
+} from "./client-runner"
+import { AtomicError } from "./errors"
 
 const READ = { sideEffectsPossible: false }
+const ENRICH_CHANGE_FLAG = /^\s+--change <FULL_HASH>/m
+const FULL_CHANGE_HASH = /^[0-9a-z]{16,}$/i
 
 export type AtomicQueryOperations = {
   querySearch(
@@ -31,6 +39,10 @@ export type AtomicQueryOperations = {
   ): Promise<AtomicNeighbors>
   queryCallers(call: AtomicCallOptions & { readonly symbol: string }): Promise<readonly AtomicQueryCaller[]>
   queryPlan(call: AtomicCallOptions & { readonly plan: AtomicQueryPlan }): Promise<AtomicQueryPlanResult>
+  /** True when this binary's `query enrich` accepts `--change <FULL_HASH>` (capability probe, never cached here). */
+  queryEnrichSupported(call: AtomicCallOptions): Promise<boolean>
+  /** Incrementally enrich the graph from exactly these recorded changes; never the whole-VCS rebuild. */
+  queryEnrich(call: AtomicCallOptions & { readonly changes: readonly string[] }): Promise<void>
 }
 
 export type AtomicCodeFilters = {
@@ -74,6 +86,25 @@ export function createQueryOperations(run: AtomicRunner): AtomicQueryOperations 
       const args = ["query", "callers", "--json", "--", call.symbol]
       const stdout = await run({ operation: "query callers", args, mutation: false }, call)
       return parseJsonContract(AtomicQueryCallersSchema, stdout, { operation: "query callers", ...READ })
+    },
+    async queryEnrichSupported(call) {
+      const stdout = await run(
+        { operation: "query enrich --help", args: ["query", "enrich", "--help"], mutation: false },
+        call,
+      )
+      return ENRICH_CHANGE_FLAG.test(stdout)
+    },
+    async queryEnrich(call) {
+      const operation = "query enrich"
+      if (call.changes.length === 0 || call.changes.some((hash) => !FULL_CHANGE_HASH.test(hash))) {
+        throw new AtomicError("invalid_input", {
+          operation,
+          sideEffectsPossible: false,
+          message: "query enrich needs at least one full recorded change hash",
+        })
+      }
+      const args = ["query", "enrich", ...call.changes.map((hash) => `--change=${hash}`)]
+      await run({ operation, args, mutation: true, timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS }, call)
     },
     async queryPlan(call) {
       const args = ["query", "plan", "--json"]
