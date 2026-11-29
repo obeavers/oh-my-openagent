@@ -485,6 +485,10 @@ test.each([
   ["atomic_session", { operation: "attest_summary", pending: "parent" }, false],
   ["atomic_workspace", { operation: "inspect" }, false],
   ["atomic_workspace", { operation: "discard_recording", recording_key: "opencode:1" }, true],
+  ["atomic_git_bridge", { operation: "preview" }, false],
+  ["atomic_git_bridge", { operation: "verify" }, false],
+  ["atomic_git_bridge", { operation: "import", confirm: true }, true],
+  ["atomic_git_bridge", { operation: "publish", view: "atomic-0123456789abcdef0123456789abcdef", branch: "b" }, true],
 ] as const)("classifies %s %j as mutating=%s", (tool, input, mutates) => {
   // given / when / then
   expect(atomicOperationMutates(tool, input)).toBe(mutates)

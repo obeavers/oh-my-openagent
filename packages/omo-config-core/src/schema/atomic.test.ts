@@ -27,6 +27,7 @@ const DEFAULT_ATOMIC_SETTINGS: OmoAtomicSettings = {
     remote: { enabled: false, ttl_seconds: 7200, capabilities: [] },
     oci: { enabled: false },
   },
+  git_bridge: { enabled: false },
   displacement: { memory_recall: true, memory_tool: true, git_master: false },
   broker: { transport: "cli" },
 }
@@ -121,6 +122,7 @@ describe("atomic settings schema", () => {
       enabled: true,
       context: { limit: 2 },
       isolation: { teams: false },
+      git_bridge: { enabled: true },
       displacement: { git_master: true },
     }
 
@@ -141,6 +143,7 @@ describe("atomic settings schema", () => {
       enabled: true,
       context: { ...DEFAULT_ATOMIC_SETTINGS.context, limit: 2 },
       isolation: { ...DEFAULT_ATOMIC_SETTINGS.isolation, teams: false },
+      git_bridge: { enabled: true },
       displacement: { ...DEFAULT_ATOMIC_SETTINGS.displacement, git_master: true },
     })
     expect(OmoConfigSchema.parse({}).atomic).toBeUndefined()

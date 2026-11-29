@@ -7,6 +7,7 @@ import type { ToolRegistryFactories } from "./tool-registry-factories"
 import type { OpenCodeAtomicRuntime } from "../features/atomic/runtime"
 import { createAtomicToolsRecord } from "../features/atomic/tools"
 import { openCodeCompletionGate } from "../features/atomic/completion"
+import { createAtomicGitBridgeTools } from "../features/atomic/git-bridge-tool"
 
 import { isInteractiveBashEnabled } from "../interactive-bash-availability"
 import { filterDisabledTools } from "../shared/disabled-tools"
@@ -93,6 +94,7 @@ export function createToolRegistry(args: {
     ...(args.atomicRuntime === undefined
       ? {}
       : createAtomicToolsRecord(args.atomicRuntime, pluginConfig.team_mode?.enabled, workspace)),
+    ...createAtomicGitBridgeTools(pluginConfig.atomic),
   }
 
   const allToolNames = Object.keys(allTools)

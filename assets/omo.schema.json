@@ -2981,6 +2981,16 @@
           },
           "additionalProperties": false
         },
+        "git_bridge": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
         "displacement": {
           "default": {
             "memory_recall": true,
@@ -3023,6 +3033,9 @@
           "additionalProperties": false
         }
       },
+      "required": [
+        "git_bridge"
+      ],
       "additionalProperties": false
     },
     "[opencode]": {
@@ -5709,6 +5722,15 @@
                     }
                   },
                   "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "git_bridge": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false
@@ -8433,6 +8455,15 @@
               },
               "additionalProperties": false
             },
+            "git_bridge": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
             "displacement": {
               "type": "object",
               "properties": {
@@ -11149,6 +11180,15 @@
                     }
                   },
                   "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "git_bridge": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false
@@ -13879,6 +13919,15 @@
                 },
                 "additionalProperties": false
               },
+              "git_bridge": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
               "displacement": {
                 "type": "object",
                 "properties": {
@@ -16595,6 +16644,15 @@
                           }
                         },
                         "additionalProperties": false
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "git_bridge": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -19319,6 +19377,15 @@
                     },
                     "additionalProperties": false
                   },
+                  "git_bridge": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
                   "displacement": {
                     "type": "object",
                     "properties": {
@@ -22035,6 +22102,15 @@
                           }
                         },
                         "additionalProperties": false
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "git_bridge": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -32131,6 +32207,15 @@
                     }
                   },
                   "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "git_bridge": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false

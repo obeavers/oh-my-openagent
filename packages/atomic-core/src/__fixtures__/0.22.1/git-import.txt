@@ -1,0 +1,14 @@
+ℹ Configured Git to ignore Atomic local state.
+ℹ Initializing Atomic repository (default view 'main')...
+ℹ Building the semantic (Trunk → Branch → Leaf) layer during import (--with-crdt).
+ℹ Importing 2 preflight-verified commits...
+ℹ Import complete: 2 changes written in 0.4s (178.6ms/commit avg)
+ℹ Using Git working copy as imported materialization.
+ℹ Recorded .atomicignore
+ℹ Initialized vault at .vault/
+ℹ Recorded vault files
+ℹ Enriching knowledge graph...
+ℹ KG enriched: 1 views, 7 files, 4 changes
+ℹ Building content search index...
+ℹ Content index built.
+✓ Imported 2 changes from branch 'main'

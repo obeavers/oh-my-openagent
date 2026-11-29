@@ -97,6 +97,8 @@ const OmoAtomicIsolationLayerSchema = z
     oci: z.strictObject(OmoAtomicOciIsolationShape).partial(),
   })
   .partial()
+const OmoAtomicGitBridgeLayerSchema = z.strictObject({ enabled: z.boolean().optional() })
+const OmoAtomicGitBridgeSchema = z.strictObject({ enabled: z.boolean().default(false) }).prefault({})
 const OmoAtomicIsolationSchema = z.strictObject({
   enabled: OmoAtomicIsolationShape.enabled.default(true),
   teams: OmoAtomicIsolationShape.teams.default(true),
@@ -152,6 +154,7 @@ export const OmoAtomicSettingsLayerSchema = z
     why_timeout_ms: z.number().int().min(1).max(1500),
     recording: OmoAtomicRecordingSettingsLayerSchema,
     isolation: OmoAtomicIsolationLayerSchema,
+    git_bridge: OmoAtomicGitBridgeLayerSchema,
     displacement: OmoAtomicDisplacementLayerSchema,
     /** Broker settings. Only the user config may set them. */
     broker: OmoAtomicBrokerLayerSchema,
@@ -167,6 +170,7 @@ export const OmoAtomicSettingsSchema = z
     why_timeout_ms: z.number().int().min(1).max(1500).default(1500),
     recording: OmoAtomicRecordingSettingsSchema.default(() => OmoAtomicRecordingSettingsSchema.parse({})),
     isolation: OmoAtomicIsolationSchema.default(() => OmoAtomicIsolationSchema.parse({})),
+    git_bridge: OmoAtomicGitBridgeSchema,
     displacement: OmoAtomicDisplacementSchema.default(() => OmoAtomicDisplacementSchema.parse({})),
     broker: OmoAtomicBrokerSchema.default(() => OmoAtomicBrokerSchema.parse({})),
   })

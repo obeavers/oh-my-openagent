@@ -30,6 +30,7 @@ const USER_ONLY_KEYS = [
   "recording",
   "isolation",
   "displacement",
+  "git_bridge",
   "why_timeout_ms",
   "broker",
 ] as const

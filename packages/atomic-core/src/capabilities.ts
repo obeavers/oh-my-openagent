@@ -48,6 +48,9 @@ const helpProbes = {
   intent_update_body_force: ["intent update", "--body-stdin", "--force"],
   intent_attest: ["intent attest", "<ID>"],
   vault_goal_start: ["vault goal start", "--name", "--intent"],
+  git_import: ["git import", "--branch", "--dry-run"],
+  git_shim_reconcile: ["git shim reconcile"],
+  git_shim_publish: ["git shim publish", "--branch", "<VIEW>"],
   add_files: ["add", "[FILES]..."],
   view_switch_force: ["view switch", "--force"],
 } as const

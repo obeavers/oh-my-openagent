@@ -1,5 +1,6 @@
 import { createAtomicCapabilityProbe } from "./capabilities"
 import { type AtomicAgentOperations, createAgentOperations } from "./client-agent"
+import { type AtomicGitOperations, createGitOperations } from "./client-git-bridge"
 import { type AtomicIntentOperations, createIntentOperations } from "./client-intent"
 import { type AtomicQueryOperations, createQueryOperations } from "./client-query"
 import { type AtomicCallOptions, createAtomicRunner } from "./client-runner"
@@ -13,6 +14,7 @@ import { AtomicError } from "./errors"
 import { createCliTransport, type AtomicProcessBinding, type AtomicTransport } from "./transport"
 export type { AtomicProcessBinding } from "./transport"
 export type AtomicClient = AtomicVcsOperations &
+  AtomicGitOperations &
   AtomicQueryOperations &
   AtomicVaultOperations &
   AtomicIntentOperations &
@@ -70,6 +72,7 @@ export function createAtomicClient(
     supportsCapability: capabilities.supports,
     capabilityTable: capabilities.table,
     ...createVcsOperations(run, contracts),
+    ...createGitOperations(run),
     ...createQueryOperations(run, contracts),
     ...createVaultOperations(run, contracts),
     ...createIntentOperations(run, contracts),

@@ -29,9 +29,17 @@ export {
 } from "./contracts"
 export { type AtomicEditedFiles, atomicEditPaths, createAtomicEditedFiles } from "./edited-files"
 export { AtomicError, type AtomicErrorCode } from "./errors"
-export { atomicOperationInputs, atomicOperationMutates, atomicRecordingKeyPattern } from "./operation-input"
+export { runAtomicGitBridge } from "./git-bridge"
+export { type AtomicGitDisplacement, createGitDisplacementGate } from "./git-displacement"
+export {
+  type AtomicGitBridgeInput,
+  atomicOperationInputs,
+  atomicOperationMutates,
+  atomicRecordingKeyPattern,
+  parseAtomicGitBridgeInput,
+} from "./operation-input"
 export { createAtomicOperations } from "./operations"
-export { type AtomicProbe, type AtomicProbeOptions, probeAtomic } from "./probe"
+export { type AtomicProbe, type AtomicProbeOptions, atomicMutationRefusal, probeAtomic } from "./probe"
 export { type AtomicSpawn, type AtomicSpawnOutcome, type AtomicSpawnRequest, spawnAtomicProcess } from "./process"
 export {
   type AtomicPendingRecording,

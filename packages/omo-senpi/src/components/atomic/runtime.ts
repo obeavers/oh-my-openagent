@@ -6,6 +6,7 @@ import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { fileURLToPath } from "node:url"
 import {
   AtomicError,
+  atomicMutationRefusal,
   atomicRecordingJournalPath,
   atomicEnvironment,
   checkAtomicRecordingHealth,
@@ -13,6 +14,7 @@ import {
   openAtomicRecordingJournal,
   createAtomicEditedFiles,
   createAtomicOperations,
+  createGitDisplacementGate,
   createIntentKickoff,
   intentKickoffReceipts,
   OMO_ATOMIC_SKILL_PATH,
@@ -29,6 +31,7 @@ import { readSessionAncestry } from "@oh-my-opencode/senpi-task"
 import { registerHostPlanCreation } from "../ulw-loop/host-create"
 import { registerHostCheckpoint } from "../ulw-loop/host-checkpoint"
 import { registerSenpiCompletion } from "./completion"
+import { registerAtomicGitBridgeTool } from "./git-bridge-tool"
 import { createAtomicPromptHandler } from "./prompt"
 import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
@@ -48,6 +51,7 @@ export async function registerAtomicRuntime(
 ): Promise<void> {
   const { cwd, settings } = binding
   const environment = atomicEnvironment(process.env)
+  if (settings.git_bridge.enabled) registerAtomicGitBridgeTool(pi, { cwd, settings, environment })
   const daemon = import.meta.resolve("#omo-atomic-broker")
   const connection = await connectAtomicBackend({
     brokerDirectory: process.env.OMO_ATOMIC_BROKER_DIR,
@@ -212,7 +216,19 @@ export async function registerAtomicRuntime(
     }
     registerHostPlanCreation(pi, cwd, ctx.kickoffIntent)
   }
-  if (ready.capabilities.mutations && ready.identity === "present") ctx.atomicDisplacement = settings.displacement
+  const mutationRefusal = atomicMutationRefusal(ready, process.platform)
+  if (mutationRefusal === undefined) {
+    const gitDisplacement = await createGitDisplacementGate(client)({
+      settings,
+      repository: repositoryRoot,
+      view: ready.currentView,
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!gitDisplacement.active && settings.displacement.git_master) {
+      ctx.logger.warn("Atomic Git displacement inactive", { reason: gitDisplacement.reason })
+    }
+    ctx.atomicDisplacement = { ...settings.displacement, git_master: gitDisplacement.active }
+  }
   const path = existsSync(packagedSkill) ? packagedSkill : OMO_ATOMIC_SKILL_PATH
   pi.on("resources_discover", () => {
     const skill = resolveContributedSkill({ cwd, pi, name: SKILL_NAME, env: process.env, path: () => path })
@@ -298,13 +314,7 @@ export async function registerAtomicRuntime(
   }
   registerAtomicTools(pi, {
     resolve,
-    mutationRefusal: !ready.capabilities.mutations
-      ? process.platform === "win32"
-        ? "unsupported_platform"
-        : "version_unsupported"
-      : ready.identity === "missing"
-        ? "identity_missing"
-        : undefined,
+    mutationRefusal,
     saveAssignment: (intentId) => pi.appendEntry?.(atomicAssignmentEntry, intentId),
     workspaceOperation,
   })
