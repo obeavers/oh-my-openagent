@@ -12,6 +12,7 @@ import { getNextSyncFallbackModel, retrySyncPromptWithFallbacks } from "./sync-t
 import type { DelegatedModelConfig, DelegateTaskArgs, ToolContextWithMetadata } from "./types"
 
 type SyncTaskRunnerInput = {
+  readonly atomic?: Parameters<SyncTaskDeps["createSyncSession"]>[1]["atomic"]
   readonly args: DelegateTaskArgs
   readonly ctx: ToolContextWithMetadata
   readonly executorCtx: ExecutorContext
@@ -85,7 +86,8 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
     cleanupRetrySession,
     setSyncSessionID,
   } = input
-  const { client, directory, sisyphusAgentConfig } = executorCtx
+  const { client, sisyphusAgentConfig } = executorCtx
+  let directory = executorCtx.directory
   const hasActiveChildBackgroundTasks = executorCtx.manager?.hasActiveChildTasks?.bind(executorCtx.manager)
   const hasPendingParentWake = executorCtx.manager?.hasPendingParentWake?.bind(executorCtx.manager)
   const deliverableTag = getDeliverableTag(agentToUse)
@@ -190,6 +192,7 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
         agentToUse,
         description: args.description,
         defaultDirectory: directory,
+        ...(input.atomic && { atomic: input.atomic }),
         category: args.category,
         categoryModel: nextFallbackModel,
       })
@@ -198,6 +201,7 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
       }
 
       activeSessionID = retrySessionResult.sessionID
+      directory = retrySessionResult.parentDirectory
       setSyncSessionID(activeSessionID)
       effectiveCategoryModel = nextFallbackModel
       await registerSyncSession(activeSessionID)

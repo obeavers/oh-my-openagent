@@ -32,6 +32,7 @@ export async function executeUnstableAgentTask(
     const effectivePrompt = buildTaskPrompt(args.prompt, agentToUse, tddEnabled)
     const persistedDescription = getPersistedBackgroundTaskDescription(args, agentToUse)
     const task = await manager.launch({
+      ...(args.isolated === undefined ? {} : { isolated: args.isolated }),
       description: persistedDescription,
       prompt: effectivePrompt,
       agent: agentToUse,

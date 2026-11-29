@@ -78,6 +78,22 @@ function createLane(
   runtime.recordingHealth(session.sessionId, () => coordinator.isHealthy(session))
   return {
     workspaceId: workspace.workspace_id,
+    async settleDeletedTask() {
+      if (!/:task:[0-9a-f-]{36}$/.test(workspace.session_id)) return
+      const service = await runtime.workspaceService()
+      await service.stop(
+        workspace.workspace_id,
+        async () => {
+          if (
+            !(await coordinator.flush(session)) ||
+            (await this.drain({ timeoutMs: session.timeoutMs })).kind !== "drained"
+          )
+            throw new Error("Atomic task recorder did not drain on session deletion.")
+        },
+        session.sessionId,
+      )
+      lanes.delete(session.sessionId)
+    },
     enqueue(event: AtomicRecordingEvent) {
       const admitted = coordinator.enqueue(session, event)
       if (admitted !== "queued") return

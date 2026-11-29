@@ -97,7 +97,15 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
 
   return tool({
     description,
-    args: delegateTaskArgsSchema,
+    args: options.manager?.atomicTaskAdmission
+      ? {
+          ...delegateTaskArgsSchema,
+          isolated: tool.schema
+            .boolean()
+            .optional()
+            .describe("Use a dedicated Atomic workspace for writes. Explicit false shares the lead checkout."),
+        }
+      : delegateTaskArgsSchema,
     async execute(args, toolContext) {
       const ctx = toolContext as ToolContextWithMetadata
       const delegateTaskArgs = await prepareDelegateTaskArgs(args, ctx)

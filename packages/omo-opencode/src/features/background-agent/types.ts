@@ -36,6 +36,8 @@ export interface BackgroundTaskAttempt {
 }
 
 export interface BackgroundTask {
+  atomicSourceCwd?: string
+  isolated?: boolean
   id: string
   sessionId?: string
   rootSessionId?: string
@@ -110,6 +112,7 @@ export interface BackgroundTaskSnapshot {
 }
 
 export interface LaunchInput {
+  isolated?: boolean
   description: string
   prompt: string
   agent: string

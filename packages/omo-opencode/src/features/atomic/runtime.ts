@@ -58,7 +58,10 @@ export type ActiveAtomicRuntime = {
   readonly workspaceService: () => Promise<AtomicWorkspaceService>
   readonly workspaceActive: boolean
   readonly recordingJournal: () => ReturnType<typeof openAtomicRecordingJournal>
-  readonly bindParentRecorder?: (settle: (scope: { sessionId: string; cwd: string }) => Promise<boolean>) => void
+  readonly bindParentRecorder?: (
+    settle: (scope: { sessionId: string; cwd: string; untracked: readonly string[] }) => Promise<boolean>,
+    flush: (sessionId: string) => Promise<boolean>,
+  ) => void
   readonly recordingHealth: (key: string, check: (sessionId: string, cwd: string) => Promise<boolean>) => void
   readonly teamIsolation: boolean
   readonly leaseSeconds: number
@@ -133,11 +136,15 @@ export async function createOpenCodeAtomicRuntime(
   let journal: ReturnType<typeof openAtomicRecordingJournal> | undefined
   const recordingJournal = () => (journal ??= openAtomicRecordingJournal(atomicRecordingJournalPath("opencode")))
   const recordingHealth = new Map<string, (sessionId: string, cwd: string) => Promise<boolean>>()
-  let settleParent: ((scope: { sessionId: string; cwd: string }) => Promise<boolean>) | undefined
+  let settleParent: Parameters<NonNullable<ActiveAtomicRuntime["bindParentRecorder"]>>[0] | undefined
+  let flushParent: ((sessionId: string) => Promise<boolean>) | undefined
   const workspaceService = () =>
     (service ??= createAtomicWorkspaceService({
       authorization: { ...ready, repositoryRoot },
       home,
+      sandboxRoot: settings.isolation.sandbox_root,
+      timeoutMs: settings.isolation.timeout_ms,
+      flushParent: async (sessionId) => flushParent?.(sessionId) ?? false,
       settleParent: async (scope) => settleParent?.(scope) ?? false,
       recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
         if (!settings.recording.enabled || !recordingHookEnabled) return false
@@ -244,8 +251,9 @@ export async function createOpenCodeAtomicRuntime(
     mutationRefusal,
     workspaceService,
     recordingJournal,
-    bindParentRecorder: (settle) => {
+    bindParentRecorder: (settle, flush) => {
       settleParent = settle
+      flushParent = flush
     },
     recordingHealth: (key, check) => {
       recordingHealth.set(key, check)

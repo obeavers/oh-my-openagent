@@ -1,4 +1,6 @@
 import { join } from "node:path"
+import type { createAtomicTaskAdmission } from "../atomic/task-workspace"
+import { registerWorkspaceBootstrap } from "../atomic/workspace-recording"
 import type { PluginInput } from "@opencode-ai/plugin"
 import type { BackgroundTaskConfig, TmuxConfig } from "../../config/schema"
 import type { ModelFallbackControllerAccessor } from "../../hooks/model-fallback"
@@ -224,6 +226,7 @@ const MAX_COMPLETED_TASK_ARCHIVE_SIZE = 100
 const PARENT_WAKE_FAILURE_REQUEUE_WINDOW_MS = 5_000
 
 export interface BackgroundManagerConfig {
+  atomicTaskAdmission?: ReturnType<typeof createAtomicTaskAdmission>
   pluginContext: PluginInput
   config?: BackgroundTaskConfig
   tmuxConfig?: TmuxConfig
@@ -236,6 +239,7 @@ export interface BackgroundManagerConfig {
 }
 
 export class BackgroundManager {
+  readonly atomicTaskAdmission: BackgroundManagerConfig["atomicTaskAdmission"]
   private tasks: Map<string, BackgroundTask>
   private tasksByParentSession: Map<string, Set<string>>
   private notifications: Map<string, BackgroundTask[]>
@@ -286,6 +290,7 @@ export class BackgroundManager {
     this.pendingByParent = new Map()
     this.client = pluginContext.client
     this.directory = pluginContext.directory
+    this.atomicTaskAdmission = config.atomicTaskAdmission
     this.concurrencyManager = new ConcurrencyManager(options.config)
     this.config = options.config
     this.tmuxEnabled = options?.tmuxConfig?.enabled ?? false
@@ -639,6 +644,7 @@ export class BackgroundManager {
         attemptCount: 0,
         category: input.category,
         cwd: input.cwd,
+        isolated: input.isolated,
         onSessionCreated: input.onSessionCreated,
       }
       const firstAttempt = startAttempt(task, input.model)
@@ -801,7 +807,15 @@ export class BackgroundManager {
         return null
       })
     const parentDirectory = parentSession?.data?.directory ?? this.directory
-    const childDirectory = input.cwd ?? parentDirectory
+    const admission = input.teamRunId
+      ? undefined
+      : await this.atomicTaskAdmission?.({
+          cwd: input.cwd ?? parentDirectory,
+          parent: input.parentSessionId,
+          agent: input.agent,
+          isolated: input.isolated,
+        })
+    const childDirectory = admission?.kind === "workspace" ? admission.cwd : (input.cwd ?? parentDirectory)
     log(`[background-agent] Parent dir: ${parentSession?.data?.directory}, using: ${childDirectory}`)
 
     const createResult = await this.client.session.create({
@@ -841,6 +855,11 @@ export class BackgroundManager {
       return
     }
 
+    if (admission?.kind === "workspace") {
+      await admission.attach(sessionID, input.prompt)
+      task.atomicSourceCwd = input.cwd ?? parentDirectory
+      task.cwd = childDirectory
+    }
     await input.onSessionCreated?.(sessionID)
     this.settlePreStartDescendantReservation(task)
     subagentSessions.add(sessionID)
@@ -995,7 +1014,7 @@ The fallback retry session is now created and can be inspected directly.
       childDirectory,
     ).catch(async (error) => {
       // Retry with fallback agent if the original agent was unregistered (e.g., after a model switch)
-      if (isAgentNotFoundError(error) && input.agent !== FALLBACK_AGENT) {
+      if (isAgentNotFoundError(error) && input.agent !== FALLBACK_AGENT && admission?.kind !== "read-only") {
         log("[background-agent] Agent not found, retrying with fallback agent", {
           original: input.agent,
           fallback: FALLBACK_AGENT,
@@ -1570,6 +1589,7 @@ The fallback retry session is now created and can be inspected directly.
       applySessionPromptParams(existingTask.sessionId!, existingTask.model)
     }
 
+    if (existingTask.atomicSourceCwd !== undefined) registerWorkspaceBootstrap(existingTask.sessionId, input.prompt)
     dispatchInternalPrompt({
       mode: "async",
       client: this.client,
