@@ -125,17 +125,6 @@ export async function registerAtomicRuntime(
     }
   }
 
-  registerAtomicTools(pi, {
-    resolve,
-    mutationRefusal: !ready.capabilities.mutations
-      ? process.platform === "win32"
-        ? "unsupported_platform"
-        : "version_unsupported"
-      : ready.identity === "missing"
-        ? "identity_missing"
-        : undefined,
-    saveAssignment: (intentId) => pi.appendEntry?.(atomicAssignmentEntry, intentId),
-  })
   if (ready.capabilities.mutations && ready.identity === "present") ctx.atomicDisplacement = settings.displacement
   const path = existsSync(packagedSkill) ? packagedSkill : OMO_ATOMIC_SKILL_PATH
   pi.on("resources_discover", () => {
@@ -143,6 +132,7 @@ export async function registerAtomicRuntime(
     return skill.kind === "contributed" ? { skillPaths: [skill.path] } : undefined
   })
 
+  let workspaceOperation: Awaited<ReturnType<typeof registerAtomicWorkspaces>>["workspaceOperation"]
   if (settings.recording.enabled && ready.capabilities.recording && ready.identity === "present") {
     let owner: ReturnType<typeof atomicRecordingOwner> | undefined
     const resolveOwner = (surface: NonNullable<ReturnType<typeof readAtomicSession>>) => {
@@ -194,7 +184,10 @@ export async function registerAtomicRuntime(
               atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions),
           })
         : undefined
-    if (workspace !== undefined) ctx.atomicWorkspace = workspace
+    if (workspace !== undefined) {
+      ctx.atomicWorkspace = workspace
+      workspaceOperation = workspace.workspaceOperation
+    }
     const lockService = workspace?.service ?? (await createAtomicWorkspaceService(serviceOptions))
     recorder = registerPiRecording(pi, {
       client,
@@ -211,6 +204,18 @@ export async function registerAtomicRuntime(
     })
     ctx.finishAtomicShutdown = recorder.finish
   }
+  registerAtomicTools(pi, {
+    resolve,
+    mutationRefusal: !ready.capabilities.mutations
+      ? process.platform === "win32"
+        ? "unsupported_platform"
+        : "version_unsupported"
+      : ready.identity === "missing"
+        ? "identity_missing"
+        : undefined,
+    saveAssignment: (intentId) => pi.appendEntry?.(atomicAssignmentEntry, intentId),
+    workspaceOperation,
+  })
 
   const warned = new Set<string>()
   pi.on(

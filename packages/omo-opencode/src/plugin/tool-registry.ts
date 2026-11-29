@@ -60,6 +60,13 @@ export function createToolRegistry(args: {
     ...toolFactories,
   }
   const taskSystemEnabled = getTaskSystemEnabled(pluginConfig)
+  const { atomic_workspace: workspace, ...teamTools } = createTeamModeToolsRecord({
+    pluginConfig,
+    ctx,
+    managers,
+    factories,
+    atomicRuntime: args.atomicRuntime,
+  })
   const allTools = {
     ...createCoreTools({
       ctx,
@@ -70,13 +77,13 @@ export function createToolRegistry(args: {
       factories,
     }),
     ...(interactiveBashEnabled ? { interactive_bash: factories.interactive_bash } : {}),
-    ...createTeamModeToolsRecord({ pluginConfig, ctx, managers, factories, atomicRuntime: args.atomicRuntime }),
+    ...teamTools,
     ...createMonitorToolsRecord({ pluginConfig, ctx, managers, factories }),
     ...createTaskToolsRecord({ taskSystemEnabled, pluginConfig, ctx, factories }),
     ...createHashlineToolsRecord({ pluginConfig, ctx, factories }),
     ...(args.atomicRuntime === undefined
       ? {}
-      : createAtomicToolsRecord(args.atomicRuntime, pluginConfig.team_mode?.enabled)),
+      : createAtomicToolsRecord(args.atomicRuntime, pluginConfig.team_mode?.enabled, workspace)),
   }
 
   const allToolNames = Object.keys(allTools)
