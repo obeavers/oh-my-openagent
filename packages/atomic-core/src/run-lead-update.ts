@@ -12,6 +12,8 @@ const document = z.object({
   status: z.literal("in_progress"),
   hasTask: z.array(z.object({ touchesFile: z.array(z.string()).optional() })),
 })
+// Atomic 0.22.1 reads a double-quoted directive value verbatim and has no escape sequence.
+const quotable = (path: string) => !/["\\{}\p{Cc}]/u.test(path)
 export async function updateRunLead(client: AtomicClient, store: WorkspaceStore, id: string) {
   const { run } = await loadRunView(client, store, id),
     cwd = store.roots.repository
@@ -33,16 +35,17 @@ export async function updateRunLead(client: AtomicClient, store: WorkspaceStore,
   const status = await client.status({ cwd })
   if (status.view !== run.lead || status.repository_root !== cwd) throw fail()
   if (!missing.length) return
-  if (!status.clean || status.entries.length || !missing.every((p) => /^[A-Za-z0-9_./-]+$/.test(p))) throw fail()
+  if (!status.clean || status.entries.length || !missing.every(quotable)) throw fail()
   const dir = join(cwd, ".vault", "intents", intent["@id"].slice("urn:atomic:intent:".length))
   if (!(await directory(dir))) throw fail()
   const raw = await readWorkspaceFile(join(dir, "intent.md"))
   const header = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(raw)
   if (!header) throw fail()
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n"
   const body = raw.slice(header[0].length),
     task = /^:::task\{[^\n]*\}[^\n]*\n[\s\S]*?(?=^:::[ \t]*$)/m
   if (!task.test(body)) throw fail()
-  const updated = body.replace(task, (part) => part + missing.map((p) => "::file-ref{path=" + p + "}\n").join(""))
+  const updated = body.replace(task, (part) => part + missing.map((p) => `::file-ref{path="${p}"}${eol}`).join(""))
   await client[workspaceCommands].updateRunRefs({ cwd, id: run.intent, body: updated })
   const refs = new Set((await read()).hasTask.flatMap((t) => t.touchesFile ?? []))
   if (!paths.every((p) => refs.has(p))) throw fail()
