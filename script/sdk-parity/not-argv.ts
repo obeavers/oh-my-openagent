@@ -29,19 +29,15 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     reason: "argv and call fields of the atomic child process, not omo's argv",
   },
   "packages/atomic-core/src/client-agent.ts": {
-    tokens: ["args", "mutation", "operation", "stdin"],
+    tokens: ["args", "capability", "mutation", "operation", "stdin"],
     reason: "argv and call fields of the atomic child process, not omo's argv",
   },
   "packages/atomic-core/src/client-vault.ts": {
-    tokens: ["args", "mutation", "operation"],
+    tokens: ["args", "capability", "mutation", "operation"],
     reason: "argv and call fields of the atomic child process, not omo's argv",
   },
   "packages/atomic-core/src/client-vcs.ts": {
     tokens: ["--format"],
-    reason: "argv and call fields of the atomic child process, not omo's argv",
-  },
-  "packages/atomic-core/src/client-workspace.ts": {
-    tokens: ["--to-view"],
     reason: "argv and call fields of the atomic child process, not omo's argv",
   },
   "packages/atomic-core/src/contracts/agent.ts": {
