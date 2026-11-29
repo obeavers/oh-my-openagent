@@ -18,25 +18,15 @@ export function createContextCache(client: AtomicClient, now = Date.now) {
       cache.clear()
     },
     async read(p: z.infer<typeof ContextParams>, scope: z.infer<typeof Scope>, signal: AbortSignal): Promise<Result> {
-      let diagnostic: AtomicContextDiagnostic | undefined
-      const service = createAtomicContextService({
-        client,
-        policy: { ...p.policy, cache_ttl_ms: 0 },
-        warn: (d) => {
-          diagnostic = d.code
-        },
-      })
-      const request = { ...p, scope: { ...scope, cwd: p.cwd } }
-      const prepared = await service.prepare(request)
       const files = [...new Set(p.files)].sort(),
         limit = p.limit ?? p.policy.limit,
         budgetChars = p.budgetChars ?? p.policy.budget_chars
       const cacheKey = hash(
         JSON.stringify({
-          tierKey: prepared.key,
           view: scope.view,
           merkle: scope.state,
           intentId: p.intentId,
+          role: p.role,
           vaultEpoch: epoch,
           files,
           tiers: p.tiers,
@@ -51,9 +41,19 @@ export function createContextCache(client: AtomicClient, now = Date.now) {
       }
       let result = pending.get(cacheKey)
       if (!result) {
+        let diagnostic: AtomicContextDiagnostic | undefined
+        const service = createAtomicContextService({
+          client,
+          policy: { ...p.policy, cache_ttl_ms: 0 },
+          warn: (d) => {
+            diagnostic = d.code
+          },
+        })
+        const request = { ...p, scope: { ...scope, cwd: p.cwd } }
         const generation = epoch
         result = service
-          .retrieve(request, prepared)
+          .prepare(request)
+          .then((prepared) => service.retrieve(request, prepared))
           .then((ref) => {
             const value: Result = {
               selectedMemoryIds: ref && [...ref.selectedMemoryIds],

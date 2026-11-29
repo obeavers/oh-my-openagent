@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { createAtomicClient } from "./client"
 import { resolveAtomicWorkspaceForCwd } from "./workspace-resolve"
 import { workspaceFixture } from "./workspace-test-fixture"
@@ -70,5 +72,33 @@ test("resolves a nested cwd only while its registered sandbox ownership matches"
     expect(await resolveAtomicWorkspaceForCwd(query)).toEqual(refused)
   } finally {
     await fixture.dispose()
+  }
+})
+
+test("resolves registered sandbox inside a custom sandboxRoot", async () => {
+  const customRoot = await realpath(await mkdtemp(join(tmpdir(), "atomic-custom-sb-")))
+  const fixture = await workspaceFixture({
+    isolation: { ...OmoAtomicSettingsSchema.parse({}).isolation, sandbox_root: customRoot },
+  })
+  try {
+    const { descriptor } = await fixture.prepare()
+    const resolved = await resolveAtomicWorkspaceForCwd({
+      home: fixture.home,
+      cwd: descriptor.sandbox_dir,
+      sandboxRoot: customRoot,
+      client: fixture.client,
+    })
+    expect(resolved).toMatchObject({ kind: "registered", descriptor })
+    expect(
+      await resolveAtomicWorkspaceForCwd({
+        home: fixture.home,
+        cwd: join(customRoot, "unregistered-dir"),
+        sandboxRoot: customRoot,
+        client: fixture.client,
+      }),
+    ).toEqual({ kind: "not_registered", sandbox: true })
+  } finally {
+    await fixture.dispose()
+    await rm(customRoot, { recursive: true, force: true })
   }
 })

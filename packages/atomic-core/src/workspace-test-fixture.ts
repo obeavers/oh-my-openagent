@@ -345,6 +345,7 @@ export async function workspaceFixture(
   const client = createAtomicClient({ executable, spawn, environment: {}, version })
   const service = await createAtomicWorkspaceService({
     home,
+    sandboxRoot: isolation?.sandbox_root,
     isolation,
     authorization: {
       kind: "ready",

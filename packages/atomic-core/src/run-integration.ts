@@ -97,11 +97,19 @@ export async function integrateRunChild(
       try {
         await commands.insertReviewed({ cwd: target.cwd, target: target.view, view: item.view, exact: true, hashes })
       } catch (error) {
-        if (queued) throw error
-        // Only release the interrupted-insert fence when the old run graph and checkout still verify.
+        // Only release the interrupted-insert fence when the old run graph and checkout still verify with no conflicts.
         await loadRunView(client, store, item.run_id)
-        if (!(await commands.conflicts({ cwd: target.cwd })).length)
-          await store.save({ ...item, phase: "indeterminate", retained_reason: "run_insert_not_verified" })
+        if (
+          !(await commands.conflicts({ cwd: target.cwd })).length &&
+          (await viewSnapshot(client, cwd, target.view)).state === target.run.state
+        ) {
+          await store.save({
+            ...item,
+            phase: "indeterminate",
+            integration_before: undefined,
+            retained_reason: "run_insert_not_verified",
+          })
+        }
         throw error
       }
     }
@@ -122,11 +130,20 @@ export async function integrateRunChild(
     throw workspaceError("operation_indeterminate", "run integration", "Exact insertion could not be verified.", true)
   const paths = [...new Set([...target.run.files, ...source.files].map(([p]) => p))]
   const projected = await fileProjection(target.cwd, paths)
+  const clearPromotingOnConflict = () =>
+    store.save({
+      ...item,
+      phase: hashes.length === 0 ? "stopped" : "indeterminate",
+      integration_before: undefined,
+      retained_reason: hashes.length === 0 ? "promotion_conflict" : "run_insert_not_verified",
+    })
   const unchanged = new Map(target.run.files)
   for (const [path, value] of source.files) {
     unchanged.delete(path)
-    if (!siblingPaths.has(path) && projected.get(path) !== value && queued)
+    if (!siblingPaths.has(path) && projected.get(path) !== value && queued) {
+      await clearPromotingOnConflict()
       throw new RunMergeConflict("materialization", path)
+    }
     if (!siblingPaths.has(path) && projected.get(path) !== value)
       throw workspaceError(
         "operation_indeterminate",
@@ -136,7 +153,10 @@ export async function integrateRunChild(
       )
   }
   const lost = [...unchanged].find(([path, value]) => projected.get(path) !== value)
-  if (lost && queued) throw new RunMergeConflict("materialization", lost[0])
+  if (lost && queued) {
+    await clearPromotingOnConflict()
+    throw new RunMergeConflict("materialization", lost[0])
+  }
   if (lost)
     throw workspaceError(
       "operation_indeterminate",

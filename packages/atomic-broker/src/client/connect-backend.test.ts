@@ -254,3 +254,165 @@ test("given an unknown transport argument when the daemon CLI starts then it ref
     runAtomicBrokerCli(["daemon", "--repository=/missing/repository", "--transport=grpc"], {}),
   ).rejects.toThrow("Unknown broker transport")
 })
+test("given custom sandboxRoot and profile when connecting then broker paths isolate cleanly and sandbox checkout resolves", async () => {
+  const { root, home, repo, paths, exitListener, daemonExit } = await daemonFixture()
+  const sandboxRoot = join(root, "sandboxes")
+  mkdirSync(sandboxRoot, { mode: 0o700 })
+  const binaryPath = join(root, "atomic")
+  const env = { HOME: home, PATH: process.env.PATH ?? "", TMPDIR: root, OMO_ATOMIC_BROKER_DIR: join(root, "b") }
+  const customPaths = await brokerPaths({
+    repository: repo,
+    binaryPath,
+    sandboxRoot,
+    profile: "work",
+    environment: env,
+  })
+  const otherProfilePaths = await brokerPaths({
+    repository: repo,
+    binaryPath,
+    sandboxRoot,
+    profile: "personal",
+    environment: env,
+  })
+  expect(customPaths.key).not.toBe(paths.key)
+  expect(customPaths.key).not.toBe(otherProfilePaths.key)
+
+  const address = exitListener.address()
+  if (!address || typeof address === "string") throw new Error("missing exit listener")
+  const customSettings = OmoAtomicSettingsSchema.parse({
+    enabled: true,
+    binary_path: binaryPath,
+    isolation: { enabled: true, sandbox_root: sandboxRoot },
+  })
+  const raw = createBrokerConnection(customPaths, async () => {})
+  let backend: Awaited<ReturnType<typeof connectAtomicBackend>> | undefined
+  try {
+    backend = await connectAtomicBackend({
+      cwd: repo,
+      environment: env,
+      profile: "work",
+      daemonEnvironment: { OMO_PROFILE: "work", OMO_CONFIG_HOME: join(root, "cfg"), SECRET_IGNORED: "nope" },
+      policy: { settings: customSettings, authorized: true },
+      platform: process.platform,
+      spawn: spawnAtomicProcess,
+      daemon: {
+        executable: process.execPath,
+        args: [join(import.meta.dirname, "../__fixtures__/cli-child.ts"), String(address.port), "daemon"],
+      },
+    })
+    expect(backend.mode).toBe("broker")
+    expect(backend.probe.kind).toBe("ready")
+    const scope = await backend.scope(repo)
+    expect(scope.repository).toBe(repo)
+  } finally {
+    await backend?.close({ timeoutMs: 250 })
+    if (existsSync(customPaths.owner)) {
+      const exited = daemonExit()
+      await raw.request("omo/retire", {})
+      const [socket] = await exited
+      socket.destroy()
+    }
+    exitListener.close()
+    raw.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+test("given direct mode in a sandbox checkout when stopping recording then recordingLock checks the canonical repository", async () => {
+  const { workspaceFixture } = await import("../../../atomic-core/src/workspace-test-fixture")
+  const fixture = await workspaceFixture()
+  const binaryPath = join(fixture.temp, "atomic")
+  writeFileSync(binaryPath, "#!/bin/sh\nexit 0\n", { mode: 0o700 })
+  mkdirSync(join(fixture.repository, ".atomic"), { recursive: true })
+  let backend: Awaited<ReturnType<typeof connectAtomicBackend>> | undefined
+  try {
+    const { descriptor } = await fixture.prepare()
+    backend = await connectAtomicBackend({
+      cwd: descriptor.sandbox_dir,
+      brokerDirectory: join(fixture.temp, "b"),
+      readyTimeoutMs: 100,
+      environment: { HOME: fixture.home, PATH: process.env.PATH ?? "" },
+      policy: {
+        settings: OmoAtomicSettingsSchema.parse({
+          enabled: true,
+          binary_path: binaryPath,
+          recording: { enabled: true },
+        }),
+        authorized: true,
+      },
+      platform: process.platform,
+      spawn: async ({ args, cwd }) => {
+        if (args[0] === "--version" || args[0] === "version")
+          return { kind: "exited", exitCode: 0, stdout: "atomic 0.22.1\n", stderr: "" }
+        if (args[0] === "status") {
+          return {
+            kind: "exited",
+            exitCode: 0,
+            stdout: JSON.stringify({
+              schema_version: 1,
+              repository_root: descriptor.sandbox_dir,
+              view: descriptor.view,
+              state: descriptor.base_state,
+              clean: false,
+              needs_reindex: false,
+              stale_index_count: 0,
+              entries: [{ path: "ghost.txt", status: "deleted", code: "D", details: null }],
+            }),
+            stderr: "",
+          }
+        }
+        if (args[0] === "identity")
+          return { kind: "exited", exitCode: 0, stdout: "Current identity: local\n", stderr: "" }
+        if (args[0] === "agent" && args[1] === "status") {
+          return {
+            kind: "exited",
+            exitCode: 0,
+            stdout: readFileSync(
+              join(import.meta.dirname, "../../../atomic-core/src/__fixtures__/0.22.1/agent-status-session-json.txt"),
+              "utf8",
+            ),
+            stderr: "",
+          }
+        }
+        if (args[0] === "log") return { kind: "exited", exitCode: 0, stdout: JSON.stringify([]), stderr: "" }
+        return { kind: "exited", exitCode: 0, stdout: JSON.stringify({ cwd }), stderr: "" }
+      },
+      daemon: { executable: process.execPath, args: ["-e", "process.exit(1)"] },
+    })
+    expect(backend.mode).toBe("direct")
+    expect(backend.probe.kind).toBe("ready")
+    if (!backend.recording) throw new Error("missing local recording port")
+    const session = {
+      cwd: descriptor.sandbox_dir,
+      repository: descriptor.repository_root,
+      checkout: descriptor.sandbox_dir,
+      generation: 1,
+      sessionId: "direct-sandbox-test",
+      owner: "omo",
+      agent: "opencode",
+      timeoutMs: 200,
+    } as const
+    await backend.recording.record(session, {
+      agent: "opencode",
+      verb: "session-start",
+      payload: { session_id: session.sessionId },
+    })
+    await backend.recording.record(session, {
+      agent: "opencode",
+      verb: "user-prompt",
+      turnId: "t1",
+      payload: { session_id: session.sessionId, prompt: "hello" },
+    })
+    await backend.recording.record(session, {
+      agent: "opencode",
+      verb: "stop",
+      turnId: "t1",
+      payload: { session_id: session.sessionId, turn_number: 1 },
+    })
+    const settled = await backend.recording.flush(session, { timeoutMs: 5000 })
+    expect(settled.blocked).toBe(true)
+    expect(settled.failure).toBe("promotion_conflict")
+  } finally {
+    await backend?.close({ timeoutMs: 250 })
+    await fixture.dispose()
+  }
+})

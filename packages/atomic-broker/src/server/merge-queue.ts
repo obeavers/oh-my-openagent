@@ -99,6 +99,7 @@ export function createMergeQueue(host: {
         await integrate(item)
       } catch (e) {
         if (journal.status() !== "ok") throw e
+        if (e instanceof AtomicError && e.code === "lock_timeout") throw e
         const detail = e instanceof RunMergeConflict ? e : undefined
         const predecessor =
           detail &&

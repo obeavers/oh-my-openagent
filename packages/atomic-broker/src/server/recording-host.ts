@@ -29,6 +29,7 @@ export async function createRecordingHost(
   journal: Journal,
   checkoutGate: ReturnType<typeof createCheckoutGate>,
   invalidate: (checkout: string) => void,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
 ) {
   const slot = createCheckoutGate(Infinity),
     guard = await createAtomicRecordingGuard({ ...paths, client })
@@ -40,7 +41,7 @@ export async function createRecordingHost(
         const session = req.session
         if (session && session.agent !== "codex") {
           const retained = await inspectAtomicRecordingJournal(
-            atomicRecordingJournalPath(session.agent),
+            atomicRecordingJournalPath(session.agent, environment),
             paths.repository,
           )
           if (retained.some((entry) => entry.session.sessionId === session.sessionId)) {
