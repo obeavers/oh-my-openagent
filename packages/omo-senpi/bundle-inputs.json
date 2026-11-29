@@ -16,6 +16,8 @@
     "packages/atomic-core/src/client-vcs.ts",
     "packages/atomic-core/src/client-workspace.ts",
     "packages/atomic-core/src/client.ts",
+    "packages/atomic-core/src/context-code.ts",
+    "packages/atomic-core/src/context-tiers.ts",
     "packages/atomic-core/src/context.ts",
     "packages/atomic-core/src/contracts/agent.ts",
     "packages/atomic-core/src/contracts/blame.ts",
