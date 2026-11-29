@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises"
 
+import { workspaceCommands } from "./client-workspace"
 import type { AtomicClient } from "./client"
 import type { InvalidateAtomicContext } from "./context"
 import { atomicSessionHooksHealthy, type AtomicHookAgent } from "./contracts/agent"
@@ -31,7 +32,8 @@ export type AtomicPendingRecording = {
 }
 
 type RecordingOptions = {
-  readonly client: Pick<AtomicClient, "dispatchHook"> & Partial<Pick<AtomicClient, "agentStatus">>
+  readonly client: Pick<AtomicClient, "dispatchHook"> &
+    Partial<Pick<AtomicClient, "agentStatus" | typeof workspaceCommands>>
   readonly acquireLock: AtomicRecordingLock
   readonly invalidateContext: InvalidateAtomicContext
   readonly warn: (failure: { readonly session: AtomicRecordingSession; readonly error: unknown }) => void
@@ -108,6 +110,16 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
         }
       }
       lane.inFlight = work
+      if (event.verb === "stop" && event.settleUntracked?.length) {
+        const commands = options.client[workspaceCommands]
+        if (!commands || session.checkout !== session.repository)
+          throw new AtomicError("ownership_mismatch", { operation: "stage parent files", sideEffectsPossible: false })
+        await commands.stageParentFiles({
+          cwd: session.repository,
+          files: event.settleUntracked,
+          signal: shutdown.signal,
+        })
+      }
       await options.client.dispatchHook({
         agent: event.agent,
         verb: event.verb,
@@ -293,7 +305,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     open,
     enqueue,
     restore,
-    async settleParent(key: { repository: string; sessionId: string; cwd: string }) {
+    async settleParent(key: { repository: string; sessionId: string; cwd: string; untracked?: readonly string[] }) {
       const lane = lanes.get(keyOf(key))
       const current = lane?.current.session
       const prompt = lane?.prompt
@@ -310,7 +322,15 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
         return false
       const payload = { session_id: key.sessionId, cwd: key.cwd, timestamp: new Date().toISOString() }
       // Stop and reopen the same harness turn as adjacent native segments before yielding to another tool event.
-      if (enqueue(current, { agent: prompt.agent, verb: "stop", turnId: prompt.turnId, payload }) !== "queued")
+      if (
+        enqueue(current, {
+          agent: prompt.agent,
+          verb: "stop",
+          turnId: prompt.turnId,
+          payload,
+          settleUntracked: key.untracked,
+        }) !== "queued"
+      )
         return false
       lane.current.seen.delete(JSON.stringify([prompt.verb, prompt.turnId]))
       if (enqueue(current, { ...prompt, payload: { ...prompt.payload, ...payload } }) !== "queued") return false

@@ -95,6 +95,7 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
           cwd: source.cwd,
           sessionId: atomicAllocationOwner(spec.parent_session_id),
           recorderSessionId: spec.parent_session_id,
+          predecessorWorkspaces: spec.predecessorWorkspaces,
           runId: spec.atomicRunId ?? (spec.atomicTeamWorkspace ? spec.team_run_id : undefined),
           executor: "pi",
           workItem: source.intent,

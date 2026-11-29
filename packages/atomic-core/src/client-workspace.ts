@@ -1,4 +1,5 @@
 import * as z from "zod"
+import { requireRepositoryRelativePath } from "./client-runner"
 import type { AtomicCallOptions, AtomicRunner } from "./client-runner"
 import { parseJsonContract } from "./contracts"
 import { parseShortConflicts } from "./contracts/conflicts"
@@ -38,6 +39,13 @@ export function createWorkspaceCommands(run: AtomicRunner) {
     run({ operation, args, mutation: true, timeoutMs: 30_000 }, call)
 
   return {
+    async stageParentFiles(call: AtomicCallOptions & { files: readonly string[] }) {
+      await mutate(call, "stage parent files", [
+        "add",
+        "--",
+        ...call.files.map((path) => requireRepositoryRelativePath(path, "stage parent files")),
+      ])
+    },
     async sandboxCreate(call: View & { readonly destination: string; readonly source: string }) {
       await mutate(call, "sandbox create", [
         "sandbox",

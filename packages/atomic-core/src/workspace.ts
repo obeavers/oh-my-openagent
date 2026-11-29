@@ -25,7 +25,8 @@ export type AtomicWorkspaceOptions = {
   }) => boolean | Promise<boolean>
   readonly invalidateContext: (repository: string) => void
   readonly warn: (message: string) => void
-  readonly settleParent?: (scope: { cwd: string; sessionId: string }) => Promise<boolean>
+  readonly flushParent?: (sessionId: string) => Promise<boolean>
+  readonly settleParent?: (scope: { cwd: string; sessionId: string; untracked: readonly string[] }) => Promise<boolean>
   readonly ownerProbe?: OwnerProbe
 }
 
@@ -77,14 +78,35 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     }
   }
 
-  async function settleParent(cwd: string, sessionId: string) {
+  const settlingParents = new Map<string, Promise<void>>()
+  function settleParent(cwd: string, sessionId: string) {
+    const key = JSON.stringify([cwd, sessionId])
+    const pending = settlingParents.get(key)
+    if (pending) return pending
+    const settle = settleParentOnce(cwd, sessionId).finally(() => settlingParents.delete(key))
+    settlingParents.set(key, settle)
+    return settle
+  }
+  async function settleParentOnce(cwd: string, sessionId: string) {
     if (!options.settleParent) return
+    if (options.flushParent && !(await options.flushParent(sessionId)))
+      throw workspaceError(
+        "recording_owner_conflict",
+        "parent settle",
+        "Parent recorder could not flush before admission.",
+      )
     const source = await client.status({ cwd })
     if (source.repository_root !== repository)
       throw workspaceError("ownership_mismatch", "parent settle", "Not the canonical checkout.")
     if (!source.clean || source.entries.length) {
       await healthy({ cwd, sessionId })
-      if (!(await options.settleParent({ cwd, sessionId })))
+      if (
+        !(await options.settleParent({
+          cwd,
+          sessionId,
+          untracked: source.entries.filter((entry) => entry.code === "?").map((entry) => entry.path),
+        }))
+      )
         throw workspaceError(
           "recording_owner_conflict",
           "parent settle",

@@ -707,7 +707,7 @@ class TaskManagerImpl implements TaskManager {
             ? {
                 ...spec,
                 cwd: isolation.cwd,
-                prompt: `${spec.prompt}\n\nAtomic work item: ${isolation.workspace.descriptor.work_item}. Link each changed file on an intent task with ::file-ref{path=...}.`,
+                prompt: `${spec.prompt}\n\nAtomic work item: ${isolation.workspace.descriptor.work_item}. Leave the inherited intent unchanged. The lead updates its file references after integration.`,
               }
             : spec,
         plan: effectivePlan,

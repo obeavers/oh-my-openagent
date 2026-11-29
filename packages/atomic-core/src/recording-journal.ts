@@ -19,6 +19,7 @@ const Event = z
       payload: z.record(z.string(), z.unknown()),
       turnId: z.string().optional(),
       toolCallId: z.string().optional(),
+      settleUntracked: z.array(z.string()).optional(),
     }),
   )
 

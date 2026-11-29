@@ -97,6 +97,23 @@ export async function loadRunView(client: AtomicClient, store: WorkspaceStore, i
   return { ...path, run }
 }
 
+export async function verifyPredecessors(store: WorkspaceStore, run: Run, ids: readonly string[]) {
+  const hashes = new Set(run.hashes),
+    paths = new Map(run.files)
+  for (const id of ids) {
+    const child = await store.load(id)
+    if (
+      child.run_id !== run.id ||
+      !child.stopped_source ||
+      !child.lifecycle_receipt ||
+      child.integrated_generation !== child.stopped_source.state ||
+      !child.lifecycle_receipt.change_hashes.every((hash) => hashes.has(hash)) ||
+      !child.stopped_source.files.every(([path]) => paths.has(path))
+    )
+      refuse("The run is missing a predecessor's integration receipt.")
+  }
+}
+
 async function verifyProjection(cwd: string, run: Run) {
   const actual = await fileProjection(
     cwd,
@@ -207,5 +224,5 @@ export async function integrateRunChild(client: AtomicClient, store: WorkspaceSt
   )
     throw workspaceError("operation_indeterminate", "run integration", "Integrated run checkout is not clean.", true)
   await writeDurable(target.file, next)
-  return store.save({ ...item, phase: "promoted", promoted_generation: graph.state })
+  return store.save({ ...item, phase: "integrated", integrated_generation: graph.state })
 }

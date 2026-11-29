@@ -93,6 +93,7 @@ export type ManagedRunner = {
 
 export type ManagerStartSpec = {
   readonly atomicRunId?: string
+  readonly predecessorWorkspaces?: readonly string[]
   readonly intent_id?: string
   readonly admission?: StartAdmission
   readonly resumeCredential?: ResumeCredential

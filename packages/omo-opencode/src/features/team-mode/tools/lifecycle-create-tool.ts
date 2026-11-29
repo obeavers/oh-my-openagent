@@ -134,6 +134,13 @@ export function createTeamCreateTool(
       const spec = args.teamName
         ? await deps.loadTeamSpec(args.teamName, config, projectRoot, { callerTeamLead })
         : parseInlineTeamSpec(args.inline_spec, { callerTeamLead, defaultCategoryName })
+      if (atomic && leadSessionId !== runtimeContext.sessionID && spec.members.some((member) => member.worktreePath)) {
+        throw new AtomicError("ownership_mismatch", {
+          operation: "team create",
+          message: "Cannot settle another session as the Atomic parent.",
+          sideEffectsPossible: false,
+        })
+      }
       const participantRuntime = await findParticipantRuntime(leadSessionId, config, deps)
       if (
         participantRuntime &&

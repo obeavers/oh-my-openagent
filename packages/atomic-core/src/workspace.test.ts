@@ -136,10 +136,11 @@ for (const recovers of [false, true]) {
       workItem = fixture.intent,
       cwd = fixture.repository
     const view = await fixture.service.createRun({ cwd, sessionId, workItem, runId })
-    const prepare = (child: string) =>
+    const prepare = (child: string, predecessorWorkspaces: string[] = []) =>
       fixture.service.prepare({
         cwd,
         sessionId: child,
+        predecessorWorkspaces,
         recorderSessionId: sessionId,
         workItem,
         runId,
@@ -152,7 +153,7 @@ for (const recovers of [false, true]) {
     await fixture.service.integrate(first.descriptor.workspace_id)
     fixture.faults.rematerialize = recovers
     // when
-    const second = prepare("second")
+    const second = prepare("second", [first.descriptor.workspace_id])
     // then
     expect(stopped.lifecycle_receipt?.change_hashes).toHaveLength(1)
     expect(fixture.branches.get(view)?.hashes).toContain(stopped.lifecycle_receipt?.change_hashes[0])
