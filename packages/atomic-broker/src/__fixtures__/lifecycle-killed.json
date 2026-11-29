@@ -1,0 +1,30 @@
+{
+  "active": true,
+  "interrupted": false,
+  "lifecycles": [
+    {
+      "run_id": "7c522c1e-fe5c-4313-96b5-2311d8d02c9d",
+      "owner_agent": "omo",
+      "owner_session_id": "gate-g12-1-s01",
+      "executor_agent": "pi",
+      "view": "g12-1-s01",
+      "workdir": "/checkout",
+      "created_at": 1795930324,
+      "updated_at": 1795930324,
+      "expires_at": 1795933924
+    }
+  ],
+  "stale_lifecycles": [],
+  "turns": [
+    {
+      "run_id": "7c522c1e-fe5c-4313-96b5-2311d8d02c9d",
+      "session_id": "gate-g12-1-s01",
+      "turn_number": 1,
+      "provenance_id": 1,
+      "generation": 1,
+      "state": "running",
+      "last_event_seq": null,
+      "resumable": true
+    }
+  ]
+}
