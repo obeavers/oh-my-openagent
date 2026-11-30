@@ -14,14 +14,18 @@ export function createSandboxOperations(
   supports: (capability: AtomicCapability) => Promise<boolean | undefined>,
 ) {
   const run = createAtomicRunner({ transport, gate: supports })
-  // A grant issued by the CLI's embedded service dies with that CLI process, so it cannot share the client's transport.
-  const openRemote = createAtomicRunner({
-    transport: createCliTransport({
-      ...binding,
-      environment: { ...binding.environment, ATOMIC_SERVICE: "reactor" },
-    }),
-    gate: supports,
-  })
+  // A grant issued by the CLI's embedded service dies with that CLI process. When the client
+  // already uses a reactor transport, reuse it so broker daemon env and circuit breaking stay intact.
+  const openRemote =
+    transport.kind === "reactor"
+      ? run
+      : createAtomicRunner({
+          transport: createCliTransport({
+            ...binding,
+            environment: { ...binding.environment, ATOMIC_SERVICE: "reactor" },
+          }),
+          gate: supports,
+        })
 
   return {
     async requireSandboxCapability(capability: SandboxCapability) {
