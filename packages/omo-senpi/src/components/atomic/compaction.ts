@@ -10,7 +10,7 @@ export function registerAtomicCompaction(
   input: {
     readonly client: Packet["client"]
     readonly policy: Packet["policy"]
-    readonly lifetime: AbortSignal
+    readonly lifetime: AbortSignal | ((sessionId: string) => AbortSignal)
     readonly logger: ComponentContext["logger"]
     readonly resolve: (
       eventCtx: unknown,
@@ -24,10 +24,12 @@ export function registerAtomicCompaction(
   const { client, policy, lifetime, resolve, logger } = input
   if (!policy.enabled) return
   pi.on("session_compact", async (event, eventCtx) => {
-    if (fields(event).accepted !== true || lifetime.aborted) return
+    if (fields(event).accepted !== true) return
     const session = readAtomicSession(eventCtx)
     if (session === undefined) return
-    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(policy.timeout_ms)])
+    const sessionSignal = typeof lifetime === "function" ? lifetime(session.id) : lifetime
+    if (sessionSignal.aborted) return
+    const signal = AbortSignal.any([sessionSignal, AbortSignal.timeout(policy.timeout_ms)])
     try {
       const { scope, operations } = await resolve(eventCtx, signal)
       const packet = await buildAtomicCompactionPacket({
@@ -39,7 +41,7 @@ export function registerAtomicCompaction(
         harness: "senpi",
         intentId: operations.assignedIntent(),
       })
-      if (packet !== undefined && !lifetime.aborted) {
+      if (packet !== undefined && !sessionSignal.aborted) {
         await pi.sendMessage(
           { customType: "omo-atomic:compaction", content: packet, display: false },
           { triggerTurn: false },

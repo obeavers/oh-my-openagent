@@ -49,6 +49,46 @@ function numeric(value: unknown): number | undefined {
   return typeof value === "number" ? value : undefined
 }
 
+const MUTATING_TOOLS = new Set(["edit", "write", "bash", "apply_patch", "patch", "multiedit", "notebook_edit"])
+
+function isMutatingTool(toolName: string): boolean {
+  return MUTATING_TOOLS.has(toolName.toLowerCase())
+}
+
+export function isQuittingShutdown(event: unknown): boolean {
+  const { reason, closed } = fields(event)
+  // Senpi also uses reason=quit for an explicit session close on a surviving host.
+  return reason === "quit" && closed !== true
+}
+
+async function raceWithinBudget(work: () => Promise<void> | void, timeoutMs: number): Promise<"settled" | "timed_out"> {
+  if (timeoutMs <= 0) return "timed_out"
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      Promise.resolve()
+        .then(work)
+        .then(() => "settled" as const),
+      new Promise<"timed_out">((resolve) => {
+        timer = setTimeout(() => resolve("timed_out"), timeoutMs)
+        timer.unref?.()
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+type RecordedSessionState = {
+  readonly session: AtomicRecordingSession
+  turnId: string | undefined
+  turnNumber: number
+  pendingPrompt: { readonly text: string; readonly previousId: string | undefined } | undefined
+  readonly toolStarts: Map<string, number>
+  readonly usage: ReturnType<typeof createAtomicUsageLedger>
+  assistantMessages: number
+}
+
 export function registerPiRecording(
   pi: Pick<SenpiExtensionAPI, "on" | "cwd">,
   options: {
@@ -67,24 +107,20 @@ export function registerPiRecording(
     readonly onStopRecorded?: (sessionId: string) => void
   },
 ) {
-  let session: AtomicRecordingSession | undefined
-  let turnId: string | undefined
-  let turnNumber = 0
-  let closing: Promise<void> | undefined
-  let pendingPrompt: { readonly text: string; readonly previousId: string | undefined } | undefined
-  const toolStarts = new Map<string, number>()
-  const usage = createAtomicUsageLedger()
-  let assistantMessages = 0
+  const sessions = new Map<string, RecordedSessionState>()
+  const closingSessions = new Map<string, Promise<void>>()
+  let backendClose: Promise<void> | undefined
 
   function enqueue(verb: AtomicHookVerb<"pi">, surface: Surface, data: object, toolCallId?: string): void {
-    if (session?.sessionId !== surface.id || session.cwd !== surface.cwd || session.owner !== "omo") return
+    const state = sessions.get(surface.id)
+    if (state === undefined || state.session.cwd !== surface.cwd || state.session.owner !== "omo") return
     options.receipt?.invalidate()
-    const current = session
+    const current = state.session
     void options.port
       .record(current, {
         agent: "pi",
         verb,
-        turnId,
+        turnId: state.turnId,
         toolCallId,
         payload: { session_id: surface.id, cwd: surface.cwd, timestamp: new Date().toISOString(), ...data },
       })
@@ -117,15 +153,14 @@ export function registerPiRecording(
 
   pi.on("session_start", (event, ctx) => {
     const surface = readAtomicSession(ctx)
-    if (surface === undefined || surface.id === session?.sessionId || surface.cwd !== (options.expectedCwd ?? pi.cwd))
-      return
+    if (surface === undefined || sessions.has(surface.id) || surface.cwd !== (options.expectedCwd ?? pi.cwd)) return
     const owner = options.resolveOwner(surface)
     if (owner === "conflict" || owner === "unavailable") {
       options.logger.warn("Atomic recording unavailable", {
         code: owner === "conflict" ? "recording_owner_conflict" : "recording_owner_unknown",
       })
     }
-    session = {
+    const session: AtomicRecordingSession = {
       agent: "pi",
       generation: 1,
       sessionId: surface.id,
@@ -136,6 +171,15 @@ export function registerPiRecording(
       owner,
       lifecycleRunId: options.lifecycleRunId,
     }
+    sessions.set(surface.id, {
+      session,
+      turnId: undefined,
+      turnNumber: 0,
+      pendingPrompt: undefined,
+      toolStarts: new Map(),
+      usage: createAtomicUsageLedger(),
+      assistantMessages: 0,
+    })
     const source = fields(event)["source"] === "new" ? "new" : "startup"
     enqueue("session-start", surface, { source, model: surface.model, provider: surface.provider })
   })
@@ -145,8 +189,9 @@ export function registerPiRecording(
     (event, ctx) => {
       const surface = readAtomicSession(ctx)
       const { trigger, preview, prompt } = fields(event)
-      if (preview === true || surface === undefined || session?.owner !== "omo") return
-      pendingPrompt =
+      const state = surface === undefined ? undefined : sessions.get(surface.id)
+      if (preview === true || surface === undefined || state?.session.owner !== "omo") return
+      state.pendingPrompt =
         trigger === "prompt" && typeof prompt === "string"
           ? { text: prompt, previousId: surface.userTurn()?.id }
           : undefined
@@ -155,21 +200,34 @@ export function registerPiRecording(
   )
 
   function admitPersistedPrompt(surface: Surface): void {
-    if (pendingPrompt === undefined) return
+    const state = sessions.get(surface.id)
+    if (state?.pendingPrompt === undefined) return
     const turn = surface.userTurn()
-    if (turn === undefined || turn.id === pendingPrompt.previousId || turn.id === turnId) return
-    turnId = turn.id
-    turnNumber = turn.number
-    enqueue("user-prompt", surface, { prompt: pendingPrompt.text, model: surface.model, provider: surface.provider })
-    pendingPrompt = undefined
+    if (turn === undefined || turn.id === state.pendingPrompt.previousId || turn.id === state.turnId) return
+    state.turnId = turn.id
+    state.turnNumber = turn.number
+    enqueue("user-prompt", surface, {
+      prompt: state.pendingPrompt.text,
+      model: surface.model,
+      provider: surface.provider,
+    })
+    state.pendingPrompt = undefined
   }
 
-  pi.on("message_end", (event) => {
+  pi.on("message_end", (event, ctx) => {
     const message = fields(fields(event)["message"])
     if (message["role"] !== "assistant") return
+    const surface = readAtomicSession(ctx)
+    const state =
+      surface !== undefined
+        ? sessions.get(surface.id)
+        : sessions.size === 1
+          ? sessions.values().next().value
+          : undefined
+    if (state === undefined) return
     const reported = fields(message["usage"])
     const stopReason = message["stopReason"]
-    usage.record(`assistant-${++assistantMessages}`, {
+    state.usage.record(`assistant-${++state.assistantMessages}`, {
       input: numeric(reported["input"]),
       output: numeric(reported["output"]),
       cacheRead: numeric(reported["cacheRead"]),
@@ -181,24 +239,30 @@ export function registerPiRecording(
   // The assistant begins only after the user message has a durable transcript entry.
   // This also covers process children that skip the native input hook.
   pi.on("message_start", (event, ctx) => {
-    if (pendingPrompt === undefined || fields(fields(event)["message"])["role"] !== "assistant") return
+    if (fields(fields(event)["message"])["role"] !== "assistant") return
     const surface = readAtomicSession(ctx)
-    if (surface !== undefined) admitPersistedPrompt(surface)
+    if (surface === undefined || sessions.get(surface.id)?.pendingPrompt === undefined) return
+    admitPersistedPrompt(surface)
   })
   pi.on("tool_execution_start", (event, ctx) => {
     const surface = readAtomicSession(ctx)
     const { toolName, toolCallId, args } = fields(event)
     if (surface === undefined || typeof toolName !== "string") return
+    const state = sessions.get(surface.id)
+    if (state === undefined) return
     const id = typeof toolCallId === "string" ? toolCallId : undefined
-    if (id !== undefined && !toolStarts.has(id)) toolStarts.set(id, performance.now())
+    if (id !== undefined && !state.toolStarts.has(id)) state.toolStarts.set(id, performance.now())
     enqueue("before-tool", surface, { tool_name: toolName, tool_call_id: id, tool_input: args ?? {} }, id)
   })
   pi.on("tool_execution_end", (event, ctx) => {
     const surface = readAtomicSession(ctx)
     const { toolName, toolCallId, isError } = fields(event)
     if (surface === undefined || typeof toolName !== "string") return
+    const state = sessions.get(surface.id)
+    if (state === undefined) return
     const id = typeof toolCallId === "string" ? toolCallId : undefined
-    const start = id === undefined ? undefined : toolStarts.get(id)
+    const start = id === undefined ? undefined : state.toolStarts.get(id)
+    if (id !== undefined) state.toolStarts.delete(id)
     enqueue(
       "after-tool",
       surface,
@@ -207,7 +271,7 @@ export function registerPiRecording(
         tool_call_id: id,
         status: isError === true ? "failed" : "completed",
         duration: start === undefined ? undefined : Math.round(performance.now() - start),
-        modified_files: ["edit", "write", "bash"].includes(toolName),
+        modified_files: isMutatingTool(toolName),
       },
       id,
     )
@@ -217,30 +281,49 @@ export function registerPiRecording(
     (_event, ctx) => {
       const surface = readAtomicSession(ctx)
       if (surface === undefined) return
+      const state = sessions.get(surface.id)
+      if (state === undefined) return
       admitPersistedPrompt(surface)
       enqueue("stop", surface, {
-        turn_number: turnNumber,
+        turn_number: state.turnNumber,
         model: surface.model,
         provider: surface.provider,
-        ...usage.stopFields(),
+        ...state.usage.stopFields(),
       })
-      turnId = undefined
-      toolStarts.clear()
-      usage.clear()
-      if (options.awaitShutdown === true && session !== undefined) return flushSession(session)
+      state.turnId = undefined
+      state.toolStarts.clear()
+      state.usage.clear()
+      if (options.awaitShutdown === true) return flushSession(state.session)
     },
     { hookLabel: "atomic.recording", settleDelivery: true },
   )
   pi.on("session_shutdown", (event, ctx) => {
-    const { reason, closed } = fields(event)
-    // Senpi also uses reason=quit for an explicit session close on a surviving host.
-    const quitting = reason === "quit" && closed !== true
+    const quitting = isQuittingShutdown(event)
     const budget = quitting ? ATOMIC_QUIT_DRAIN_MS : ATOMIC_LANE_DRAIN_MS
     const deadline = performance.now() + budget
     const surface = readAtomicSession(ctx)
-    if (surface !== undefined) enqueue("session-end", surface, { reason: "shutdown" })
-    const current = session
-    closing ??= (async () => {
+    const state = surface !== undefined ? sessions.get(surface.id) : undefined
+    if (surface !== undefined && state !== undefined) {
+      enqueue("session-end", surface, { reason: "shutdown" })
+      sessions.delete(surface.id)
+    }
+    const current = state?.session
+    const shouldCloseBackend = quitting || sessions.size === 0
+    if (!shouldCloseBackend) {
+      if (current === undefined) return
+      const drain = (async () => {
+        const receipt = await options.port.flush(current, { timeoutMs: budget })
+        const remaining = Math.floor(deadline - performance.now())
+        if (options.receipt && !receipt.pending && !receipt.blocked && !receipt.failure && remaining > 0) {
+          await issueReceipt(current, AbortSignal.timeout(remaining))
+        }
+      })().finally(() => {
+        if (closingSessions.get(current.sessionId) === drain) closingSessions.delete(current.sessionId)
+      })
+      closingSessions.set(current.sessionId, drain)
+      return drain
+    }
+    backendClose ??= (async () => {
       try {
         if (current && options.receipt && !quitting) {
           const receipt = await options.port.flush(current, { timeoutMs: budget })
@@ -248,24 +331,40 @@ export function registerPiRecording(
           if (!receipt.pending && !receipt.blocked && !receipt.failure && remaining > 0)
             await issueReceipt(current, AbortSignal.timeout(remaining))
         }
+        if (closingSessions.size > 0) {
+          await Promise.allSettled([...closingSessions.values()])
+        }
       } finally {
         if (options.beforeClose !== undefined) {
+          const remaining = Math.floor(deadline - performance.now())
+          const reserveForClose = Math.min(500, Math.floor(remaining / 2))
+          const beforeCloseBudget = Math.max(0, remaining - reserveForClose)
           try {
-            await options.beforeClose()
-          } catch {
-            // Best-effort pre-close flush must not skip closing the backend.
+            const outcome = await raceWithinBudget(() => options.beforeClose?.(), beforeCloseBudget)
+            if (outcome === "timed_out") {
+              options.logger.warn("Atomic pre-close flush timed out", { timeoutMs: beforeCloseBudget })
+            }
+          } catch (error) {
+            options.logger.warn("Atomic pre-close flush failed", {
+              error: error instanceof Error ? error.message : String(error),
+            })
           }
         }
         await options.close?.({ timeoutMs: Math.max(0, Math.ceil(deadline - performance.now())) })
       }
     })()
-    if (!quitting || options.awaitShutdown === true) return closing
+    if (!quitting || options.awaitShutdown === true) return backendClose
   })
   return {
-    finish: () => closing,
+    finish: () => {
+      if (backendClose !== undefined) return backendClose
+      if (closingSessions.size === 0) return undefined
+      return Promise.all([...closingSessions.values()]).then(() => undefined)
+    },
     async flushParent(id: string) {
-      if (!session || session.sessionId !== id) return false
-      const receipt = await options.port.flush(session, { timeoutMs: options.timeoutMs })
+      const state = sessions.get(id)
+      if (state === undefined) return false
+      const receipt = await options.port.flush(state.session, { timeoutMs: options.timeoutMs })
       return receipt.started && !receipt.blocked && !receipt.pending && !receipt.failure
     },
   }

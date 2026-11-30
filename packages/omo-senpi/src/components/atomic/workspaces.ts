@@ -1,8 +1,13 @@
-import { realpath } from "node:fs/promises"
-import { relative, resolve, sep } from "node:path"
+import { readFile, realpath, rm, stat } from "node:fs/promises"
+import { join, relative, resolve, sep } from "node:path"
 import { Type } from "@sinclair/typebox"
 import { Value } from "@sinclair/typebox/value"
-import { AtomicError, createAtomicWorkspaceService } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicError,
+  createAtomicRecordingGuard,
+  createAtomicWorkspaceService,
+  workspaceCommands,
+} from "@oh-my-opencode/atomic-core"
 import { ownsAtomicTaskWorkspace, type AtomicTaskWorkspacePort } from "@oh-my-opencode/senpi-task"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { readAtomicSession } from "./session"
@@ -36,6 +41,76 @@ export async function registerAtomicWorkspaces(
 ) {
   const { client, repositoryRoot } = options.service.authorization
   const service = await createAtomicWorkspaceService(options.service)
+  const runGuard = () =>
+    createAtomicRecordingGuard({
+      client,
+      home: options.service.home,
+      repository: repositoryRoot,
+      sandboxRoot: options.service.sandboxRoot,
+    })
+  const RUN_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/
+  const pathExists = async (target: string) => {
+    try {
+      await stat(target)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const hasRunView = async (runId: string): Promise<boolean> => {
+    if (!RUN_ID_PATTERN.test(runId)) return false
+    const guard = await runGuard()
+    const base = join(guard.store.roots.sandboxes, `omo-run-${runId}`)
+    return (await pathExists(join(base, "run.json"))) && (await pathExists(join(base, "tree")))
+  }
+  const cleanupRunView = async (runId: string): Promise<void> => {
+    if (!RUN_ID_PATTERN.test(runId)) return
+    const guard = await runGuard()
+    const view = `omo-run-${runId}`
+    const base = join(guard.store.roots.sandboxes, view)
+    const tree = join(base, "tree")
+    const file = join(base, "run.json")
+    const release = await guard.acquire({ timeoutMs: options.service.timeoutMs ?? 5000 })
+    try {
+      if (!(await pathExists(base))) return
+      let run: { id?: unknown; lead?: unknown; settling?: unknown } | undefined
+      try {
+        run = JSON.parse(await readFile(file, "utf8")) as { id?: unknown; lead?: unknown; settling?: unknown }
+      } catch {
+        return
+      }
+      if (run?.id !== runId || typeof run.lead !== "string" || run.settling !== undefined) return
+      const treeExists = await pathExists(tree)
+      if (treeExists) {
+        let marker: { canonical?: unknown; view?: unknown } | undefined
+        try {
+          marker = JSON.parse(await readFile(join(tree, ".atomic-sandbox"), "utf8")) as {
+            canonical?: unknown
+            view?: unknown
+          }
+        } catch {
+          return
+        }
+        if (marker?.canonical !== repositoryRoot || marker.view !== view) return
+      }
+      const listing = await client.viewList({ cwd: repositoryRoot })
+      if (listing.repository_root !== repositoryRoot || listing.current_view === view) return
+      const entry = listing.views.find((candidate) => candidate.name === view)
+      if (entry !== undefined) {
+        if (entry.scope !== "draft" || entry.parent !== run.lead) return
+        if (treeExists) {
+          const status = await client.status({ cwd: tree })
+          if (status.view === view) {
+            await client[workspaceCommands].discardSandboxView({ cwd: tree, view: run.lead })
+          }
+        }
+        await client[workspaceCommands].viewDelete({ cwd: repositoryRoot, view })
+      }
+      await rm(base, { recursive: true, force: true })
+    } finally {
+      release()
+    }
+  }
   const sessions = new Map<string, NonNullable<ReturnType<typeof readAtomicSession>>>()
   const capture = (input: unknown) => {
     const read = readAtomicSession(input)
@@ -83,25 +158,35 @@ export async function registerAtomicWorkspaces(
     workspaceOperation,
     service,
     settings: options.settings,
+    hasRunView,
+    cleanupRunView,
     correlate: (parentSessionId) => (child) => {
       child.on("session_start", async (_event, input) => {
         const session = readAtomicSession(input)
         if (!session || session.cwd !== options.cwd || options.resolveOwner(session) !== "omo") return
-        await client.dispatchHook({
-          cwd: session.cwd,
-          agent: "pi",
-          verb: "session-start",
-          timeoutMs: options.timeoutMs,
-          payload: {
+        try {
+          await client.dispatchHook({
             cwd: session.cwd,
-            session_id: session.id,
-            parent_session_id: parentSessionId,
-            model: session.model,
-            provider: session.provider,
-            source: "startup",
-            timestamp: new Date().toISOString(),
-          },
-        })
+            agent: "pi",
+            verb: "session-start",
+            timeoutMs: options.timeoutMs,
+            payload: {
+              cwd: session.cwd,
+              session_id: session.id,
+              parent_session_id: parentSessionId,
+              model: session.model,
+              provider: session.provider,
+              source: "startup",
+              timestamp: new Date().toISOString(),
+            },
+          })
+        } catch (error) {
+          ctx.logger.warn("Atomic child session correlation failed", {
+            parentSessionId,
+            sessionId: session.id,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
       })
     },
     verifyMemberRecording: (descriptor, childSessionId, verifyRecorderStopped) =>
