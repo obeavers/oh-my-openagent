@@ -111,7 +111,6 @@
     "packages/atomic-core/src/probe.ts",
     "packages/atomic-core/src/process.ts",
     "packages/atomic-core/src/promotion.ts",
-    "packages/atomic-core/src/publication-policy.ts",
     "packages/atomic-core/src/recording-admission.ts",
     "packages/atomic-core/src/recording-budgets.ts",
     "packages/atomic-core/src/recording-guard.ts",

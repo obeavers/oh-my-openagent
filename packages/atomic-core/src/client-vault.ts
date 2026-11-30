@@ -11,6 +11,7 @@ import {
   AtomicGoalSummariesSchema,
   AtomicVaultCandidatesSchema,
   AtomicVaultEntrySchema,
+  parseAtomicCliDiagnostic,
   parseJsonContract,
 } from "./contracts"
 import type { AtomicContracts } from "./contracts/families"
@@ -201,7 +202,16 @@ export function createVaultOperations(run: AtomicRunner, contracts: AtomicContra
       return runConformance(
         run,
         contracts,
-        { operation: "memory validate", args: ["memory", "validate", "--", call.id], mutation: false },
+        {
+          operation: "memory validate",
+          args: ["memory", "validate", "--json", "--", call.id],
+          mutation: false,
+          acceptsReport: (exitCode, stdout, stderr) => {
+            if (exitCode !== 2 || parseAtomicCliDiagnostic(stderr)?.form === "usage") return false
+            const report = contracts.parseConformance(stdout)
+            return report !== undefined && !report.conforms
+          },
+        },
         call,
       )
     },

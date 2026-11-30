@@ -4,15 +4,18 @@ import { LifecycleReceiptSchema } from "../workspace-descriptor"
 import { parseShortConflicts } from "./conflicts"
 import {
   AtomicPublicationReportSchema,
+  AtomicQueryAskResultSchema,
   AtomicQueryCodeSchema,
   AtomicQueryEntitiesSchema,
   AtomicQueryNeighborsSchema,
   AtomicQuerySearchSchema,
+  AtomicValidationReportSchema,
 } from "./query"
 import { parseSandboxMaterialized, parseSandboxPointer, parseSandboxStaged } from "./sandbox"
-import { AtomicTriageCandidatesSchema, AtomicTriageReviewSchema } from "./triage"
+import { AtomicAttestedTriageReviewSchema, AtomicTriageCandidatesSchema, AtomicTriageReviewSchema } from "./triage"
 import {
   AtomicIntentDocumentSchema,
+  AtomicIntentGraphSchema,
   AtomicIntentListSchema,
   AtomicMemoryCreatedSchema,
   AtomicMemoryDocumentSchema,
@@ -50,18 +53,22 @@ const contracts022 = {
   status: AtomicStatusSchema,
   views: AtomicViewListSchema,
   intentDocument: AtomicIntentDocumentSchema,
+  intentGraph: AtomicIntentGraphSchema,
   intents: AtomicIntentListSchema,
   memoryCreated: AtomicMemoryCreatedSchema,
   memoryDocument: AtomicMemoryDocumentSchema,
   memories: AtomicMemoryListSchema,
   vaultContext: AtomicVaultContextSchema,
+  queryAsk: AtomicQueryAskResultSchema,
   queryCode: AtomicQueryCodeSchema,
   queryEntities: AtomicQueryEntitiesSchema,
   queryNeighbors: AtomicQueryNeighborsSchema,
   querySearch: AtomicQuerySearchSchema,
   queryValidate: AtomicPublicationReportSchema,
+  queryValidateReport: AtomicValidationReportSchema,
   triageCandidates: AtomicTriageCandidatesSchema,
   triageReview: AtomicTriageReviewSchema,
+  triageReviewAttested: AtomicAttestedTriageReviewSchema,
   parseConformance,
   parseCreatedIntentId,
   parseMemoryVerification,

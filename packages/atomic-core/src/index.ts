@@ -1,7 +1,7 @@
 export { type AtomicClient, type AtomicProcessBinding, readAtomicVersion, createAtomicClient } from "./client"
 export type { AtomicHookDispatch } from "./client-agent"
 export { createIntentKickoff, intentKickoffReceipts } from "./intent-kickoff"
-export type { AtomicIntentStatusChange } from "./client-intent"
+export { atomicIntentRelations, type AtomicIntentRelation, type AtomicIntentStatusChange } from "./client-intent"
 export type { AtomicCallOptions } from "./client-runner"
 export { buildAtomicCompactionPacket } from "./compaction-packet"
 export type { AtomicMemoryRequest, AtomicVaultContextRequest } from "./client-vault"
@@ -18,14 +18,23 @@ export {
 } from "./context"
 export {
   ATOMIC_HOOK_VERBS,
+  type AtomicAttestedTriageReview,
   type AtomicCompatibility,
+  type AtomicConformance,
+  type AtomicConformanceResult,
+  type AtomicEvidenceContext,
   type AtomicFileSnapshot,
   type AtomicHookAgent,
   type AtomicHookVerb,
   type AtomicIntentDocument,
+  type AtomicIntentGraph,
   type AtomicIntentKind,
   type AtomicIntentStatus,
   type AtomicMemoryKind,
+  type AtomicQueryAskResult,
+  type AtomicSignedProvenance,
+  type AtomicValidationProfile,
+  type AtomicValidationReport,
   type AtomicVersion,
 } from "./contracts"
 export {
@@ -93,7 +102,7 @@ export {
 } from "./recording-session"
 export { OMO_ATOMIC_SKILL_PATH } from "./skill"
 export type { AtomicPromotionResult } from "./promotion"
-export { hasAtomicPublicationShapes } from "./publication-policy"
+export { hasAtomicPublicationShapes, hasCustomAtomicShapes } from "./publication-policy"
 export { createAtomicWorkspaceService, type AtomicWorkspaceOptions, type AtomicWorkspaceService } from "./workspace"
 export type { AtomicWorkspaceHandoffRequest } from "./workspace-sandbox-handoff"
 export type { AtomicSandboxPointer } from "./contracts/sandbox"

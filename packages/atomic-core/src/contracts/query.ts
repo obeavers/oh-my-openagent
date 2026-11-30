@@ -125,6 +125,27 @@ export type AtomicQueryPlan = z.infer<typeof AtomicQueryPlanInputSchema>
 export type AtomicQueryPlanResult = z.infer<typeof AtomicQueryPlanResultSchema>
 export type AtomicQueryCaller = z.infer<typeof AtomicQueryCallersSchema>[number]
 
+export const AtomicValidationProfileSchema = z.enum(["projection", "publication"])
+export type AtomicValidationProfile = z.infer<typeof AtomicValidationProfileSchema>
+
+export const AtomicQueryAskResultSchema = z.looseObject({
+  answer: z.string(),
+  query: z.string(),
+  model: z.string().optional(),
+  input_tokens: z.number().int().nonnegative().optional(),
+  output_tokens: z.number().int().nonnegative().optional(),
+  tool_trace: z
+    .array(
+      z.looseObject({
+        arguments: z.record(z.string(), z.unknown()).optional(),
+        is_error: z.boolean().optional(),
+        result_preview: z.string().optional(),
+      }),
+    )
+    .optional(),
+})
+export type AtomicQueryAskResult = z.infer<typeof AtomicQueryAskResultSchema>
+
 const ValidationResultSchema = z.looseObject({
   details: z.array(z.looseObject({})),
   focus_node: z.string(),
@@ -136,20 +157,26 @@ const ValidationResultSchema = z.looseObject({
   value: z.string().nullable(),
 })
 
-export const AtomicPublicationReportSchema = z.object({
+export const AtomicValidationReportSchema = z.object({
   engine: z.string(),
   engine_version: z.string(),
-  profile: z.literal("publication"),
+  profile: AtomicValidationProfileSchema,
   profile_identity: z.string(),
   snapshot_identity: z.string(),
   conforms: z.boolean(),
-  scope: z.literal("snapshot"),
+  scope: z.string(),
   target_coverage: z.array(z.object({ shape: z.string(), applicable: z.int(), evaluated: z.int() })),
   diagnostics: z.array(z.string()),
   results: z.array(ValidationResultSchema),
   report_ntriples: z.string(),
 })
 
+export const AtomicPublicationReportSchema = AtomicValidationReportSchema.extend({
+  profile: z.literal("publication"),
+  scope: z.literal("snapshot"),
+})
+
+export type AtomicValidationReport = z.infer<typeof AtomicValidationReportSchema>
 export type AtomicPublicationReport = z.infer<typeof AtomicPublicationReportSchema>
 export type AtomicGraphNode = z.infer<typeof GraphNodeSchema>
 export type AtomicCodeMatches = z.infer<typeof AtomicQueryCodeSchema>

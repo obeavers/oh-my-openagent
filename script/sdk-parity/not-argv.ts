@@ -51,6 +51,10 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     tokens: ["--cascade"],
     reason: "argv and call fields of the atomic child process, not omo's argv",
   },
+  "packages/atomic-core/src/client-query.ts": {
+    tokens: ["--format", "--profile"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
   "packages/atomic-core/src/client-vault.ts": {
     tokens: ["args", "capability", "mutation", "operation"],
     reason: "argv and call fields of the atomic child process, not omo's argv",

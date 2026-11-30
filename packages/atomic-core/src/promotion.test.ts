@@ -35,31 +35,35 @@ async function disjointMembers() {
 }
 
 test.each([
-  ["absent", "promoted", 1],
-  ["conforming", "promoted", 1],
-  ["violating", "publication_blocked", 0],
-] as const)("handles %s publication policy as %s", async (policy, kind, inserted) => {
-  // given
-  const member = await settledMember()
-  if (policy !== "absent") {
-    await mkdir(join(fixture.repository, ".atomic", "shapes"), { recursive: true })
-    fixture.faults.publication = policy
-  }
+  ["builtin_conforming", false, "conforming", "promoted", 1],
+  ["builtin_violating", false, "violating", "publication_blocked", 0],
+  ["custom_conforming", true, "conforming", "promoted", 1],
+  ["custom_violating", true, "violating", "publication_blocked", 0],
+] as const)(
+  "handles %s publication policy (custom shapes=%s) as %s",
+  async (_label, customShapes, publication, kind, inserted) => {
+    // given
+    const member = await settledMember()
+    if (customShapes) {
+      await mkdir(join(fixture.repository, ".atomic", "shapes"), { recursive: true })
+    }
+    fixture.faults.publication = publication
 
-  // when
-  const result = await fixture.service.promote(member.workspace_id)
+    // when
+    const result = await fixture.service.promote(member.workspace_id)
 
-  // then
-  expect(result.kind).toBe(kind)
-  expect(fixture.validations).toEqual(policy === "absent" ? [] : [{ cwd: member.sandbox_dir, reviews: 2 }])
-  expect(fixture.insertCount()).toBe(inserted)
-  if (policy === "violating") {
-    const report = JSON.parse(readFixture("query-validate-publication-violation-json.txt"))
-    expect(result).toMatchObject({ violations: report.results, descriptor: { phase: "stopped" } })
-    await expect(stat(join(fixture.repository, "turn.txt"))).rejects.toMatchObject({ code: "ENOENT" })
-    expect(await readFile(join(member.sandbox_dir, "turn.txt"), "utf8")).toBe("synthetic fixture\n")
-  }
-})
+    // then
+    expect(result.kind).toBe(kind)
+    expect(fixture.validations).toEqual([{ cwd: member.sandbox_dir, reviews: 2 }])
+    expect(fixture.insertCount()).toBe(inserted)
+    if (publication === "violating") {
+      const report = JSON.parse(readFixture("query-validate-publication-violation-json.txt"))
+      expect(result).toMatchObject({ violations: report.results, report, descriptor: { phase: "stopped" } })
+      await expect(stat(join(fixture.repository, "turn.txt"))).rejects.toMatchObject({ code: "ENOENT" })
+      expect(await readFile(join(member.sandbox_dir, "turn.txt"), "utf8")).toBe("synthetic fixture\n")
+    }
+  },
+)
 
 test("promotes disjoint changes to the same file from two sandboxes", async () => {
   // given

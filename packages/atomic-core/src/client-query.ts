@@ -4,13 +4,18 @@ import {
   type AtomicGraphNode,
   type AtomicNeighbors,
   type AtomicPublicationReport,
+  type AtomicQueryAskResult,
   type AtomicQueryCaller,
   type AtomicQueryPlan,
   type AtomicQueryPlanResult,
+  type AtomicValidationProfile,
+  type AtomicValidationReport,
   AtomicQueryCallersSchema,
   AtomicQueryPlanResultSchema,
+  parseAtomicCliDiagnostic,
   parseJsonContract,
 } from "./contracts"
+import type { AtomicCapability } from "./capabilities"
 import {
   ATOMIC_VAULT_MUTATION_TIMEOUT_MS,
   type AtomicCallOptions,
@@ -21,11 +26,20 @@ import type { AtomicContracts } from "./contracts/families"
 import { AtomicError } from "./errors"
 
 const READ = { sideEffectsPossible: false }
-const ENRICH_CHANGE_FLAG = /^\s+--change <FULL_HASH>/m
 const FULL_CHANGE_HASH = /^[0-9a-z]{16,}$/i
 
+export type AtomicQueryValidateRequest = AtomicCallOptions & {
+  readonly profile?: AtomicValidationProfile
+  readonly shape?: string
+  readonly node?: string
+}
+
 export type AtomicQueryOperations = {
+  queryValidate(call: AtomicQueryValidateRequest): Promise<AtomicValidationReport>
   queryValidatePublication(call: AtomicCallOptions): Promise<AtomicPublicationReport>
+  queryAsk(
+    call: AtomicCallOptions & { readonly question: string; readonly maxTurns?: number },
+  ): Promise<AtomicQueryAskResult>
   querySearch(
     call: AtomicCallOptions & { readonly query: string; readonly limit?: number },
   ): Promise<readonly AtomicGraphNode[]>
@@ -38,7 +52,7 @@ export type AtomicQueryOperations = {
   ): Promise<AtomicNeighbors>
   queryCallers(call: AtomicCallOptions & { readonly symbol: string }): Promise<readonly AtomicQueryCaller[]>
   queryPlan(call: AtomicCallOptions & { readonly plan: AtomicQueryPlan }): Promise<AtomicQueryPlanResult>
-  /** True when this binary's `query enrich` accepts `--change <FULL_HASH>` (capability probe, never cached here). */
+  /** True when this binary's `query enrich` accepts `--change <FULL_HASH>` (backed by the shared capability probe). */
   queryEnrichSupported(call: AtomicCallOptions): Promise<boolean>
   /** Incrementally enrich the graph from exactly these recorded changes; never the whole-VCS rebuild. */
   queryEnrich(call: AtomicCallOptions & { readonly changes: readonly string[] }): Promise<void>
@@ -50,25 +64,73 @@ export type AtomicCodeFilters = {
   readonly caseInsensitive?: boolean
 }
 
-export function createQueryOperations(run: AtomicRunner, contracts: AtomicContracts): AtomicQueryOperations {
+export function createQueryOperations(
+  run: AtomicRunner,
+  contracts: AtomicContracts,
+  supportsCapability: (name: AtomicCapability) => Promise<boolean | undefined>,
+): AtomicQueryOperations {
+  async function runValidate<T extends AtomicValidationReport>(
+    call: AtomicQueryValidateRequest,
+    parse: (stdout: string) => T,
+  ): Promise<T> {
+    const operation = "query validate"
+    const profile = call.profile ?? "projection"
+    const args = [
+      "query",
+      "validate",
+      "--profile",
+      profile,
+      "--format",
+      "json",
+      ...(call.shape === undefined ? [] : [`--shape=${call.shape}`]),
+      ...(call.node === undefined ? [] : [`--node=${call.node}`]),
+    ]
+    const stdout = await run(
+      {
+        operation,
+        args,
+        capability: "query_validate",
+        mutation: false,
+        acceptsReport: (exitCode, stdout, stderr) => {
+          if (exitCode !== 1 || parseAtomicCliDiagnostic(stderr)?.form === "usage") return false
+          try {
+            const report = parse(stdout)
+            return !report.conforms
+          } catch {
+            return false
+          }
+        },
+      },
+      call,
+    )
+    return parse(stdout)
+  }
+
   return {
-    async queryValidatePublication(call) {
-      const operation = "query validate"
-      const parse = (stdout: string) => parseJsonContract(contracts.queryValidate, stdout, { operation, ...READ })
+    queryValidate(call) {
+      const parse = (stdout: string) =>
+        parseJsonContract(contracts.queryValidateReport, stdout, { operation: "query validate", ...READ })
+      return runValidate(call, parse)
+    },
+    queryValidatePublication(call) {
+      const parse = (stdout: string) =>
+        parseJsonContract(contracts.queryValidate, stdout, { operation: "query validate", ...READ })
+      return runValidate({ ...call, profile: "publication" }, parse)
+    },
+    async queryAsk(call) {
+      const maxTurns = call.maxTurns === undefined ? [] : [`--max-turns=${call.maxTurns}`]
+      const args = ["query", "ask", "--json", ...maxTurns, "--", call.question]
       const stdout = await run(
         {
-          operation,
-          args: ["query", "validate", "--profile", "publication", "--format", "json"],
-          capability: "query_validate",
+          operation: "query ask",
+          args,
+          capability: "query_ask",
           mutation: false,
-          acceptsReport: (exitCode, stdout, stderr) =>
-            exitCode === 1 &&
-            /^✗ SHACL validation found \d+ result\(s\) that prevent conformance$/.test(stderr.trim()) &&
-            !parse(stdout).conforms,
+          timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS,
         },
         call,
       )
-      return parse(stdout)
+      return parseJsonContract(contracts.queryAsk, stdout, { operation: "query ask", ...READ })
     },
     async querySearch(call) {
       const limit = call.limit === undefined ? [] : [`--limit=${call.limit}`]
@@ -104,12 +166,8 @@ export function createQueryOperations(run: AtomicRunner, contracts: AtomicContra
       const stdout = await run({ operation: "query callers", args, mutation: false }, call)
       return parseJsonContract(AtomicQueryCallersSchema, stdout, { operation: "query callers", ...READ })
     },
-    async queryEnrichSupported(call) {
-      const stdout = await run(
-        { operation: "query enrich --help", args: ["query", "enrich", "--help"], mutation: false },
-        call,
-      )
-      return ENRICH_CHANGE_FLAG.test(stdout)
+    async queryEnrichSupported() {
+      return (await supportsCapability("query_enrich")) === true
     },
     async queryEnrich(call) {
       const operation = "query enrich"

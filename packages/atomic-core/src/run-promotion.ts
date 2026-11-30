@@ -2,7 +2,6 @@ import type { AtomicClient } from "./client"
 import { workspaceCommands } from "./client-workspace"
 import type { AtomicPublicationReport } from "./contracts"
 import { AtomicError } from "./errors"
-import { hasAtomicPublicationShapes } from "./publication-policy"
 import { promotionVerdict } from "./promotion"
 import { loadRunView, verifyPredecessors } from "./run-view"
 import { fileProjection, sameSet, viewSnapshot } from "./workspace-snapshot"
@@ -24,6 +23,7 @@ export type RunPromotionResult =
       readonly status: "review_required"
       readonly reason?: "publication_blocked"
       readonly violations?: AtomicPublicationReport["results"]
+      readonly report?: AtomicPublicationReport
     }
 
 export async function finishRunViewDetailed(
@@ -89,12 +89,15 @@ export async function finishRunViewDetailed(
       candidates,
     ) === "approved"
   if (!(await approved()) || !(await commands.exactInsertSupported({ cwd }))) return { status: "review_required" }
-  if (await hasAtomicPublicationShapes(cwd)) {
-    const publication = await client.queryValidatePublication({ cwd: runCwd })
-    if (!publication.conforms) {
-      await writeDurable(file, { ...run, publication_violations: publication.results })
-      input.onPublicationBlocked?.(publication.results)
-      return { status: "review_required", reason: "publication_blocked", violations: publication.results }
+  const publication = await client.queryValidatePublication({ cwd: runCwd })
+  if (!publication.conforms) {
+    await writeDurable(file, { ...run, publication_violations: publication.results })
+    input.onPublicationBlocked?.(publication.results)
+    return {
+      status: "review_required",
+      reason: "publication_blocked",
+      violations: publication.results,
+      report: publication,
     }
   }
   await commands.insertPreview(transfer)
