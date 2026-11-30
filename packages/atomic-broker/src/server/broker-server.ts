@@ -37,21 +37,48 @@ export async function listenBroker(input: {
     sockets.add(socket)
     lastActive = Date.now()
     const running = new Map<string | number, AbortController>()
-    let pausedForWrite = false
-    const send = (v: unknown, onFlushed?: () => void) => {
+    const writeQueue: { readonly line: string; readonly onFlushed?: () => void }[] = []
+    let pausedForWrite = false,
+      writeScheduled = false,
+      writing = false
+    const flushWrites = () => {
+      writeScheduled = false
+      if (writing || writeQueue.length === 0) return
       if (socket.destroyed || !socket.writable) {
-        onFlushed?.()
+        for (const item of writeQueue.splice(0)) item.onFlushed?.()
         return
       }
-      const line = encodeJsonLine(v)
-      const flushed = onFlushed ? socket.write(line, () => onFlushed()) : socket.write(line)
-      if (!flushed && socket.writableNeedDrain && socket.writableLength >= socket.writableHighWaterMark && !pausedForWrite) {
+      const batch = writeQueue.splice(0)
+      const payload = batch.length === 1 && batch[0] ? batch[0].line : batch.map((item) => item.line).join("")
+      writing = true
+      const flushed = socket.write(payload, () => {
+        writing = false
+        for (const item of batch) item.onFlushed?.()
+        if (writeQueue.length > 0 && !socket.destroyed) flushWrites()
+      })
+      if (
+        !flushed &&
+        socket.writableNeedDrain &&
+        socket.writableLength >= socket.writableHighWaterMark &&
+        !pausedForWrite
+      ) {
         pausedForWrite = true
         socket.pause()
         socket.once("drain", () => {
           pausedForWrite = false
           if (!socket.destroyed) socket.resume()
         })
+      }
+    }
+    const send = (v: unknown, onFlushed?: () => void) => {
+      if (socket.destroyed || !socket.writable) {
+        onFlushed?.()
+        return
+      }
+      writeQueue.push({ line: encodeJsonLine(v), onFlushed })
+      if (!writing && !writeScheduled) {
+        writeScheduled = true
+        queueMicrotask(flushWrites)
       }
     }
     if (idleSocketTimeoutMs > 0) {
@@ -64,6 +91,7 @@ export async function listenBroker(input: {
     socket.once("close", () => {
       sockets.delete(socket)
       lastActive = Date.now()
+      for (const item of writeQueue.splice(0)) item.onFlushed?.()
       for (const abort of running.values()) abort.abort()
     })
     async function handle(raw: unknown) {
