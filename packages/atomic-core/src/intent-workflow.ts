@@ -19,7 +19,7 @@ export function requireAtomicConformance(verdict: AtomicConformance, operation: 
 
 const ATTESTABLE_RESULT_PATH = /(?:^|[:/#])(?:attributedTo|proof)$/
 
-export function isAttestableOmission(conformance: AtomicConformance): boolean {
+function isAttestableOmission(conformance: AtomicConformance): boolean {
   if (conformance.results !== undefined && conformance.results.length > 0) {
     return conformance.results.every((result) => {
       if (ATTESTABLE_OMISSION.test(result.message)) return true
