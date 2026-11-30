@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import {
   chmodSync,
   closeSync,
@@ -7,9 +8,11 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  renameSync,
   type Stats,
   writeSync,
 } from "node:fs"
+import { unlinkQuietly } from "./file-lock.ts"
 export type PrivateDirectoryStats = Pick<Stats, "dev" | "ino" | "uid" | "isDirectory" | "isSymbolicLink">
 
 export interface PrivateDirectoryOptions {
@@ -30,13 +33,21 @@ export class UnsafePrivateDirectoryError extends Error {
 }
 
 export function writePrivateFile(path: string, data: string): void {
-  const fd = openSync(path, "w", 0o600)
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`
+  const fd = openSync(temp, "wx", 0o600)
+  let renamed = false
   try {
-    writeSync(fd, data)
+    try {
+      writeSync(fd, data)
+      if (process.platform !== "win32") fchmodSync(fd, 0o600)
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(temp, path)
+    renamed = true
   } finally {
-    closeSync(fd)
+    if (!renamed) unlinkQuietly(temp)
   }
-  setPrivateFileMode(path)
 }
 
 export function ensurePrivateDirectory(path: string, options: PrivateDirectoryOptions = {}): void {

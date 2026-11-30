@@ -26,14 +26,21 @@ function isSocketFile(path: string): boolean {
 function acceptsConnections(path: string): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = new Socket()
+    let settled = false
     const finish = (live: boolean): void => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
       socket.destroy()
       resolve(live)
     }
     const timer = setTimeout(() => finish(true), LIVENESS_TIMEOUT_MS)
+    timer.unref?.()
     socket.once("connect", () => finish(true))
-    socket.once("error", (error) => finish(Reflect.get(error, "code") !== "ECONNREFUSED"))
+    socket.once("error", (error) => {
+      const code = Reflect.get(error, "code")
+      finish(code !== "ECONNREFUSED" && code !== "ENOENT")
+    })
     socket.connect(path)
   })
 }
