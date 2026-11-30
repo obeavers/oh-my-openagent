@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:1d78b8f76f58c7ebbdd8a83d90c5b48f47892718028b321a1924a5a9b2cbe483:b4520bd06c8f50a3b3560db4fd5c13f74bdc07de8072f977a6b120a05a777019
+// omo-codex-install:be74b65630bffe3a2eb94ce11f0af1569533f89a6c7ab036d07387c072ad94bd:5de522b3b377f1334fb3e1cf2060444ceea65f10d237a5cc1f50bd1a41804926
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -22833,6 +22833,7 @@ var EVENT_LABELS = new Map([
   ["PreCompact", "pre_compact"],
   ["PostCompact", "post_compact"],
   ["SessionStart", "session_start"],
+  ["SessionEnd", "session_end"],
   ["UserPromptSubmit", "user_prompt_submit"],
   ["SubagentStart", "subagent_start"],
   ["SubagentStop", "subagent_stop"],
