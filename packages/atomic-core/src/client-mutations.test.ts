@@ -159,10 +159,7 @@ describe("atomic client vault mutations", () => {
         intent_substance_hash: "blake3:substance",
         view_chain: [{ merkle: "MERKLE1", name: "dev", scope: "shared" }],
       },
-      results: [
-        { message: "[IntentShape] missing DID" },
-        { message: "[IntentShape] missing proof" },
-      ],
+      results: [{ message: "[IntentShape] missing DID" }, { message: "[IntentShape] missing proof" }],
     })
     const memoryJson = JSON.stringify({
       conforms: false,

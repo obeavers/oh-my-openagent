@@ -140,10 +140,7 @@ export async function promoteWorkspace(
     }
     const publication = await client.queryValidatePublication({ cwd: descriptor.sandbox_dir })
     if (!publication.conforms) {
-      current = await store.save(
-        { ...current, phase: "stopped", retained_reason: "publication_blocked" },
-        publication,
-      )
+      current = await store.save({ ...current, phase: "stopped", retained_reason: "publication_blocked" }, publication)
       return {
         kind: "publication_blocked",
         descriptor: current,

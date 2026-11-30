@@ -104,7 +104,9 @@ export function createVcsOperations(run: AtomicRunner, contracts: AtomicContract
     call: AtomicCallOptions & { readonly hash: string; readonly identity?: string; readonly sign?: false },
   ): Promise<AtomicProvenanceTrace>
   async function provenanceShow(call: AtomicProvenanceRequest): Promise<AtomicProvenanceTrace | AtomicSignedProvenance>
-  async function provenanceShow(call: AtomicProvenanceRequest): Promise<AtomicProvenanceTrace | AtomicSignedProvenance> {
+  async function provenanceShow(
+    call: AtomicProvenanceRequest,
+  ): Promise<AtomicProvenanceTrace | AtomicSignedProvenance> {
     const identity = call.identity === undefined ? [] : [`--identity=${call.identity}`]
     const sign = call.sign === true ? ["--sign"] : []
     const args = ["provenance", "show", ...identity, ...sign, "--", call.hash]
@@ -120,9 +122,7 @@ export function createVcsOperations(run: AtomicRunner, contracts: AtomicContract
   async function provenanceTrace(
     call: AtomicCallOptions & { readonly hash: string; readonly identity?: string; readonly sign?: false },
   ): Promise<AtomicProvenanceTrace>
-  async function provenanceTrace(
-    call: AtomicProvenanceRequest,
-  ): Promise<AtomicProvenanceTrace | AtomicSignedProvenance>
+  async function provenanceTrace(call: AtomicProvenanceRequest): Promise<AtomicProvenanceTrace | AtomicSignedProvenance>
   async function provenanceTrace(
     call: AtomicProvenanceRequest,
   ): Promise<AtomicProvenanceTrace | AtomicSignedProvenance> {

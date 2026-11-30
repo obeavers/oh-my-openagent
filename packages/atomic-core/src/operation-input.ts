@@ -1,10 +1,6 @@
 import * as z from "zod"
 
-import {
-  AtomicQueryDepthSchema,
-  AtomicQueryPlanInputSchema,
-  AtomicValidationProfileSchema,
-} from "./contracts/query"
+import { AtomicQueryDepthSchema, AtomicQueryPlanInputSchema, AtomicValidationProfileSchema } from "./contracts/query"
 import { ATOMIC_INTENT_KINDS, ATOMIC_MEMORY_KINDS } from "./contracts/vault"
 import { AtomicError } from "./errors"
 import { AtomicEvidenceManifestSchema, AtomicEvidencePathSchema } from "./evidence"

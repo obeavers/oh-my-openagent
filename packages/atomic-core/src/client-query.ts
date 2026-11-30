@@ -37,7 +37,9 @@ export type AtomicQueryValidateRequest = AtomicCallOptions & {
 export type AtomicQueryOperations = {
   queryValidate(call: AtomicQueryValidateRequest): Promise<AtomicValidationReport>
   queryValidatePublication(call: AtomicCallOptions): Promise<AtomicPublicationReport>
-  queryAsk(call: AtomicCallOptions & { readonly question: string; readonly maxTurns?: number }): Promise<AtomicQueryAskResult>
+  queryAsk(
+    call: AtomicCallOptions & { readonly question: string; readonly maxTurns?: number },
+  ): Promise<AtomicQueryAskResult>
   querySearch(
     call: AtomicCallOptions & { readonly query: string; readonly limit?: number },
   ): Promise<readonly AtomicGraphNode[]>
