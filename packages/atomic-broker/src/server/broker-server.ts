@@ -40,7 +40,23 @@ export async function listenBroker(input: {
     const writeQueue: { readonly line: string; readonly onFlushed?: () => void }[] = []
     let pausedForWrite = false,
       writeScheduled = false,
-      writing = false
+      writing = false,
+      flushTimer: ReturnType<typeof setTimeout> | undefined
+    // Bun 1.4.4 on Windows named pipes stalls if a write() is chained inside a
+    // write callback (oven-sh/bun#49310), so defer queued flushes to a timer turn.
+    const scheduleFlush = () => {
+      if (writing || writeScheduled || writeQueue.length === 0 || socket.destroyed) return
+      writeScheduled = true
+      if (process.platform === "win32") {
+        flushTimer = setTimeout(() => {
+          flushTimer = undefined
+          flushWrites()
+        }, 0)
+        flushTimer.unref?.()
+      } else {
+        queueMicrotask(flushWrites)
+      }
+    }
     const flushWrites = () => {
       writeScheduled = false
       if (writing || writeQueue.length === 0) return
@@ -54,7 +70,7 @@ export async function listenBroker(input: {
       const flushed = socket.write(payload, () => {
         writing = false
         for (const item of batch) item.onFlushed?.()
-        if (writeQueue.length > 0 && !socket.destroyed) flushWrites()
+        scheduleFlush()
       })
       if (
         !flushed &&
@@ -76,10 +92,7 @@ export async function listenBroker(input: {
         return
       }
       writeQueue.push({ line: encodeJsonLine(v), onFlushed })
-      if (!writing && !writeScheduled) {
-        writeScheduled = true
-        queueMicrotask(flushWrites)
-      }
+      scheduleFlush()
     }
     if (idleSocketTimeoutMs > 0) {
       socket.setTimeout(idleSocketTimeoutMs)
@@ -91,6 +104,11 @@ export async function listenBroker(input: {
     socket.once("close", () => {
       sockets.delete(socket)
       lastActive = Date.now()
+      if (flushTimer !== undefined) {
+        clearTimeout(flushTimer)
+        flushTimer = undefined
+      }
+      writeScheduled = false
       for (const item of writeQueue.splice(0)) item.onFlushed?.()
       for (const abort of running.values()) abort.abort()
     })

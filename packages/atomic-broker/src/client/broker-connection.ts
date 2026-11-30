@@ -69,7 +69,23 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
       const pending = new Map<number, Pending>()
       const writeQueue: QueuedWrite[] = []
       let writeScheduled = false,
-        writing = false
+        writing = false,
+        flushTimer: ReturnType<typeof setTimeout> | undefined
+      // Bun 1.4.4 on Windows named pipes stalls if a write() is chained inside a
+      // write callback (oven-sh/bun#49310), so defer queued flushes to a timer turn.
+      const scheduleFlush = () => {
+        if (writing || writeScheduled || writeQueue.length === 0 || current.destroyed) return
+        writeScheduled = true
+        if (process.platform === "win32") {
+          flushTimer = setTimeout(() => {
+            flushTimer = undefined
+            flushWrites()
+          }, 0)
+          flushTimer.unref?.()
+        } else {
+          queueMicrotask(flushWrites)
+        }
+      }
       const flushWrites = () => {
         writeScheduled = false
         if (writing || writeQueue.length === 0) return
@@ -85,7 +101,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
           current.write(payload, (err) => {
             writing = false
             for (const item of batch) item.onDone?.(err)
-            if (writeQueue.length > 0 && !current.destroyed) flushWrites()
+            scheduleFlush()
           })
           if (!current.destroyed) {
             for (const item of batch) item.onStart?.()
@@ -99,10 +115,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
       }
       const enqueueWrite = (entry: QueuedWrite) => {
         writeQueue.push(entry)
-        if (!writing && !writeScheduled) {
-          writeScheduled = true
-          queueMicrotask(flushWrites)
-        }
+        scheduleFlush()
       }
       const decoder = createLineDecoder(
         (raw) => {
@@ -124,6 +137,11 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
           active = undefined
           socket = undefined
         }
+        if (flushTimer !== undefined) {
+          clearTimeout(flushTimer)
+          flushTimer = undefined
+        }
+        writeScheduled = false
         writeQueue.length = 0
         for (const p of pending.values()) p.lost()
       })
