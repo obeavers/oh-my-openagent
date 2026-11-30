@@ -10,7 +10,7 @@ The design and the evidence behind each decision live in [docs/design/atomic-int
 
 OmO never sets Atomic up for you. It won't run `atomic init`, `atomic identity new`, `atomic agent enable`, `atomic query reindex` or `embed`, and it never edits Atomic's permissions or agent registrations. (`atomic query enrich --change <HASH>` runs only when explicitly opted into via user-only `atomic.enrich.enabled`.) Do these steps yourself, once per machine or repository:
 
-1. Install the Atomic CLI. The integration is pinned to the 0.22 output contracts; doctor reports `version_unsupported` for anything else.
+1. Install the Atomic CLI. The integration targets Atomic 0.22.1 and newer releases (using pinned 0.22.1 contracts and live capability probes on newer releases); older releases or binaries missing required capabilities report `version_unsupported`.
 2. Create an identity: `atomic identity new '<name>' --email <address> --set-default`. Read-only tools work without one, but recording, sandboxes and promotion need it.
 3. Initialize the repository: `atomic init --vault`.
 4. Adopt the source tree so sandboxes have something to copy: `atomic add <paths>` then `atomic record -m '<message>'`, or `atomic git import` to bring in git history. Doctor reports how many git-tracked files Atomic still sees as untracked.
@@ -59,26 +59,26 @@ bunx oh-my-opencode doctor --platform codex --json # Codex, includes "codex-atom
 
 Senpi reports the same Core diagnostic through its Atomic component and the `omo-atomic` skill. When the flag is off the check returns `skip` and spawns nothing.
 
-The report covers the authorization source, binary path and version, repository and view, identity, recording owner and collisions, index staleness, platform capability, retained or indeterminate workspaces, adoption state, and whether the Atomic directories are ignored in git. It also lists queued and in-flight recording entries without changing them. To discard an in-flight entry after reviewing it, authorize `atomic_workspace` with `operation: "discard_recording"` and the `recording_key` shown by doctor. The tool verifies the recorded Atomic session first. It does not replay an uncertain entry or delete queued work. Common codes:
+The report covers the authorization source, binary path and version, repository and view, identity, recording owner and collisions, index staleness, platform capability, built-in and custom PurRDF SHACL publication validation (in both OpenCode and Codex doctor checks), retained or indeterminate workspaces, adoption state, actionable onboarding/remediation hints (`atomic init`, `atomic identity new`, `atomic query reindex`, `atomic agent enable`), and whether the Atomic directories are ignored in git. It also lists queued and in-flight recording entries without changing them. To discard an in-flight entry after reviewing it, authorize `atomic_workspace` with `operation: "discard_recording"` and the `recording_key` shown by doctor. The tool verifies the recorded Atomic session first. It does not replay an uncertain entry or delete queued work. Common codes:
 
 | Code | Meaning | Fix |
 |---|---|---|
 | `binary_missing` | No `atomic` on PATH or at `binary_path` | Install Atomic or correct `binary_path` |
-| `version_unsupported` | The CLI isn't a supported 0.22 build | Install a supported version |
+| `version_unsupported` | The CLI is older than 0.22.1 or lacks a required capability | Install Atomic 0.22.1 or newer |
 | `identity_missing` | No default identity | `atomic identity new ... --set-default` |
 | `recording_owner_conflict` | `owner: "omo"` but another recorder is installed | Remove one recorder, or use `auto` |
-| `recording_owner_unknown` | The recorder inventory can't be verified | See the Codex limitation below |
+| `recording_owner_unknown` | The recorder inventory can't be verified under `owner: "auto"` | Set `recording.owner: "omo"` to opt in interactively on Codex, or see the Codex limitation below |
 | `view_missing` | The configured view doesn't exist | Check `atomic view list` |
 
 ## What turns on
 
 | Surface | OpenCode | Senpi | Codex |
 |---|---|---|---|
-| Tools | `atomic_vcs`, `atomic_query`, `atomic_context`, `atomic_sync`, `atomic_intent`, `atomic_memory`, `atomic_op`, `atomic_session` (plus opt-in `atomic_git_bridge`) | Same tools | Same operations through the `omo-atomic` guide and the bundled CLI |
+| Tools | `atomic_vcs` (incl. `provenance`), `atomic_op`, `atomic_query` (incl. `validate`, `ask`), `atomic_why` (incl. `sign`), `atomic_session`, `atomic_context`, `atomic_sync`, `atomic_intent` (incl. `graph`), `atomic_memory` (plus opt-in `atomic_git_bridge`) | Same tools | Same operations through the `omo-atomic` guide and the bundled CLI (including opt-in `atomic_git_bridge`) |
 | Rewind | `/rewind` command; pre-op markers around `lsp_rename` and ast-grep rewrites | `/rewind` command; the same markers | No `/rewind` and no markers; `atomic_op` only |
 | Vault context | Once per turn through the messages transform | A hidden `omo-atomic:vault-context` message on each user prompt; the system prompt is left as is, and an `omo-atomic` block an older build wrote there is removed | Byte-bounded pointer on `UserPromptSubmit` (at most 4096 bytes) |
-| Recording | OpenCode hook protocol | Pi hook protocol (multi-session isolated per session) | Codex hook protocol (including trusted `SessionEnd`) |
-| Workspace tool | `atomic_workspace` (`inspect`, `promote`, `finish_run`, `remediate`, `discard_recording`, `sweep`, etc.) whenever Atomic workspaces are active, including task isolation with team mode off; team locks are consulted only when team mode is on | `atomic_workspace` (same operations, plus DAG/team run-view cleanup) | `team.mjs workspace` for team workspaces (gated by `isolation.enabled` and `isolation.teams`); `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
+| Recording | OpenCode hook protocol | Pi hook protocol (multi-session isolated per session, bounded `tool_input`/`tool_output` up to 8192 chars) | Codex hook protocol (including trusted `SessionEnd` and explicit `recording.owner: "omo"` interactive opt-in when native hooks are absent) |
+| Workspace tool | `atomic_workspace` (`inspect`, `promote`, `finish_run`, `remediate`, `discard_recording`, `sweep`, etc.) whenever Atomic workspaces are active (including task isolation with team mode off), or `discard_recording` recovery mode otherwise; team locks are consulted only when team mode is on | `atomic_workspace` (same operations, including `finish_run`, `remediate`, run-view `integrate`, and DAG/team run-view cleanup) | `team.mjs workspace` for team workspaces (gated by `isolation.enabled` and `isolation.teams`); `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
 | Displacement | git guidance when `displacement.git_master` is set | Scoped by `memory_scope` (below); git guidance when set | None |
 | Distillation | None | `atomic_distill` tool, `/atomic-distill [apply]` command, and automatically after `atomic_intent submit_review` | None |
 | Intent projection | None | A Boulder plan bound to an intent carries a projection block of `intent show --json`; a bound ulw-loop plan shows the intent's checklist in the steering reminder | None |
@@ -145,7 +145,7 @@ A sandbox's work only reaches the lead's view through an explicit promotion, and
    ```
 
    The DID to list is the one named in the `PUBLICATION_GATE` finding. It's per repository, and choosing it is an authorization decision only the owner should make.
-6. `atomic_workspace promote` (or `atomic_workspace finish_run` / `remediate` for run views, and `team.mjs workspace integrate` on Codex) runs triage and SHACL publication checks. Only the verdict `ready` with zero blocking findings passes. Triage exits 0 for `blocked` too, so OmO checks the verdict string against an allowlist, never the exit code. With `isolation.promotion: "on_success"`, OpenCode and Senpi trigger run promotion automatically when a settled run completes or its team/task is deleted; `manual` (the default) waits for an explicit promotion call.
+6. `atomic_workspace promote` (or `atomic_workspace finish_run` / `remediate` for run views, and `team.mjs workspace integrate` on Codex) runs triage and built-in PurRDF SHACL publication validation (always evaluated on Atomic 0.22.1+, plus any custom shapes under `.atomic/shapes/`). Only the verdict `ready` with zero blocking findings passes. Triage exits 0 for `blocked` too, so OmO checks the verdict string against an allowlist, never the exit code. With `isolation.promotion: "on_success"`, OpenCode and Senpi trigger run promotion automatically when a settled run completes or its team/task is deleted; `manual` (the default) waits for an explicit promotion call.
 7. Both working copies must be clean. OmO previews the insertion, rechecks both snapshots, then runs `atomic insert view <view> --to-view <target>` and verifies the inserted change hash and file content.
 
 `ORPHAN_CHANGE`, `UNREVIEWED_CHANGE`, `PUBLICATION_GATE` and any unknown verdict block promotion. A blocked or conflicting workspace is retained with its distinct content; force deleting a team never removes unpromoted work. OmO doesn't auto-stash your changes to get a clean copy. If the canonical copy is dirty it refuses and tells you what to move aside.
@@ -191,7 +191,7 @@ When something is unavailable, OmO keeps every unrelated feature working:
 
 ## Known limitations
 
-- **Codex `recording_owner_unknown`.** A Codex hook can't always prove which recorders are effective for its own thread: a trusted session hook can be visible to one app-server and missing from another server's inventory for the same cwd. When OmO can't verify the native thread's recorder inventory, it records nothing and doctor reports `recording_owner_unknown`. A cwd or manifest scan never counts as proof. Tools and context still work, and an external recorder you installed keeps recording.
+- **Codex `recording_owner_unknown`.** A Codex hook can't always prove which recorders are effective for its own thread: a trusted session hook can be visible to one app-server and missing from another server's inventory for the same cwd. Under `recording.owner: "auto"`, when OmO can't verify the native thread's recorder inventory, it records nothing and doctor reports `recording_owner_unknown`. Setting `recording.owner: "omo"` explicitly opts into OMO-managed interactive recording on Codex when no native Codex hooks are installed (still refused if native hooks are present). Tools and context still work either way, and an external recorder you installed keeps recording.
 - **Shared checkout attribution is approximate.** A `stop` hook records every pending change in the working copy and attributes it to the calling session. Two sessions sharing one checkout can therefore swap attribution. Use isolated sandboxes when you need exact attribution.
 - **Senpi uses the `pi` agent key.** Atomic has no `senpi` registry entry, so Senpi records through the Pi protocol and appears as `pi` in `atomic agent status`.
 - **Codex hook entries are static.** Codex's aggregate hook manifest always lists the Atomic hooks. With the flag off they exit immediately and print nothing, but `hook/started` and `hook/completed` notifications still appear.
@@ -227,7 +227,7 @@ Atomic transport: cli (requested reactor; atomicd is not installed: ATOMIC_DAEMO
 - Atomic 0.22.1 ships no `atomicd`, so `reactor` always falls back on that release.
 - Atomic asks for one access mode per repository under its service. Commands OmO runs outside the broker (doctor probes, direct mode, workspace resolution) still use local access, so treat `reactor` as experimental until those callers follow the broker.
 - `napi` runs native code inside the broker. When libatomic alone fails a request three times in a row, the broker stops using it and doctor shows why. A request that the CLI also rejects returns the CLI error.
-- An `ATOMIC_SERVICE` or `ATOMIC_RPC` value exported in your shell never reaches Atomic children. The config key is the only way to select the service.
-- Nothing is probed or loaded while Atomic is disabled, and nothing new is installed: both alternatives use files that ship with Atomic.
+- An `ATOMIC_SERVICE` or `ATOMIC_RPC` value exported in your shell never reaches Atomic children, and sandbox commands never hardcode `ATOMIC_SERVICE=reactor`. The config key is the only way to select the service.
+- Nothing is probed or loaded while Atomic is disabled, and `napi` skips dlopen preflight whenever `libatomic` is absent or not configured: both alternatives use files that ship with Atomic.
 - **The ulw-loop eval SDK does not carry the intent block.** `agentToolkit.status()` returns the plan as stored; the intent's criteria reach the model through the Senpi steering reminder and the Boulder plan's projection block, not through the SDK result.
 - **Distillation candidates come from the project memory store.** Notes in the session's own identity store are personal by ownership and are never offered, even when they describe the repository.
