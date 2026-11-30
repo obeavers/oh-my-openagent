@@ -15,7 +15,11 @@ type BridgeOptions = AtomicProbeOptions & { readonly home: string; readonly owne
 
 async function gitCheckout(options: BridgeOptions) {
   const { cwd, signal, spawn, platform, environment } = options
-  const resolved = await resolveGitBridgeExecutable({ cwd, platform, pathValue: environment["PATH"] })
+  const pathValue =
+    environment["PATH"] ??
+    environment["Path"] ??
+    Object.entries(environment).find(([key]) => key.toLowerCase() === "path")?.[1]
+  const resolved = await resolveGitBridgeExecutable({ cwd, platform, pathValue })
   if (resolved === undefined) {
     throw new AtomicError("binary_missing", {
       operation: TOOL,
@@ -72,9 +76,6 @@ export async function runAtomicGitBridge(options: BridgeOptions, input: unknown)
     throw new AtomicError("unsupported_platform", { operation: TOOL, sideEffectsPossible: false })
   }
   const { client, call } = await connectAtomic(options)
-  if (mutates && client.compatibility !== "supported") {
-    throw new AtomicError("version_unsupported", { operation: TOOL, sideEffectsPossible: false })
-  }
   switch (args.operation) {
     case "preview":
       return client.gitImportPreview(call)

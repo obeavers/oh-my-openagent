@@ -254,3 +254,53 @@ test("given a transient lock_timeout while updating the lead when finalizing the
   expect(journal.state.leadUpdates.get(runId)?.phase).toBe("updated")
   await q.close()
 })
+test("given a live enqueue that hits lock_timeout when the lock clears then the scheduled retry drains the queued item automatically", async () => {
+  // given
+  await make()
+  const id = await child("retry-writer", true)
+  const originalAcquire = guard.acquire
+  let blocked = true
+  guard = {
+    ...guard,
+    async acquire(request) {
+      if (blocked) {
+        throw new AtomicError("lock_timeout", { operation: "merge lock", sideEffectsPossible: false, retryable: true })
+      }
+      return originalAcquire(request)
+    },
+  }
+  const integrated = Promise.withResolvers<void>()
+  const append = journal.append
+  journal = {
+    ...journal,
+    async append(line: Parameters<typeof append>[0]) {
+      await append(line)
+      if (line.kind === "merge" && line.item.workspace === id && line.item.phase === "integrated") {
+        integrated.resolve()
+      }
+    },
+  }
+  const q = createMergeQueue({
+    client: f.client,
+    guard,
+    journal,
+    gate: createCheckoutGate(),
+    slot: createCheckoutGate(),
+    recovered: Promise.resolve(),
+    invalidate: () => {},
+    lockRetryDelayMs: 25,
+  })
+  try {
+    // when
+    await expect(q.enqueue(id)).rejects.toMatchObject({ code: "lock_timeout" })
+    expect(q.busy()).toBe(true)
+    expect(journal.state.merges.get(id)?.phase).toBe("queued")
+    blocked = false
+    await integrated.promise
+    // then
+    expect(journal.state.merges.get(id)?.phase).toBe("integrated")
+    expect((await guard.store.load(id)).phase).toBe("integrated")
+  } finally {
+    await q.close()
+  }
+})

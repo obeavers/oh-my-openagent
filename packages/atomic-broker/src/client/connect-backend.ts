@@ -267,7 +267,9 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
     connectSignal = undefined
     const recording =
       probe.kind === "ready" && probe.capabilities.recording && o.policy.settings.recording.enabled
-        ? createBrokerRecordingPort(connection, paths.inbox)
+        ? createBrokerRecordingPort(connection, paths.inbox, {
+            settleTimeoutMs: o.policy.settings.recording.timeout_ms,
+          })
         : undefined
     return {
       mode: "broker",

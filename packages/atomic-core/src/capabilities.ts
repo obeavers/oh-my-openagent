@@ -125,7 +125,7 @@ function hasHelpProbe(name: AtomicCapability): name is keyof typeof helpProbes {
 async function companionDaemon(executable: string): Promise<string | undefined> {
   try {
     const directory = dirname(await realpath(executable))
-    const daemon = await realpath(join(directory, executable.endsWith(".exe") ? "atomicd.exe" : "atomicd"))
+    const daemon = await realpath(join(directory, executable.toLowerCase().endsWith(".exe") ? "atomicd.exe" : "atomicd"))
     return dirname(daemon) === directory ? daemon : undefined
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined

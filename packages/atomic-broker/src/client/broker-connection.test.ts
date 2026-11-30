@@ -222,6 +222,40 @@ test("given a record that failed while the broker was away when the parent settl
     rmSync(root, { recursive: true, force: true })
   }
 })
+test("given a broker recording port when settleParent runs then it passes an explicit extended timeoutMs to connection.request", async () => {
+  // given
+  const { root } = fixture()
+  const seenOptions: Array<{ timeoutMs?: number; mutation?: boolean } | undefined> = []
+  const makePort = (settleTimeoutMs?: number) =>
+    createBrokerRecordingPort(
+      {
+        async request(method, _params, options) {
+          if (method === "atomic/record.settle") {
+            seenOptions.push(options)
+            return true
+          }
+          return { admission: "queued" }
+        },
+        close() {},
+      },
+      join(root, "inbox"),
+      settleTimeoutMs === undefined ? undefined : { settleTimeoutMs },
+    )
+  try {
+    // when
+    const defaultSettled = await makePort().settleParent?.({ sessionId: "s", cwd: root, untracked: [] })
+    const customSettled = await makePort(45_000).settleParent?.({ sessionId: "s", cwd: root, untracked: [] })
+    // then
+    expect(defaultSettled).toBe(true)
+    expect(customSettled).toBe(true)
+    expect(seenOptions).toEqual([
+      { mutation: true, timeoutMs: 32_000 },
+      { mutation: true, timeoutMs: 47_000 },
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 test("given a broker that never answers when a session keeps recording then its undelivered backlog stays bounded", async () => {
   // given
   const { root } = fixture(),

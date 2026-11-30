@@ -246,4 +246,29 @@ describe("workspaceLeases", () => {
     expect(h.current().retained_reason).toBe("lease_renewal_lost")
     expect(h.activeTimers()).toHaveLength(0)
   })
+
+  test("#given run() lock acquisition fails with lock_timeout past maxTransientRetries #when retries are exhausted #then store.save is never called outside the lock", async () => {
+    // given
+    const h = harness({
+      maxTransientRetries: 2,
+      async renew() {
+        throw new Error("renew should not run when lock acquisition fails")
+      },
+      async runWrapper() {
+        throw new AtomicError("lock_timeout", { operation: "lock", sideEffectsPossible: false })
+      },
+    })
+    h.leases.schedule(WORKSPACE_ID, 60)
+
+    // when: attempts 1 and 2 retry, attempt 3 exhausts budget
+    await h.fireNext()
+    await h.fireNext()
+    await h.fireNext()
+
+    // then: never writes to store without the lock, cancels timer, emits warning
+    expect(h.saved).toEqual([])
+    expect(h.current().phase).toBe("running")
+    expect(h.activeTimers()).toHaveLength(0)
+    expect(h.warnings.some((message) => message.includes("lease renewal failed"))).toBe(true)
+  })
 })

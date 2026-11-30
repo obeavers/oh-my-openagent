@@ -154,7 +154,14 @@ export async function applyDistillation(
     previous?: DistillationLedgerEntry,
   ) => {
     const memory = await client.memoryNew({ ...call, kind, text: candidate.text, derivedFrom: derivedFrom(previous) })
-    await client.memoryAttest({ ...call, id: memory.id })
+    const verdict = await client.memoryAttest({ ...call, id: memory.id })
+    if (!verdict.conforms) {
+      throw new AtomicError("review_blocked", {
+        operation: "memory attest",
+        sideEffectsPossible: true,
+        diagnostic: verdict.violations.join("\n"),
+      })
+    }
     const entry: DistillationLedgerEntry = {
       path: candidate.path,
       memory_id: memory.id,
@@ -223,13 +230,14 @@ export type DistillationLedger = {
 export function distillationLedger(
   repository: string,
   env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
 ): DistillationLedger {
-  const dir = join(
-    env["XDG_STATE_HOME"] || join(homedir(), ".local", "state"),
-    "oh-my-openagent",
-    "atomic",
-    "distillation",
-  )
+  const stateRoot =
+    env["XDG_STATE_HOME"] ||
+    (platform === "win32"
+      ? env["LOCALAPPDATA"] || join(env["USERPROFILE"] || homedir(), "AppData", "Local")
+      : join(homedir(), ".local", "state"))
+  const dir = join(stateRoot, "oh-my-openagent", "atomic", "distillation")
   const path = join(dir, `${createHash("sha256").update(repository).digest("hex")}.json`)
   return {
     async read() {

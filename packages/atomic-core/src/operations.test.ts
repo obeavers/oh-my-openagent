@@ -5,7 +5,8 @@ import { dirname } from "node:path"
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
 import { createAtomicClient } from "./client"
 import { createAtomicContextService } from "./context"
-import { atomicOperationMutates } from "./operation-input"
+import { atomicOperationMutates, atomicRecordingKeyPattern } from "./operation-input"
+import { prepareAtomicIntentAttestation, reviewCompletionCommand } from "./intent-workflow"
 import { createIntentKickoff } from "./intent-kickoff"
 import { createAtomicOperations } from "./operations"
 import type { AtomicSpawnRequest } from "./process"
@@ -154,6 +155,97 @@ test("submitting unsigned work returns a human command without signing or changi
   // then
   expect(result).toEqual({ kind: "human_assisted", command: `cd -- /checkout && atomic intent attest -- ${intentId}` })
   expect(requests.map(({ args }) => args[1])).toEqual(["sync", "validate", "show"])
+})
+
+test("#given real Atomic 0.22.1 JSON nonconforming validate output (exit 2) #when submitting for review #then it prepares attestation", async () => {
+  // given
+  const payload = JSON.stringify({
+    conforms: false,
+    evidence_context: {
+      intent_id: "urn:atomic:intent:01M8",
+      intent_source_hash: "SRC",
+      intent_substance_hash: "SUB",
+      view_chain: [{ merkle: "STATE", name: "dev", scope: "published" }],
+    },
+    results: [
+      {
+        message: `[IntentShape] urn:atomic:intent:01M8 (attributedTo): author (attributedTo) must be present as a DID`,
+      },
+      {
+        message: `[IntentShape] urn:atomic:intent:01M8 (proof): intent must carry a Data Integrity proof`,
+      },
+    ],
+  })
+  const { execute, requests } = setup(({ args }) => {
+    if (args[1] === "sync") return exited("")
+    if (args[1] === "show") return exited(readFixture("intent-show.json"))
+    if (args[1] === "validate") return exited(payload, 2)
+    return exited("unexpected operation", 4)
+  })
+
+  // when
+  const result = await execute("atomic_intent", { operation: "submit_review", intent_id: intentId })
+
+  // then
+  expect(result).toEqual({ kind: "human_assisted", command: `cd -- /checkout && atomic intent attest -- ${intentId}` })
+  expect(requests.map(({ args }) => args[1])).toEqual(["sync", "validate", "show"])
+})
+
+test("#given structured SHACL results with source_shape and result_path #when submitting for review #then it prepares attestation even with reworded messages", async () => {
+  // given
+  const payload = JSON.stringify({
+    conforms: false,
+    results: [
+      { message: "missing author", source_shape: "atomic:IntentShape", result_path: "prov:attributedTo" },
+      { message: "missing signature", source_shape: "IntentShape", result_path: "sec:proof" },
+    ],
+  })
+  const { execute } = setup(({ args }) => {
+    if (args[1] === "sync") return exited("")
+    if (args[1] === "show") return exited(readFixture("intent-show.json"))
+    if (args[1] === "validate") return exited(payload, 2)
+    return exited("unexpected operation", 4)
+  })
+
+  // when
+  const result = await execute("atomic_intent", { operation: "submit_review", intent_id: intentId })
+
+  // then
+  expect(result).toEqual({ kind: "human_assisted", command: `cd -- /checkout && atomic intent attest -- ${intentId}` })
+})
+
+test("#given win32 platform #when formatting human review commands #then cmd-safe quoting and cd /d are used", async () => {
+  // given
+  const replay = createReplaySpawn(({ args }) =>
+    args[1] === "show" ? exited(readFixture("intent-show.json")) : exited("unexpected", 4),
+  )
+  const client = createAtomicClient({
+    executable: "C:\\Program Files\\Atomic\\atomic.exe",
+    environment: {},
+    version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
+    spawn: replay.spawn,
+  })
+
+  // when
+  const attest = await prepareAtomicIntentAttestation(client, { cwd: "C:\\my repo", id: intentId }, "win32")
+  const complete = reviewCompletionCommand(
+    client,
+    { cwd: "C:\\my repo", id: intentId, reviewer: "QA Reviewer's \"id\"" },
+    "win32",
+  )
+
+  // then
+  expect(attest.command).toBe(
+    `cd /d "C:\\my repo" && "C:\\Program Files\\Atomic\\atomic.exe" intent attest -- ${intentId}`,
+  )
+  expect(complete).toBe(
+    [
+      `cd /d "C:\\my repo"`,
+      `"C:\\Program Files\\Atomic\\atomic.exe" vault sync`,
+      `"C:\\Program Files\\Atomic\\atomic.exe" intent update --status=done -- ${intentId}`,
+      `"C:\\Program Files\\Atomic\\atomic.exe" intent attest "--identity=QA Reviewer's \\"id\\"" -- ${intentId}`,
+    ].join(" && "),
+  )
 })
 
 test("submitting signed, conforming work advances it without reattesting", async () => {
@@ -471,15 +563,31 @@ test.each([
   ["atomic_memory", { operation: "verify", memory_id: "m" }, false],
   ["atomic_intent", { operation: "show", intent_id: "i" }, false],
   ["atomic_intent", { operation: "graph", intent_id: "i" }, false],
-  ["atomic_intent", { operation: "attest", intent_id: "i" }, true],
+  ["atomic_intent", { operation: "attest", intent_id: "i" }, false],
   ["atomic_intent", { operation: "author" }, true],
   ["atomic_intent", { operation: "review" }, true],
-  ["atomic_intent", { operation: "done" }, true],
+  ["atomic_intent", { operation: "done" }, false],
   ["atomic_intent", { title: "no operation" }, true],
   ["atomic_sync", {}, true],
+  ["atomic_context", {}, false],
+  ["atomic_context", { query: "needle" }, false],
+  ["atomic_context", { operation: "search", query: "needle" }, false],
+  ["atomic_context", { operation: "pull", path: "a", revision: "r" }, false],
+  ["atomic_context", { operation: "goal_summaries", goal: "g" }, false],
+  ["atomic_context", { operation: "unknown" }, true],
+  ["atomic_context", null, true],
+  ["atomic_vcs", { operation: "status" }, false],
+  ["atomic_vcs", { operation: "diff" }, false],
+  ["atomic_vcs", { operation: "log" }, false],
+  ["atomic_vcs", { operation: "change", change_hash: "HASH" }, false],
   ["atomic_vcs", { operation: "candidates" }, false],
   ["atomic_vcs", { operation: "view_split" }, false],
   ["atomic_vcs", { operation: "provenance", change_hash: "HASH" }, false],
+  ["atomic_vcs", { operation: "evidence_manifest" }, false],
+  ["atomic_vcs", { operation: "evidence_verify" }, false],
+  ["atomic_vcs", { operation: "evidence_render" }, false],
+  ["atomic_vcs", { operation: "record" }, true],
+  ["atomic_unknown_tool", { operation: "read" }, true],
   ["atomic_op", { operation: "log" }, false],
   ["atomic_op", { operation: "show", op_id: "ABCD" }, false],
   ["atomic_op", { operation: "undo" }, true],
@@ -517,6 +625,15 @@ test("#given a pending parent #when summarizing attestations #then Atomic receiv
   expect(requests.map(({ args }) => args)).toEqual([
     ["agent", "attest", "--summary", "--no-color", "--view=dev", "--pending=parent"],
   ])
+})
+
+test("#given recording keys for opencode, pi and codex #when matched against atomicRecordingKeyPattern #then all three harnesses are accepted", () => {
+  // given / when / then
+  expect(atomicRecordingKeyPattern.test("opencode:1")).toBe(true)
+  expect(atomicRecordingKeyPattern.test("pi:42")).toBe(true)
+  expect(atomicRecordingKeyPattern.test("codex:7")).toBe(true)
+  expect(atomicRecordingKeyPattern.test("codex:0")).toBe(false)
+  expect(atomicRecordingKeyPattern.test("other:1")).toBe(false)
 })
 
 test.each([

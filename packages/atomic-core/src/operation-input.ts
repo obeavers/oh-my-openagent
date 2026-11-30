@@ -12,7 +12,7 @@ const listLimit = z.number().int().min(1).max(100).default(20)
 const urn = z.string().regex(/^urn:[^\s,\0]+$/i)
 const intentId = { intent_id: text }
 const viewName = text.refine((value) => !value.startsWith("-"))
-export const atomicRecordingKeyPattern = /^(opencode|pi):[1-9]\d*$/
+export const atomicRecordingKeyPattern = /^(opencode|pi|codex):[1-9]\d*$/
 const reviewer = text.refine((value) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value))
 
 const atomicGitBridgeInput = z.discriminatedUnion("operation", [
@@ -173,12 +173,25 @@ export const atomicOperationInputs = {
 } as const
 
 const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
+  atomic_context: ["search", "pull", "goal_summaries"],
   atomic_git_bridge: ["preview", "verify"],
   atomic_op: ["log", "show"],
   atomic_query: ["search", "code", "entities", "neighbors", "callers", "plan", "validate", "ask"],
   atomic_session: ["show", "status", "attest_summary"],
+  atomic_vcs: [
+    "status",
+    "diff",
+    "log",
+    "change",
+    "candidates",
+    "view_split",
+    "provenance",
+    "evidence_manifest",
+    "evidence_verify",
+    "evidence_render",
+  ],
   atomic_workspace: ["inspect"],
-  atomic_intent: ["list", "show", "graph", "validate"],
+  atomic_intent: ["list", "show", "graph", "validate", "attest", "done"],
   atomic_memory: ["list", "show", "verify"],
 }
 
@@ -187,8 +200,10 @@ export function atomicOperationMutates(tool: string, input: unknown): boolean {
   if (tool === "atomic_sync") return true
   if (tool === "atomic_why") return false
   const reads = READ_OPERATIONS[tool]
-  if (reads === undefined) return false
-  const operation = typeof input === "object" && input !== null && "operation" in input ? input.operation : undefined
+  if (reads === undefined) return true
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return true
+  const operation = "operation" in input ? input.operation : undefined
+  if (tool === "atomic_context" && operation === undefined) return false
   return typeof operation !== "string" || !reads.includes(operation)
 }
 

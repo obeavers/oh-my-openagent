@@ -138,6 +138,58 @@ test("given a scope entry when reads, mutations and TTL settle then only fresh c
   c.setTime(2000)
   expect((await c.scope.read(c.root)).state).toBe("third")
 })
+test("given POSIX and Windows paths in scope cache when invalidating a checkout then child paths clear without evicting sibling prefixes", async () => {
+  // given
+  let reads = 0
+  const stateByCwd = new Map<string, string>()
+  const client = {
+    async status({ cwd }: { cwd: string }) {
+      reads += 1
+      return {
+        repository_root: cwd,
+        view: "dev",
+        state: stateByCwd.get(cwd) ?? `s-${reads}`,
+        clean: true,
+        needs_reindex: false,
+        entries: [],
+      }
+    },
+  } as unknown as Parameters<typeof createScopeCache>[0]
+  const scope = createScopeCache(client, () => 0)
+
+  stateByCwd.set("/repo", "p1")
+  stateByCwd.set("/repo/sub", "p2")
+  stateByCwd.set("/repo-other", "p3")
+  stateByCwd.set("C:\\repo", "w1")
+  stateByCwd.set("C:\\repo\\sub", "w2")
+  stateByCwd.set("C:\\repo-other", "w3")
+
+  await scope.read("/repo")
+  await scope.read("/repo/sub")
+  await scope.read("/repo-other")
+  await scope.read("C:\\repo")
+  await scope.read("C:\\repo\\sub")
+  await scope.read("C:\\repo-other")
+
+  stateByCwd.set("/repo", "p1-new")
+  stateByCwd.set("/repo/sub", "p2-new")
+  stateByCwd.set("/repo-other", "p3-new")
+  stateByCwd.set("C:\\repo", "w1-new")
+  stateByCwd.set("C:\\repo\\sub", "w2-new")
+  stateByCwd.set("C:\\repo-other", "w3-new")
+
+  // when
+  scope.invalidate("/repo/")
+  scope.invalidate("C:\\repo\\")
+
+  // then
+  expect((await scope.read("/repo")).state).toBe("p1-new")
+  expect((await scope.read("/repo/sub")).state).toBe("p2-new")
+  expect((await scope.read("/repo-other")).state).toBe("p3")
+  expect((await scope.read("C:\\repo")).state).toBe("w1-new")
+  expect((await scope.read("C:\\repo\\sub")).state).toBe("w2-new")
+  expect((await scope.read("C:\\repo-other")).state).toBe("w3")
+})
 test("given concurrent readers when one cancels then the shared retrieval survives and keys track content, settings and epochs", async () => {
   const c = setup()
   const scope = await c.scope.read(c.root),

@@ -12,6 +12,7 @@ export type RunCompletion = {
   readonly runId: string
   readonly sessionId: string
   readonly workspaces: readonly string[]
+  readonly explicit?: boolean
   readonly onPublicationBlocked?: (violations: AtomicPublicationReport["results"]) => void
 }
 
@@ -35,7 +36,7 @@ export async function finishRunViewDetailed(
   if (run.owner !== input.sessionId)
     throw workspaceError("ownership_mismatch", "run completion", "The lead does not own the run.")
   await verifyPredecessors(store, run, input.workspaces)
-  if (run.promotion !== "on_success") return { status: "manual" }
+  if (!input.explicit && run.promotion !== "on_success") return { status: "manual" }
   const cwd = store.roots.repository
   const commands = client[workspaceCommands]
   const lead = async () => {

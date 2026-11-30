@@ -43,7 +43,7 @@ export async function updateRunLead(client: AtomicClient, store: WorkspaceStore,
   if (!header) throw fail()
   const eol = raw.includes("\r\n") ? "\r\n" : "\n"
   const body = raw.slice(header[0].length),
-    task = /^:::task\{[^\n]*\}[^\n]*\n[\s\S]*?(?=^:::[ \t]*$)/m
+    task = /^:::task\{[^\r\n]*\}[^\r\n]*\r?\n[\s\S]*?(?=^:::[ \t]*\r?$)/m
   if (!task.test(body)) throw fail()
   const updated = body.replace(task, (part) => part + missing.map((p) => `::file-ref{path="${p}"}${eol}`).join(""))
   await client[workspaceCommands].updateRunRefs({ cwd, id: run.intent, body: updated })

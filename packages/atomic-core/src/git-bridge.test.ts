@@ -195,4 +195,43 @@ describe("runAtomicGitBridge", () => {
     expect([error.code, error.sideEffectsPossible]).toEqual(["ownership_mismatch", false])
     expect(atomicArgv(requests)).toEqual([["--version"]])
   })
+
+  test("#given a degraded Atomic 0.23.0 binary #when importing with confirmation #then capability probe runs and import succeeds", async () => {
+    // given
+    const fixture = layout()
+    const { spawn, requests } = createReplaySpawn((request: AtomicSpawnRequest) => {
+      const argv = request.args.join(" ")
+      if (argv === "--version") return exited("atomic 0.23.0\n")
+      if (argv === "git import --help") return exited("usage: atomic git import [OPTIONS]\n  --branch <B>\n  --dry-run\n")
+      if (argv.endsWith("--dry-run")) return exited(readFixture("git-import-preview.txt"))
+      if (argv.startsWith("git import")) return exited(readFixture("git-import.txt"))
+      return exited("", 2)
+    })
+
+    // when
+    const result = await runAtomicGitBridge(options(fixture, spawn), { operation: "import", confirm: true })
+
+    // then
+    expect(result).toEqual({ preview: { branch: "main", commits: 2 }, imported: { branch: "main", commits: 2 } })
+    expect(atomicArgv(requests)).toContainEqual(["git", "import", "--help"])
+  })
+
+  test("#given a mixed-case Path environment variable #when publishing #then git is still resolved", async () => {
+    // given
+    const fixture = layout()
+    mkdirSync(fixture.home, { recursive: true })
+    const { spawn } = bridgeSpawn(fixture.repository, { currentBranch: "main", existing: [] })
+    const base = options(fixture, spawn)
+
+    // when
+    const error = await rejection(
+      runAtomicGitBridge(
+        { ...base, environment: { Path: fixture.bin } },
+        { operation: "publish", view: DRAFT, branch: "bridge/out" },
+      ),
+    )
+
+    // then: git checkout succeeded and reached ownership check (not binary_missing)
+    expect(error.code).toBe("ownership_mismatch")
+  })
 })
