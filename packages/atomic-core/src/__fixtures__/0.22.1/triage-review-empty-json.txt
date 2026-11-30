@@ -1,0 +1,24 @@
+{
+  "reference": "urn:atomic:triage:c15b49e51be8f67a1e230fe8e67b403f56adb880efbd13abf168e35d766681d2",
+  "verdict": "ready",
+  "inputs": {
+    "feature": "feature",
+    "target": "dev",
+    "view_merkle": "4GHSNL5QEQ6PDYMEQ763QOFY76MSFVMD766EI4Q7ORZRIYLFMFZQ",
+    "candidate_changes": [],
+    "closure_additions": [],
+    "intent_substance_hashes": {}
+  },
+  "summary": {
+    "changes": 0,
+    "files": 0,
+    "criteria_met": 0,
+    "criteria_unmet": 0,
+    "findings_block": 0,
+    "findings_warn": 0,
+    "findings_info": 0
+  },
+  "intents": [],
+  "changes": [],
+  "findings": []
+}

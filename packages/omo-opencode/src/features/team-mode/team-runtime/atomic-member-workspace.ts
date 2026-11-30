@@ -15,7 +15,11 @@ export type TeamAtomicWorkspaces = Omit<ReturnType<typeof createTeamAtomicWorksp
 const lifecycleSessionPrefix = (leadSessionId: string) => `${leadSessionId}:team:`
 
 export function leadOwnsWorkspace(workspace: AtomicWorkspaceDescriptor, leadSessionId: string) {
-  return workspace.executor === "opencode" && workspace.session_id.startsWith(lifecycleSessionPrefix(leadSessionId))
+  return (
+    workspace.executor === "opencode" &&
+    (workspace.session_id.startsWith(lifecycleSessionPrefix(leadSessionId)) ||
+      workspace.session_id.startsWith(`${leadSessionId}:task:`))
+  )
 }
 
 export function memberWorkspaceDirectory(member: Pick<RuntimeStateMember, "atomic_workspace" | "worktreePath">) {
@@ -29,7 +33,7 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     new AtomicError(code, { operation: "team workspace", message, sideEffectsPossible: false })
 
   async function startTeam(cwd: string, leadSessionId: string) {
-    if (!runtime.workspaceActive)
+    if (!runtime.teamIsolation || !runtime.workspaceActive)
       throw refusal(
         "Atomic team isolation needs a supported CLI, identity and enabled recorder.",
         runtime.mutationRefusal ?? "unsupported_capability",

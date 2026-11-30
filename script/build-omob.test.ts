@@ -50,17 +50,47 @@ describe("parseOmobArgs", () => {
 
   test("accepts ref overrides and keep counts", () => {
     const parsed = parseOmobArgs(
-      ["--senpi-ref", "origin/feat/x", "--omo-ref", "abc1234", "--keep", "5", "--skip-fetch", "--skip-install"],
+      [
+        "--senpi-ref",
+        "origin/feat/x",
+        "--omo-ref",
+        "abc1234",
+        "--omo-url",
+        "https://github.com/obeavers/oh-my-openagent.git",
+        "--keep",
+        "5",
+        "--skip-fetch",
+        "--skip-install",
+      ],
       "linux",
       "x64",
       "/home/dev",
     )
     expect(parsed.senpiRef).toBe("origin/feat/x")
     expect(parsed.omoRef).toBe("abc1234")
+    expect(parsed.omoUrl).toBe("https://github.com/obeavers/oh-my-openagent.git")
     expect(parsed.keep).toBe(5)
     expect(parsed.skipFetch).toBe(true)
     expect(parsed.skipInstall).toBe(true)
     expect(parsed.target).toBe("linux-x64")
+  })
+
+  test("defaults omoUrl to upstream and guards managed omob name on custom omoUrl", () => {
+    const defaults = parseOmobArgs([], "linux", "x64", "/home/dev")
+    expect(defaults.omoUrl).toBe("https://github.com/code-yeongyu/oh-my-openagent.git")
+
+    expect(() =>
+      parseOmobArgs(["--omo-url", "https://github.com/obeavers/oh-my-openagent.git"], "linux", "x64", "/home/dev"),
+    ).toThrow(/managed omob name requires/)
+
+    const feature = parseOmobArgs(
+      ["--omo-url", "https://github.com/obeavers/oh-my-openagent.git", "--name", "omob-fork"],
+      "linux",
+      "x64",
+      "/home/dev",
+    )
+    expect(feature.omoUrl).toBe("https://github.com/obeavers/oh-my-openagent.git")
+    expect(feature.name).toBe("omob-fork")
   })
 
   test("rejects unknown flags", () => {

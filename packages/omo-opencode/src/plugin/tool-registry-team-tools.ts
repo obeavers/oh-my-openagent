@@ -5,7 +5,6 @@ import type { PluginContext } from "./types"
 import type { ToolRegistryFactories } from "./tool-registry-factories"
 import type { OpenCodeAtomicRuntime } from "../features/atomic/runtime"
 import type { TeamAtomicWorkspaces } from "../features/team-mode/team-runtime/atomic-member-workspace"
-import { createAtomicWorkspaceTool } from "../features/atomic/workspace-tool"
 
 export function getSisyphusJuniorModelOverride(agentOverride?: { model?: string }): string | undefined {
   return agentOverride?.model
@@ -28,16 +27,6 @@ export function createTeamModeToolsRecord(args: {
   const deleteDeps: [deps?: undefined, workspace?: TeamAtomicWorkspaces] = atomic ? [undefined, atomic] : []
 
   return {
-    ...(runtime?.workspaceActive && atomic
-      ? {
-          atomic_workspace: createAtomicWorkspaceTool({
-            runtime,
-            atomic,
-            config: pluginConfig.team_mode,
-            background: managers.backgroundManager,
-          }),
-        }
-      : {}),
     team_create: factories.createTeamCreateTool(
       pluginConfig.team_mode,
       ctx.client,

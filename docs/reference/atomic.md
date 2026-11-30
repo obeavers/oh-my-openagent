@@ -60,9 +60,8 @@ The report covers the authorization source, binary path and version, repository 
 | Rewind | `/rewind` command; pre-op markers around `lsp_rename` and ast-grep rewrites | `/rewind` command; the same markers | `atomic_op` only |
 | Vault context | Once per turn through the messages transform | System prompt block | Byte-bounded pointer on `UserPromptSubmit` (at most 4096 bytes) |
 | Recording | OpenCode hook protocol | Pi hook protocol | Codex hook protocol |
-| Workspace tool | `atomic_workspace` (team mode for workspace management, not journal recovery) | `atomic_workspace` | `team.mjs workspace` for team workspaces; `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
+| Workspace tool | `atomic_workspace` (inspect, promote and cleanup whenever task or team isolation is active; journal recovery always) | `atomic_workspace` | `team.mjs workspace` for team workspaces; `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
 | Displacement | git guidance when `displacement.git_master` is set | Legacy memory recall and the `memory` tool by default; git guidance when set | None |
-| Workspace tool | `atomic_workspace` (needs team mode) | `atomic_workspace` | `team.mjs workspace` operation |
 | Displacement | git guidance when `displacement.git_master` is set | Scoped by `memory_scope` (below); git guidance when set | None |
 | Distillation | None | `atomic_distill` tool, `/atomic-distill [apply]` command, and automatically after `atomic_intent submit_review` | None |
 | Intent projection | None | A Boulder plan bound to an intent carries a projection block of `intent show --json`; a bound ulw-loop plan shows the intent's checklist in the steering reminder | None |

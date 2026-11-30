@@ -29,6 +29,8 @@ export function runAtomicReceipt({ scenario, senpiBin, driveSenpi, env, pids }) 
   )
   atomic("identity", "new", "Receipt Tester", "--email", "qa@example.invalid", "--set-default")
   atomic("init", "--vault")
+  if (process.env.TASK_E2E_ATOMIC_NO_INTENT === "1")
+    return runNoIntent({ scenario, atomic, drive: driveSenpi, senpiBin, pids })
   atomic("intent", "new", "Task receipt")
   const [intent] = JSON.parse(atomic("intent", "list", "--json"))
   atomic("intent", "update", intent.id, "--status", "in_progress")
@@ -46,9 +48,9 @@ export function runAtomicReceipt({ scenario, senpiBin, driveSenpi, env, pids }) 
       drive: () => driveSenpi(senpiBin, scenario, "Execute the diamond workflow", pids),
     })
   const writers = Array.from({ length: 4 }, (_, index) => `receipt-worker-${index}`)
+  const call = (name, args) => ({ type: "tool_call", name, arguments: args })
   const files = ["lead.txt", ...writers.map((name) => `${name}.txt`)]
   for (const file of files) writeFileSync(join(sandbox.cwd, file), "initial\n")
-  const call = (name, args) => ({ type: "tool_call", name, arguments: args })
   writeFileSync(
     join(sandbox.cwd, "mock-script.json"),
     JSON.stringify({
@@ -186,5 +188,63 @@ export function runAtomicReceipt({ scenario, senpiBin, driveSenpi, env, pids }) 
         reason: e.result?.details?.reason,
         code: e.result?.details?.code,
       })),
+  }
+}
+
+// P0-4: a plain write-capable task with Atomic on and no active intent runs unisolated instead of failing invalid_input.
+function runNoIntent({ scenario, atomic, drive, senpiBin, pids }) {
+  const { sandbox, stateDir } = scenario
+  const call = (name, args) => ({ type: "tool_call", name, arguments: args })
+  writeFileSync(join(sandbox.cwd, "plain.txt"), "initial\n")
+  writeFileSync(
+    join(sandbox.cwd, "mock-script.json"),
+    JSON.stringify({
+      parentSteps: [
+        call("task", { category: "mockcat", prompt: "Write plain", name: "plain-writer", run_in_background: false }),
+        { type: "text", text: "No intent flow finished" },
+      ],
+      childSteps: [
+        call("write", { path: "plain.txt", content: "plain-writer\n" }),
+        { type: "text", text: "Finished writing." },
+      ],
+    }),
+  )
+  atomic("add", "plain.txt", "mock-script.json")
+  atomic("record", "-m", "Seed no-intent fixture")
+  const intents = JSON.parse(atomic("intent", "list", "--json"))
+  const { run, events } = drive(senpiBin, scenario, "Run a plain task without an intent", pids)
+  const tasks = join(stateDir, "tasks")
+  const records = existsSync(tasks)
+    ? readdirSync(tasks)
+        .filter((p) => p.endsWith(".json"))
+        .map((p) => JSON.parse(readFileSync(join(tasks, p), "utf8")))
+    : []
+  const tools = events
+    .filter((e) => e.type === "tool_execution_end")
+    .map((e) => ({
+      name: e.toolName,
+      error: e.isError,
+      code: e.result?.details?.code,
+      text: JSON.stringify(e.result?.content ?? "").slice(0, 400),
+    }))
+  const invalidInput = tools.some((t) => t.code === "invalid_input" || t.text.includes("atomic_intent new"))
+  const record = records.find((r) => r.name === "plain-writer")
+  const shared = readFileSync(join(sandbox.cwd, "plain.txt"), "utf8") === "plain-writer\n"
+  return {
+    verified:
+      run.status === 0 &&
+      intents.length === 0 &&
+      !invalidInput &&
+      record?.status === "completed" &&
+      !record.workspace &&
+      shared,
+    mode: "no-intent",
+    exit: run.status,
+    stderr: (run.stderr ?? "").slice(0, 1500),
+    intents: intents.length,
+    invalidInput,
+    task: record && { status: record.status, error: record.error_message, workspace: !!record.workspace },
+    shared,
+    tools,
   }
 }
