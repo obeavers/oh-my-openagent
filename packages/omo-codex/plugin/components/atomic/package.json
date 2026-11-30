@@ -8,6 +8,6 @@
 		"check": "tsgo --noEmit -p tsconfig.json"
 	},
 	"engines": {
-		"node": ">=20.0.0"
+		"node": ">=22.13.0"
 	}
 }

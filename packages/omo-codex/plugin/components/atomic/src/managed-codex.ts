@@ -25,6 +25,7 @@ const verbs = new Map([
   ["userPromptSubmit", "user-prompt-submit"],
   ["preToolUse", "pre-tool-use"],
   ["postToolUse", "post-tool-use"],
+  ["postCompact", "post-compact"],
   ["stop", "stop"],
   ["sessionEnd", "session-end"],
 ])
@@ -50,7 +51,7 @@ export function capability(message: string) {
   })
 }
 
-function checkRecorder(value: unknown, cwd: string, bundle: string, requireOwn: boolean) {
+export function checkRecorder(value: unknown, cwd: string, bundle: string, requireOwn: boolean) {
   const parsed = inventory.safeParse(value)
   const entry = parsed.success ? parsed.data.data[0] : undefined
   if (!entry || entry.cwd !== cwd || entry.errors.length > 0)
@@ -79,7 +80,10 @@ function checkRecorder(value: unknown, cwd: string, bundle: string, requireOwn: 
       throw capability("An external Atomic recorder is visible; Codex Atomic isolation is unavailable.")
     }
   }
-  if (requireOwn && [...verbs.keys()].some((event) => event !== "sessionEnd" && !own.has(event))) {
+  if (
+    requireOwn &&
+    [...verbs.keys()].some((event) => event !== "sessionEnd" && event !== "postCompact" && !own.has(event))
+  ) {
     throw capability("The required OmO Atomic hooks are not all active and trusted.")
   }
 }
