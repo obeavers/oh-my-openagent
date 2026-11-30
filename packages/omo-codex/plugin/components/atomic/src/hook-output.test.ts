@@ -22,6 +22,25 @@ describe("Atomic Codex pointer", () => {
     expect(wire.hookSpecificOutput.additionalContext).toContain(JSON.stringify(contextPath))
   })
 
+  test("#given a compaction packet that no longer fits beside the pointer #when serializing the turn #then the packet is delivered first", () => {
+    // given
+    const packet = `<atomic-compaction-packet>\n${"p".repeat(2300)}\n</atomic-compaction-packet>`
+    const contextPath = `/fixture/${"c".repeat(1800)}/context.md`
+
+    // when
+    const output = serializeAtomicPointer({
+      sessionId: "fixture",
+      recording: "recording_owner_unknown",
+      contextPath,
+      stale: false,
+      packet,
+    })
+
+    // then
+    expect(Buffer.byteLength(output, "utf8")).toBeLessThanOrEqual(4096)
+    expect(JSON.parse(output).hookSpecificOutput.additionalContext).toBe(packet)
+  })
+
   test("#given a path that exceeds the wire budget #when serializing the pointer #then no partial JSON is emitted", () => {
     // given
     const contextPath = `/fixture/${"🎋".repeat(1100)}/context.md`

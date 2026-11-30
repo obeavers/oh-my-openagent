@@ -2,7 +2,12 @@
 
 import { isAbsolute } from "node:path"
 import * as z from "zod"
-import { AtomicError, atomicOperationInputs, atomicOperationMutates } from "../../../../../atomic-core/src/index"
+import {
+  AtomicCompletionBlocked,
+  AtomicError,
+  atomicOperationInputs,
+  atomicOperationMutates,
+} from "../../../../../atomic-core/src/index"
 import { isCliEntry } from "../../../scripts/entry-guard.mjs"
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
 import { executeAtomicTool, runAtomicHook } from "./runtime"
@@ -10,6 +15,7 @@ import { runAtomicBrokerCli } from "../../../../../atomic-broker/src/index"
 import { codexBackendInvocation } from "./runtime-probe"
 import { recordManagedHook } from "./managed-recording"
 import { runWorkspace } from "./workspace-operation"
+import { completeLoopIntent, kickoffLoopIntent } from "./loop-intent"
 import { filterSqliteExperimentalWarning, supportsAtomicSqlite, unsupportedNodeError } from "./node-runtime"
 
 const hookEvents = {
@@ -36,6 +42,8 @@ const hookInput = z.looseObject({
   tool_name: z.string().max(128).optional(),
   tool_input: z.unknown().optional(),
 })
+const loopKickoff = z.strictObject({ title: z.string().min(1).max(512) })
+const loopComplete = z.strictObject({ intent: z.string().min(1).max(256) })
 const MAX_INPUT_BYTES = 256 * 1024
 
 function invalidInput(): AtomicError {
@@ -54,6 +62,16 @@ function workspaceAllocated(descriptor: unknown) {
     if (result.done || String(result.value).trim() !== "persisted") throw invalidInput()
     process.stdin.pause()
   })()
+}
+
+function loopCommit() {
+  const ack = process.stdin[Symbol.asyncIterator]()
+  return async () => {
+    process.stdout.write(`${JSON.stringify({ commit: true })}\n`)
+    const result = await ack.next()
+    if (result.done || String(result.value).trim() !== "committed") throw invalidInput()
+    process.stdin.pause()
+  }
 }
 
 async function readJson(inline?: string): Promise<unknown> {
@@ -114,6 +132,35 @@ export async function main(args: readonly string[]): Promise<void> {
       process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`)
       return
     }
+    if (command === "loop") {
+      const session = id.safeParse(sessionId)
+      if (
+        (name !== "kickoff" && name !== "complete") ||
+        scope !== "--session-id" ||
+        !session.success ||
+        inputFlag !== "--input-json" ||
+        inline === undefined ||
+        extra.length > 0
+      )
+        throw invalidInput()
+      const policy = readCodexAtomicPolicy()
+      const active = policy.authorized && policy.settings.enabled && supportsAtomicSqlite()
+      const loop = { sessionId: session.data, policy, backend }
+      if (name === "kickoff") {
+        const input = loopKickoff.safeParse(await readJson(inline))
+        if (!input.success) throw invalidInput()
+        const intent = active ? await kickoffLoopIntent({ ...loop, title: input.data.title }) : undefined
+        process.stdout.write(`${JSON.stringify({ ok: true, result: { intent: intent ?? null } })}\n`)
+        return
+      }
+      const input = loopComplete.safeParse(await readJson(inline))
+      if (!input.success) throw invalidInput()
+      const commit = loopCommit()
+      if (active) await completeLoopIntent({ ...loop, intent: input.data.intent, commit })
+      else await commit()
+      process.stdout.write(`${JSON.stringify({ ok: true, result: null })}\n`)
+      return
+    }
     if (
       command !== "tool" ||
       scope !== "--session-id" ||
@@ -145,6 +192,13 @@ export async function main(args: readonly string[]): Promise<void> {
   } catch (error) {
     if (command === "broker") throw error
     if (command === "hook") return
+    if (error instanceof AtomicCompletionBlocked) {
+      process.stdout.write(
+        `${JSON.stringify({ ok: false, error: { code: "completion_blocked", message: error.message } })}\n`,
+      )
+      process.exitCode = 1
+      return
+    }
     const failure =
       error instanceof AtomicError
         ? error
@@ -153,7 +207,7 @@ export async function main(args: readonly string[]): Promise<void> {
           : new AtomicError("command_failed", { operation: "Codex component", sideEffectsPossible: true })
     const evidence = failure.code === "evidence_view_drift" || failure.code === "evidence_artifact_drift"
     const details =
-      command === "workspace" || evidence || failure.code === "unsupported_capability"
+      command === "workspace" || command === "loop" || evidence || failure.code === "unsupported_capability"
         ? { message: failure.message }
         : {}
     process.stdout.write(`${JSON.stringify({ ok: false, error: { ...publicError(failure), ...details } })}\n`)
