@@ -6,8 +6,7 @@ import { AtomicWorkspaceDescriptorSchema, type AtomicWorkspaceDescriptor, worksp
 import { absent, directory, sandboxCwd, workspaceError, workspaceRoots } from "./workspace-paths"
 
 export const READ_FILE_FLAGS =
-  constants.O_RDONLY |
-  (process.platform === "win32" ? 0 : (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  constants.O_RDONLY | (process.platform === "win32" ? 0 : (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
 
 export async function syncDirectory(dir: string): Promise<void> {
   if (process.platform === "win32") return

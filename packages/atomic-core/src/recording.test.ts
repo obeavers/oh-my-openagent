@@ -513,7 +513,12 @@ test("#given a journal with a non-head in_flight entry #when restore runs #then 
   const warnings: unknown[] = []
   const entries = new Map<
     number,
-    { readonly id: number; readonly session: typeof session; readonly event: typeof base; state: "queued" | "in_flight" }
+    {
+      readonly id: number
+      readonly session: typeof session
+      readonly event: typeof base
+      state: "queued" | "in_flight"
+    }
   >([
     [1, { id: 1, session, event: { ...base, verb: "session-start" }, state: "queued" }],
     [2, { id: 2, session, event: { ...base, verb: "user-prompt", turnId: "t1" }, state: "in_flight" }],

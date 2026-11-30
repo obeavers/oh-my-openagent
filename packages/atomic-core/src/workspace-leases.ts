@@ -81,10 +81,7 @@ export function workspaceLeases(options: {
         } catch (error) {
           const remainingMs = entry.lastRenewedAt + entry.leaseSeconds * 1000 - now()
           const willRetry =
-            !closed &&
-            isTransientLeaseError(error) &&
-            entry.failures + 1 <= maxTransientRetries &&
-            remainingMs > 0
+            !closed && isTransientLeaseError(error) && entry.failures + 1 <= maxTransientRetries && remainingMs > 0
           if (!willRetry) {
             retainedInLock = true
             await store.save({ ...descriptor, phase: "retained", retained_reason: "lease_renewal_lost" })
