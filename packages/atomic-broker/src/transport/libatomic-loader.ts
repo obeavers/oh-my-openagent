@@ -32,6 +32,8 @@ export type LibatomicLoad =
 
 const MANIFEST_NAME = "libatomic-runtime.json"
 const PREFLIGHT_TIMEOUT_MS = 3_000
+const JS_RUNTIME_BASENAMES = new Set(["bun", "bun.exe", "node", "node.exe"])
+const preflightCache = new Map<string, { readonly ok: true } | { readonly ok: false; readonly reason: string }>()
 const Manifest = z.object({
   schemaVersion: z.literal(1),
   version: z.string(),
@@ -58,11 +60,24 @@ function isSafeLibraryFilename(name: string): boolean {
   return basename(name) === name
 }
 
-function runPreflightProbe(library: string): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+function isJsRuntimeExecutable(execPath: string): boolean {
+  return JS_RUNTIME_BASENAMES.has(basename(execPath).toLowerCase())
+}
+
+function runPreflightProbe(
+  library: string,
+  execPath = process.execPath,
+): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  if (!isJsRuntimeExecutable(execPath)) {
+    return {
+      ok: false,
+      reason: `libatomic failed to load: preflight requires a Node or Bun runtime executable (got ${basename(execPath)})`,
+    }
+  }
   const probeScript =
     "const m={exports:{}};process.dlopen(m,process.argv[1]);if(!m.exports||typeof m.exports.call!=='function'||typeof m.exports.descriptor!=='function'){process.exit(2)}m.exports.descriptor();"
   try {
-    const result = spawnSync(process.execPath, ["-e", probeScript, library], {
+    const result = spawnSync(execPath, ["-e", probeScript, library], {
       timeout: PREFLIGHT_TIMEOUT_MS,
       stdio: ["ignore", "ignore", "pipe"],
       encoding: "utf8",
@@ -142,9 +157,14 @@ export function loadLibatomic(
   dlopen?: LibatomicDlopen,
   preflight?: LibatomicPreflight,
 ): LibatomicLoad {
-  const effectivePreflight = preflight ?? (dlopen === undefined ? runPreflightProbe : undefined)
-  if (effectivePreflight !== undefined) {
-    const check = effectivePreflight(location.library)
+  if (preflight !== undefined) {
+    const check = preflight(location.library)
+    if (!check.ok) return unavailable(check.reason)
+  } else if (dlopen === undefined) {
+    const cacheKey = `${location.library}\0${location.descriptorSha256}`
+    const cached = preflightCache.get(cacheKey)
+    const check = cached ?? runPreflightProbe(location.library)
+    if (cached === undefined) preflightCache.set(cacheKey, check)
     if (!check.ok) return unavailable(check.reason)
   }
   const loader: LibatomicDlopen = dlopen ?? ((module, filename) => process.dlopen(module, filename))

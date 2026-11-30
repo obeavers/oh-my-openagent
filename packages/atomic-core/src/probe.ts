@@ -100,6 +100,7 @@ export async function probeAtomicTransport(
   const status = await client.status(call)
   const identity = await readIdentity(transport, call)
   const agents = await client.agentStatus(call)
+  // Windows stays read-only until upstream Atomic verifies Windows hook, lock, and daemon mutation parity.
   const platformAllowsWrites = options.platform !== "win32"
 
   return {
