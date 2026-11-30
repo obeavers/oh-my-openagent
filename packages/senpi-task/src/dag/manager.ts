@@ -208,6 +208,7 @@ export type DagMaterializeSkills = (input: {
 
 export type DagManagerOptions = {
   readonly createRunView?: (sessionId: string, runId: string, count: number) => Promise<string | undefined>
+  readonly discardRunView?: (sessionId: string, runId: string) => Promise<void>
   readonly kickoffIntent?: (sessionId: string, title: string) => Promise<string | undefined>
   readonly store: DagFileStore
   readonly newRunId?: () => DagRunId
@@ -333,6 +334,7 @@ export function createDagManager(options: DagManagerOptions): DagManager {
       startRun(params, {
         kickoffIntent: options.kickoffIntent,
         createRunView: options.createRunView,
+        discardRunView: options.discardRunView,
         store,
         now,
         newRunId,
@@ -414,6 +416,7 @@ export function createDagManager(options: DagManagerOptions): DagManager {
 
 type StartContext = {
   readonly createRunView?: DagManagerOptions["createRunView"]
+  readonly discardRunView?: DagManagerOptions["discardRunView"]
   readonly kickoffIntent?: DagManagerOptions["kickoffIntent"]
   readonly store: DagFileStore
   readonly now: () => number
@@ -543,7 +546,14 @@ function startRun(params: DagStartParams, context: StartContext): DagStartResult
       if (!("persist" in start)) return start
       const intent = await kickoff?.(params.parentSessionId, definition.name)
       const view = await context.createRunView?.(params.parentSessionId, start.runId, compiled.nodes.length)
-      return start.persist(intent, view)
+      try {
+        return start.persist(intent, view)
+      } catch (error) {
+        if (view !== undefined && context.discardRunView !== undefined) {
+          await context.discardRunView(params.parentSessionId, start.runId).catch(() => undefined)
+        }
+        throw error
+      }
     })
   const compiled = compile()
   return context.store.withKeyLock(params.parentSessionId, definition.key, () => {

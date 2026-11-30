@@ -17,7 +17,7 @@ import {
 } from "./scheduler-context"
 import { cancelledSnapshot, disposeSupersededChildren, supersededChildren } from "./scheduler-cancellation"
 import { admitFrontier } from "./scheduler-admission"
-import { predecessorWorkspace } from "./atomic-integration"
+import { nonIntegratedRunWorkspaces, predecessorWorkspace } from "./atomic-integration"
 import { runRevivalFences } from "./scheduler-pending-revival"
 import { settleOne } from "./scheduler-task-attachment"
 import type { DagNode, DagNodeId, DagPromotion } from "./types"
@@ -30,6 +30,19 @@ export async function runFrontier(context: SchedulerContext): Promise<DagRunReco
   }
   const superseded = supersededChildren(context)
   if (superseded.length > 0) await disposeSupersededChildren(context, superseded)
+  const initialSnapshot = context.journal.snapshot()
+  if (
+    initialSnapshot.atomic_run_view &&
+    initialSnapshot.nodes.every((node) => node.atomic_receipt === undefined) &&
+    context.taskManager.ensureAtomicRun !== undefined
+  ) {
+    await context.taskManager.ensureAtomicRun(
+      initialSnapshot.parentSessionId,
+      initialSnapshot.runId,
+      "tasks",
+      initialSnapshot.nodes.length,
+    )
+  }
 
   for (;;) {
     if (context.suspended || context.cancellationStarted) return cancelledSnapshot(context)
@@ -73,6 +86,29 @@ export async function runFrontier(context: SchedulerContext): Promise<DagRunReco
   const snapshot = context.journal.snapshot()
   const failed = primaryFailure(snapshot)
   if (failed !== undefined) {
+    if (snapshot.atomic_run_view && context.taskManager.discardAtomicRun !== undefined) {
+      const { workspaceIds, hasIntegratedWork } = nonIntegratedRunWorkspaces(snapshot, (id) =>
+        context.taskManager.get(id),
+      )
+      try {
+        await context.taskManager.discardAtomicRun({
+          sessionId: snapshot.parentSessionId,
+          runId: snapshot.runId,
+          kind: "tasks",
+          workspaceIds,
+          preserveRunView: hasIntegratedWork,
+        })
+      } catch (cleanupError) {
+        context.journal.append({
+          type: "dag.diagnostic.added",
+          diagnostic: {
+            kind: "run_flag",
+            message: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+            at: new Date(context.now()).toISOString(),
+          },
+        })
+      }
+    }
     const error = failed.error ?? nodeError(failed.id, "start_failed", "DAG node failed", context.now)
     context.journal.append(dagRunFailedEvent({ error, counts: countNodes(snapshot.nodes) }))
   } else {

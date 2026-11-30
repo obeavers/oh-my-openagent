@@ -893,6 +893,49 @@ class TaskManagerImpl implements TaskManager {
     })
   }
 
+  async ensureAtomicRun(
+    sessionId: string,
+    runId: string,
+    kind: "tasks" | "teams",
+    expectedChildren: number,
+  ): Promise<string | undefined> {
+    const atomic = this.#options.atomicWorkspace
+    if (!atomic?.settings.enabled || !atomic.settings[kind] || expectedChildren <= 0) return undefined
+    if (atomic.hasRunView !== undefined && (await atomic.hasRunView(runId))) return `omo-run-${runId}`
+    return this.startAtomicRun(sessionId, runId, kind, expectedChildren)
+  }
+
+  async discardAtomicRun(run: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly kind?: "tasks" | "teams"
+    readonly workspaceIds?: readonly string[]
+    readonly preserveRunView?: boolean
+  }): Promise<void> {
+    const atomic = this.#options.atomicWorkspace
+    if (!atomic?.settings.enabled || !atomic.settings[run.kind ?? "tasks"]) return
+    for (const workspaceId of new Set(run.workspaceIds ?? [])) {
+      try {
+        await atomic.service.cleanup(workspaceId)
+      } catch (error) {
+        log("senpi-task Atomic child workspace cleanup skipped during run discard", {
+          runId: run.runId,
+          workspaceId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    if (run.preserveRunView === true) return
+    try {
+      await atomic.cleanupRunView?.(run.runId)
+    } catch (error) {
+      log("senpi-task Atomic run view cleanup failed", {
+        runId: run.runId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
   async finishAtomicRun(run: {
     readonly sessionId: string
     readonly runId: string

@@ -45,6 +45,8 @@ export type AtomicTaskWorkspacePort = {
     childSessionId: string | undefined,
     verifyRecorderStopped: (pid: number) => Promise<void>,
   ) => Promise<unknown>
+  readonly cleanupRunView?: (runId: string) => Promise<void>
+  readonly hasRunView?: (runId: string) => Promise<boolean>
 }
 
 type WorkspacePorts = IsolationWiringPorts & {

@@ -151,6 +151,8 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
           ? {
               createRunView: async (sessionId, runId, count) =>
                 engine.manager.startAtomicRun?.(sessionId, runId, "tasks", count),
+              discardRunView: async (sessionId, runId) =>
+                engine.manager.discardAtomicRun?.({ sessionId, runId, kind: "tasks", preserveRunView: false }),
             }
           : {}),
         ...(ctx.kickoffIntent ? { kickoffIntent: ctx.kickoffIntent } : {}),
