@@ -11,6 +11,9 @@ import { remediationBrief, type MergeItem } from "../protocol/merge-state"
 import type { Journal } from "./journal"
 import type { createCheckoutGate } from "./checkout-gate"
 import { unavailable } from "../protocol/wire-error"
+const MAX_REMEDIATION_ATTEMPTS = 8
+const MERGE_CLOSE_TIMEOUT_MS = 15_000
+const LOCK_RETRY_DELAY_MS = 1_000
 type Gate = ReturnType<typeof createCheckoutGate>
 export function createMergeQueue(host: {
   client: AtomicClient
@@ -20,14 +23,17 @@ export function createMergeQueue(host: {
   slot: Gate
   recovered: Promise<unknown>
   invalidate: () => void
+  closeTimeoutMs?: number
 }) {
   const { journal, guard, client } = host,
     { store } = guard,
     { repository } = store.roots,
     { merges, leadUpdates } = journal.state
+  const closeTimeoutMs = host.closeTimeoutMs ?? MERGE_CLOSE_TIMEOUT_MS
   const save = (item: MergeItem) => journal.append({ kind: "merge", item })
   let admissions: Promise<unknown> = Promise.resolve(),
     worker: Promise<void> | undefined,
+    retryTimer: ReturnType<typeof setTimeout> | undefined,
     closing = false,
     recoveryBlocked = false
   const invalid = (message: string) =>
@@ -72,24 +78,29 @@ export function createMergeQueue(host: {
     if (existing?.phase === "updated" || existing?.phase === "blocked") return
     const latest = new Map([...merges.values()].filter((i) => i.runId === runId).map((i) => [i.logicalChild, i]))
     if (!latest.size || [...latest.values()].some((i) => i.phase !== "integrated")) return
-    await locked(repository, async () => {
-      const target = await readOwnedRun(client, store, runId)
-      if (target.run.expectedChildren !== latest.size) return
-      await guard.verifyNoInterruptedInsert()
-      if (!existing) await journal.append({ kind: "lead_update", update: { runId, phase: "updating" } })
-      try {
-        await updateRunLead(client, store, runId)
-      } catch (e) {
-        if (e instanceof AtomicError && e.code === "lock_timeout") return
-        await journal.append({
-          kind: "lead_update",
-          update: { runId, phase: "blocked", message: e instanceof Error ? e.message : String(e) },
-        })
-        return
-      }
-      await journal.append({ kind: "lead_update", update: { runId, phase: "updated" } })
-      host.invalidate()
-    })
+    try {
+      await locked(repository, async () => {
+        const target = await readOwnedRun(client, store, runId)
+        if (target.run.expectedChildren !== latest.size) return
+        await guard.verifyNoInterruptedInsert()
+        if (!existing) await journal.append({ kind: "lead_update", update: { runId, phase: "updating" } })
+        try {
+          await updateRunLead(client, store, runId)
+        } catch (e) {
+          if (e instanceof AtomicError && e.code === "lock_timeout") return
+          await journal.append({
+            kind: "lead_update",
+            update: { runId, phase: "blocked", message: e instanceof Error ? e.message : String(e) },
+          })
+          return
+        }
+        await journal.append({ kind: "lead_update", update: { runId, phase: "updated" } })
+        host.invalidate()
+      })
+    } catch (e) {
+      if (e instanceof AtomicError && e.code === "lock_timeout") return
+      throw e
+    }
   }
   async function drain() {
     if (journal.status() !== "ok") throw unavailable("merge queue")
@@ -124,13 +135,37 @@ export function createMergeQueue(host: {
     }
     for (const runId of new Set([...merges.values()].map((i) => i.runId))) await finalize(runId)
   }
+  function scheduleRetry() {
+    if (closing || retryTimer !== undefined) return
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined
+      if (closing || journal.status() !== "ok") return
+      void wake().catch((error: unknown) => {
+        if (error instanceof AtomicError && error.code === "lock_timeout") scheduleRetry()
+      })
+    }, LOCK_RETRY_DELAY_MS)
+    retryTimer.unref?.()
+  }
   function wake(): Promise<void> {
+    if (retryTimer !== undefined) {
+      clearTimeout(retryTimer)
+      retryTimer = undefined
+    }
     return (worker ??= drain().finally(() => {
       worker = undefined
     }))
   }
   const ready = host.recovered.then(
-    () => (journal.status() === "ok" ? wake() : undefined),
+    () =>
+      journal.status() === "ok"
+        ? wake().catch((error: unknown) => {
+            if (error instanceof AtomicError && error.code === "lock_timeout") {
+              scheduleRetry()
+              return
+            }
+            throw error
+          })
+        : undefined,
     () => {
       recoveryBlocked = true
     },
@@ -156,6 +191,8 @@ export function createMergeQueue(host: {
         [...merges.values()].some((i) => i.logicalChild === original.logicalChild && i.attempt > original.attempt))
     )
       throw invalid("Replacement must address the current remediation request from the updated run.")
+    if (original && original.attempt >= MAX_REMEDIATION_ATTEMPTS)
+      throw invalid(`Maximum remediation attempts (${MAX_REMEDIATION_ATTEMPTS}) exceeded.`)
     await save({
       runId: run.id,
       intent: run.intent,
@@ -175,15 +212,15 @@ export function createMergeQueue(host: {
       const item = merges.get(workspace)
       return item ? { item, brief: remediationBrief(item), lead: leadUpdates.get(item.runId) } : null
     },
-    busy: () => !!worker,
+    busy: () => !!worker || retryTimer !== undefined,
     async enqueue(id: string) {
       const accepted = admissions.then(() => admit(id))
-      admissions = accepted.catch(() => {})
+      admissions = accepted.catch(() => undefined)
       await accepted
       await ready
       do {
         await wake()
-      } while (merges.get(id)?.phase === "queued")
+      } while (merges.get(id)?.phase === "queued" || merges.get(id)?.phase === "integrating")
       const item = merges.get(id)
       if (item?.phase !== "integrated")
         throw new AtomicError(item?.phase === "remediation" ? "promotion_conflict" : "operation_indeterminate", {
@@ -196,8 +233,25 @@ export function createMergeQueue(host: {
     },
     async close() {
       closing = true
-      await admissions
-      await worker
+      if (retryTimer !== undefined) {
+        clearTimeout(retryTimer)
+        retryTimer = undefined
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          (async () => {
+            await admissions
+            await worker?.catch(() => undefined)
+          })(),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, closeTimeoutMs)
+            timer.unref?.()
+          }),
+        ])
+      } finally {
+        clearTimeout(timer)
+      }
     },
   }
 }

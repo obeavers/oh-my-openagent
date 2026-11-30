@@ -8,7 +8,36 @@ import type { SpoolEvent } from "../server/inbox"
 import * as z from "zod"
 const APPEND_ACK_MS = 250
 const MAX_PENDING_PER_SESSION = 2000
+const PERMANENT_RECORD_ERRORS = new Set<AtomicError["code"]>(["invalid_input", "ownership_mismatch", "unauthorized"])
 type AdmissionValue = z.infer<typeof Admission>
+function awaitBudget<T>(work: Promise<T>, budget: { timeoutMs: number; signal?: AbortSignal }): Promise<T> {
+  const { signal, timeoutMs } = budget
+  if (signal?.aborted) {
+    return Promise.reject(new AtomicError("cancelled", { operation: "record flush", sideEffectsPossible: false }))
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const finish = (run: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", onAbort)
+      run()
+    }
+    const onAbort = () =>
+      finish(() => reject(new AtomicError("cancelled", { operation: "record flush", sideEffectsPossible: false })))
+    const timer = setTimeout(
+      () => finish(() => reject(new AtomicError("timeout", { operation: "record flush", sideEffectsPossible: false }))),
+      Math.max(0, timeoutMs),
+    )
+    timer.unref?.()
+    signal?.addEventListener("abort", onAbort, { once: true })
+    work.then(
+      (value) => finish(() => resolve(value)),
+      (error: unknown) => finish(() => reject(error)),
+    )
+  })
+}
 export function createBrokerRecordingPort(connection: BrokerConnection, inbox: string): AtomicRecordingPort {
   let seq = 0,
     closing = false
@@ -34,7 +63,7 @@ export function createBrokerRecordingPort(connection: BrokerConnection, inbox: s
         result = await send(p)
         pending.delete(p.eventId)
       } catch (e) {
-        if (e instanceof AtomicError && e.code === "invalid_input") pending.delete(p.eventId)
+        if (e instanceof AtomicError && PERMANENT_RECORD_ERRORS.has(e.code)) pending.delete(p.eventId)
         throw e
       }
       if (p.eventId === until) break
@@ -65,12 +94,14 @@ export function createBrokerRecordingPort(connection: BrokerConnection, inbox: s
       return z.boolean().parse(await connection.request("atomic/record.settle", scope, { mutation: true }))
     },
     async flush(key, budget) {
-      await drainLane(key.sessionId)
+      const startedAt = Date.now()
+      await awaitBudget(drainLane(key.sessionId), budget)
+      const remainingMs = Math.max(0, budget.timeoutMs - (Date.now() - startedAt))
       return Receipt.parse(
         await connection.request(
           "atomic/record.flush",
-          { ...key, timeoutMs: budget.timeoutMs },
-          { signal: budget.signal, timeoutMs: budget.timeoutMs + 2000 },
+          { ...key, timeoutMs: remainingMs },
+          { signal: budget.signal, timeoutMs: remainingMs + 2000 },
         ),
       )
     },

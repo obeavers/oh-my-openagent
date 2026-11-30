@@ -188,4 +188,31 @@ describe("private daemon state", () => {
       }),
     ).toThrow(expect.objectContaining({ reason: "changed_during_chmod" }))
   })
+  it("given an owner record whose live pid was recycled with a different start identity when taking the lease then startup reclaims cleanly", async () => {
+    // given
+    const paths = tempPaths()
+    writeFileSync(
+      paths.owner,
+      JSON.stringify({
+        pid: process.pid,
+        startIdentity: "1001",
+        instanceId: "recycled-owner",
+        protocolVersion: 1,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        endpoint: { kind: "unix", path: paths.socket },
+      }),
+    )
+    // when
+    const lease = await acquireStartupLease(paths, async () => null, {
+      readStartIdentity: (pid) => (pid === process.pid ? "9999" : undefined),
+    })
+    // then
+    try {
+      expect(lease.owner.pid).toBe(process.pid)
+      expect(lease.owner.startIdentity).toBe("9999")
+      expect(lease.owner.instanceId).not.toBe("recycled-owner")
+    } finally {
+      lease.lock.release()
+    }
+  })
 })

@@ -53,6 +53,12 @@ export function pingDaemon(
       )
     })
     socket.on("data", (chunk) => decoder.push(chunk))
+    socket.once("end", () => {
+      finish(null)
+    })
+    socket.once("close", () => {
+      finish(null)
+    })
     socket.once("error", () => {
       finish(null)
     })

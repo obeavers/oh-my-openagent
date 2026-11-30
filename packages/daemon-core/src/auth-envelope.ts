@@ -1,9 +1,10 @@
-import { randomBytes, timingSafeEqual } from "node:crypto"
-import { closeSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs"
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
+import { closeSync, fchmodSync, linkSync, openSync, readFileSync, renameSync, writeSync } from "node:fs"
 import { dirname } from "node:path"
 import { isPlainRecord } from "@oh-my-opencode/mcp-stdio-core/record"
 import type { DaemonEndpointPaths } from "./endpoint-paths.ts"
-import { ensurePrivateDirectory, setPrivateFileMode } from "./private-files.ts"
+import { unlinkQuietly } from "./file-lock.ts"
+import { ensurePrivateDirectory, writePrivateFile } from "./private-files.ts"
 export const AUTH_ERROR_CODE = -32001
 export const PROTOCOL_ERROR_CODE = -32002
 
@@ -51,12 +52,10 @@ export function readOrCreateAuthToken(paths: DaemonEndpointPaths): string {
 }
 
 export function rotateAuthToken(paths: DaemonEndpointPaths): string {
-  try {
-    unlinkSync(paths.auth)
-  } catch (error) {
-    if (!(error instanceof Error)) throw error
-  }
-  return createAuthToken(paths)
+  ensurePrivateDirectory(dirname(paths.auth))
+  const token = randomBytes(AUTH_TOKEN_BYTES).toString("base64url")
+  writePrivateFile(paths.auth, `${token}\n`)
+  return token
 }
 
 export function authenticateMessage(
@@ -94,23 +93,30 @@ export function isAuthErrorResponse(message: unknown): boolean {
 function createAuthToken(paths: DaemonEndpointPaths): string {
   ensurePrivateDirectory(dirname(paths.auth))
   const token = randomBytes(AUTH_TOKEN_BYTES).toString("base64url")
-  let fd: number
+  const temp = `${paths.auth}.${process.pid}.${randomUUID()}.tmp`
+  const fd = openSync(temp, "wx", 0o600)
   try {
-    fd = openSync(paths.auth, "wx", 0o600)
-  } catch (error) {
-    if (errorCode(error) === "EEXIST") {
-      const existing = readAuthToken(paths)
-      if (existing) return existing
+    try {
+      writeSync(fd, `${token}\n`)
+      if (process.platform !== "win32") fchmodSync(fd, 0o600)
+    } finally {
+      closeSync(fd)
     }
-    throw error
-  }
-  try {
-    writeSync(fd, `${token}\n`)
+    try {
+      linkSync(temp, paths.auth)
+      return token
+    } catch (error) {
+      if (errorCode(error) === "EEXIST") {
+        const existing = readAuthToken(paths)
+        if (existing) return existing
+        renameSync(temp, paths.auth)
+        return token
+      }
+      throw error
+    }
   } finally {
-    closeSync(fd)
+    unlinkQuietly(temp)
   }
-  setPrivateFileMode(paths.auth)
-  return token
 }
 
 function errorCode(error: unknown): string | undefined {

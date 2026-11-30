@@ -141,3 +141,81 @@ test("given two unordered spool files when ingesting then sequence is preserved 
   expect(ids).toEqual(["first", "second"])
   expect(readdirSync(inbox)).toEqual([])
 })
+test("given an out-of-order spawned callback after acknowledged when recorded then journal stays replayable and valid", async () => {
+  // given
+  const file = path()
+  const j = await openJournal(
+    file,
+    owner,
+    () => {},
+    undefined,
+    async () => "12345",
+  )
+  await j.transitions.queued({ ...entry, eventId: "race-1" })
+  await j.transitions.inFlight("race-1")
+  await j.transitions.acknowledged("race-1")
+  // when
+  j.transitions.spawned("race-1", process.pid)
+  await j.compact()
+  const reopened = await openJournal(file, owner, () => {})
+  // then
+  expect(reopened.status()).toBe("ok")
+  expect(reopened.state.live.size).toBe(0)
+})
+test("given an invalid transition when appended then the write rejects without corrupting the journal on disk", async () => {
+  // given
+  const file = path()
+  const j = await openJournal(file, owner, () => {})
+  await j.transitions.queued({ ...entry, eventId: "valid-1" })
+  // when
+  await expect(j.append({ kind: "acknowledged", id: "missing-event", via: "dispatch" })).rejects.toMatchObject({
+    code: "invalid_input",
+  })
+  // then
+  const reopened = await openJournal(file, owner, () => {})
+  expect(reopened.status()).toBe("ok")
+  expect(reopened.state.live.has("valid-1")).toBe(true)
+})
+test("given completed merges with updated lead when compacting then terminal merge entries and retired lanes are pruned", async () => {
+  // given
+  const file = path()
+  const j = await openJournal(file, owner, () => {})
+  await j.transitions.queued({ ...entry, eventId: "done-1" })
+  await j.transitions.inFlight("done-1")
+  await j.transitions.acknowledged("done-1")
+  await j.append({
+    kind: "session",
+    session,
+    started: true,
+    retired: true,
+    correlation: "complete",
+    seen: ["done-1"],
+    ackedVerbs: ["session-start"],
+    accepted: [["done-1", "queued"]],
+  })
+  await j.append({
+    kind: "merge",
+    item: {
+      runId: "run-1",
+      intent: "intent-1",
+      owner: "omo",
+      logicalChild: "child-1",
+      attempt: 0,
+      workspace: "ws-1",
+      generation: "gen-1",
+      hashes: ["h1"],
+      files: ["a.ts"],
+      phase: "integrated",
+    },
+  })
+  await j.append({ kind: "lead_update", update: { runId: "run-1", phase: "updated" } })
+  // when
+  await j.compact()
+  // then
+  expect(j.state.merges.size).toBe(0)
+  expect(j.state.lanes.size).toBe(0)
+  expect(j.state.leadUpdates.get("run-1")?.phase).toBe("updated")
+  const reopened = await openJournal(file, owner, () => {})
+  expect(reopened.status()).toBe("ok")
+  expect(reopened.state.merges.size).toBe(0)
+})

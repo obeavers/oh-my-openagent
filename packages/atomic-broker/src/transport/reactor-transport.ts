@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises"
 import { join } from "node:path"
 import {
+  AtomicError,
   createCliTransport,
   resolveAtomicExecutable,
   type AtomicProcessBinding,
@@ -81,4 +82,63 @@ export function createReactorTransport(
 ): AtomicTransport {
   const cli = createCliTransport({ ...binding, environment: { ...binding.environment, ...service } })
   return { kind: "reactor", execute: (command, call) => cli.execute(command, call) }
+}
+
+const REACTOR_DISCONNECT_PATTERNS = [
+  /reactor service routing failed/i,
+  /connection refused/i,
+  /\beconnrefused\b/i,
+  /failed to connect to (?:atomicd|daemon|service)/i,
+  /atomicd\.sock/i,
+  /no such file or directory.*atomicd/i,
+  /atomicd.*no such file or directory/i,
+  /atomicd.*(?:unavailable|not running|exited|died)/i,
+]
+
+function isReactorConnectionFailure(stderr: string): boolean {
+  return REACTOR_DISCONNECT_PATTERNS.some((pattern) => pattern.test(stderr))
+}
+
+/**
+ * Wraps an active reactor transport with a circuit breaker that demotes to the CLI transport if `atomicd`
+ * becomes unreachable mid-run. Only unambiguous connection failures (before execution) trip the breaker and
+ * retry on the CLI; real command errors from Atomic propagate unchanged.
+ */
+export function createReactorCircuitBreaker(input: {
+  readonly reactor: AtomicTransport
+  readonly cli: AtomicTransport
+  readonly failureThreshold?: number
+}): { readonly transport: AtomicTransport; readonly demotion: () => string | undefined } {
+  const threshold = Math.max(1, input.failureThreshold ?? 1)
+  let consecutiveFailures = 0
+  let demotedReason: string | undefined
+  const transport: AtomicTransport = {
+    kind: "reactor",
+    async execute(command, call) {
+      if (demotedReason !== undefined) return input.cli.execute(command, call)
+      try {
+        const result = await input.reactor.execute(command, call)
+        consecutiveFailures = 0
+        return result
+      } catch (error) {
+        const detail =
+          error instanceof AtomicError
+            ? `${error.message} ${error.diagnostic ?? ""}`.trim()
+            : error instanceof Error
+              ? error.message
+              : String(error)
+        const isTransportDisconnect =
+          (error instanceof AtomicError ? error.code === "command_failed" : true) && isReactorConnectionFailure(detail)
+        if (isTransportDisconnect) {
+          consecutiveFailures += 1
+          if (consecutiveFailures >= threshold) {
+            demotedReason = `atomicd became unreachable: ${detail}`
+          }
+          return input.cli.execute(command, call)
+        }
+        throw error
+      }
+    },
+  }
+  return { transport, demotion: () => demotedReason }
 }

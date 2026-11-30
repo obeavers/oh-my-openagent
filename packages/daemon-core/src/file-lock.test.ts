@@ -87,4 +87,21 @@ describe("daemon lock", () => {
     expect(readLockPid(lockPath)).toBe(process.pid)
     expect(tryAcquireLock(lockPath)).toBeNull()
   })
+
+  it("#given a stale lock owned by a dead pid #when multiple callers race to reclaim #then exactly one acquires and lock stays intact", async () => {
+    // given
+    const lockPath = tempLockPath()
+    const stale = tryAcquireLock(lockPath, DEAD_PID)
+    expect(stale).not.toBeNull()
+    // when
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => Promise.resolve().then(() => tryAcquireLock(lockPath))),
+    )
+    const winners = results.filter((handle) => handle !== null)
+    // then
+    expect(winners).toHaveLength(1)
+    expect(readLockPid(lockPath)).toBe(process.pid)
+    winners[0]?.release()
+    expect(readLockPid(lockPath)).toBeNull()
+  })
 })

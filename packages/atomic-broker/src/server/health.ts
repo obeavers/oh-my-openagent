@@ -1,6 +1,7 @@
 import { AtomicError, type AtomicClient } from "@oh-my-opencode/atomic-core"
 import type { Journal } from "./journal"
 import type { AtomicRecorderHealth } from "../protocol/wire-schema"
+const MAX_TRACKED_FAILURE_SESSIONS = 256
 export function createHealth(client: AtomicClient, repository: string, journal: Journal) {
   let cached: Promise<Awaited<ReturnType<AtomicClient["agentStatus"]>>> | undefined,
     expires = 0
@@ -13,16 +14,28 @@ export function createHealth(client: AtomicClient, repository: string, journal: 
       cached = undefined
       const verbs = failures.get(session) ?? new Map()
       verbs.set(verb, code)
+      failures.delete(session)
       failures.set(session, verbs)
+      if (failures.size > MAX_TRACKED_FAILURE_SESSIONS) {
+        const oldest = failures.keys().next().value
+        if (oldest !== undefined) failures.delete(oldest)
+      }
     },
     ok(session: string, verb: string) {
       cached = undefined
-      failures.get(session)?.delete(verb)
+      const verbs = failures.get(session)
+      if (!verbs) return
+      verbs.delete(verb)
+      if (verbs.size === 0) failures.delete(session)
     },
     async read(sessionId?: string): Promise<AtomicRecorderHealth> {
       if (!cached || Date.now() >= expires) {
-        cached = client.agentStatus({ cwd: repository })
+        const current = client.agentStatus({ cwd: repository })
+        cached = current
         expires = Date.now() + 5000
+        void current.catch(() => {
+          if (cached === current) cached = undefined
+        })
       }
       const native = await cached.catch((e: unknown) => {
         if (e instanceof AtomicError) return undefined
