@@ -23,6 +23,7 @@ Use this table to pick what to assert. Two proof tiers:
 | `git-bash` | PreToolUse `Bash`; PostCompact | **Windows-only**: reminder + marker `$PLUGIN_DATA/git-bash-reminder/<id>.seen`; no-op elsewhere |
 | `telemetry` | SessionStart | empty stdout; side effect is a PostHog event (or a diagnostic file on failure) |
 | `bootstrap` | SessionStart | `BOOTSTRAP_RESTART_NOTICE` additionalContext on first run (gated on `PLUGIN_ROOT`+`PLUGIN_DATA`) |
+| `atomic` | SessionStart; UserPromptSubmit; PreToolUse; PostToolUse; PostCompact; Stop; SessionEnd | silent no-op when `atomic.enabled` is off; with user-layer `atomic.enabled: true` inside an isolated `HOME` + `OMO_ATOMIC_BROKER_DIR` + disposable `atomic init --vault` repo, emits a byte-bounded pointer (<=4096 bytes) on `UserPromptSubmit` and probes cleanly via `doctor --platform codex --json` |
 
 Many components are **conditional** (only emit on a matching prompt / OS / state).
 For a stable always-fires assertion, prefer:
