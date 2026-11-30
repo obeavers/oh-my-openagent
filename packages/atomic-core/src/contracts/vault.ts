@@ -143,7 +143,7 @@ export const AtomicIntentGraphSchema = z.looseObject({
   edges: z.array(z.looseObject({ from_id: z.string(), to_id: z.string(), kind: z.string() })),
 })
 
-export const AtomicConformanceResultSchema = z.looseObject({
+const AtomicConformanceResultSchema = z.looseObject({
   message: z.string(),
   focus_node: z.string().optional(),
   result_path: z.string().nullable().optional(),
@@ -151,7 +151,7 @@ export const AtomicConformanceResultSchema = z.looseObject({
   result_severity: z.string().optional(),
 })
 
-export const AtomicEvidenceContextSchema = z.looseObject({
+const AtomicEvidenceContextSchema = z.looseObject({
   intent_id: z.string(),
   intent_source_hash: z.string(),
   intent_substance_hash: z.string(),
@@ -164,7 +164,7 @@ export const AtomicEvidenceContextSchema = z.looseObject({
   ),
 })
 
-export const AtomicConformanceJsonSchema = z.looseObject({
+const AtomicConformanceJsonSchema = z.looseObject({
   conforms: z.boolean(),
   evidence_context: AtomicEvidenceContextSchema.optional(),
   results: z.array(AtomicConformanceResultSchema).default([]),
