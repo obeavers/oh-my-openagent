@@ -189,6 +189,32 @@ async function deleteTeamResources(
     }
   }
 
+  if (
+    options?.force !== true &&
+    runtimeState.atomic_run_view &&
+    runtimeState.leadSessionId &&
+    options?.atomic?.finishTeamRun
+  ) {
+    const runWorkspaces = runtimeState.members.flatMap((member) =>
+      member.atomic_workspace?.run_id === runtimeState.teamRunId ? [member.atomic_workspace] : [],
+    )
+    if (runWorkspaces.length > 0 && runWorkspaces.every((entry) => entry.phase === "integrated")) {
+      try {
+        const outcome = await options.atomic.finishTeamRun(
+          runtimeState.teamRunId,
+          runtimeState.leadSessionId,
+          runWorkspaces.map((entry) => entry.workspace_id),
+        )
+        deps.log("team delete finished atomic run", { teamRunId, outcome })
+      } catch (error) {
+        deps.log("team delete atomic run finish deferred", {
+          teamRunId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+  }
+
   const retainedWorkspaces: RetainedTeamWorkspace[] = []
   for (const { atomic_workspace, sessionId } of runtimeState.members) {
     if (!atomic_workspace) continue

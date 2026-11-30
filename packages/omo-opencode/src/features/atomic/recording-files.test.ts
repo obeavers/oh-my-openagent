@@ -138,4 +138,45 @@ describe("createOpenCodeRecordingFiles", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  test("#given read-only goal, team, and atomic_op inspection tools #when called during a turn #then explicit file manifest is preserved", async () => {
+    // given
+    const dir = mkdtempSync(join(tmpdir(), "omo-rec-files-ro-"))
+    try {
+      const files = createOpenCodeRecordingFiles()
+      const session = makeSession(dir)
+      const snapshots: AtomicFileSnapshot[] = [
+        { dirty: [], files: { "a.txt": "before" }, scope_version: 1, view: "dev" },
+        { dirty: ["a.txt"], files: { "a.txt": "after" }, scope_version: 1, view: "dev" },
+      ]
+      const client = unsafeTestValue<AtomicClient>({
+        openCodeFileSnapshot: async () => {
+          const next = snapshots.shift()
+          if (next === undefined) throw new Error("unexpected extra snapshot read")
+          return next
+        },
+      })
+
+      await files.before(client, session, { id: "c1", tool: "write", args: { filePath: "a.txt" } })
+      await files.after(client, session, "c1")
+
+      // when
+      await files.before(client, session, { id: "c2", tool: "get_goal", args: {} })
+      await files.before(client, session, { id: "c3", tool: "team_status", args: {} })
+      await files.before(client, session, { id: "c4", tool: "team_list", args: {} })
+      await files.before(client, session, { id: "c5", tool: "team_task_list", args: {} })
+      await files.before(client, session, { id: "c6", tool: "team_task_get", args: {} })
+      await files.before(client, session, { id: "c7", tool: "atomic_op", args: { operation: "log" } })
+      await files.before(client, session, { id: "c8", tool: "atomic_op", args: { operation: "show", op_id: "ABCD" } })
+
+      // then
+      expect(files.manifest()).toEqual({ "a.txt": "after" })
+
+      // when mutating atomic_op runs -> falls back to full tree
+      await files.before(client, session, { id: "c9", tool: "atomic_op", args: { operation: "undo" } })
+      expect(files.manifest()).toBeUndefined()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

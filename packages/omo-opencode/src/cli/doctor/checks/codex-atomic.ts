@@ -18,6 +18,9 @@ export type CodexAtomicDoctorDeps = {
   readonly cwd?: string
   readonly policy?: ReturnType<typeof readCodexAtomicPolicy>
   readonly probe?: typeof probeCodexAtomic
+  readonly inspectBroker?: typeof inspectAtomicBroker
+  readonly readReceipts?: typeof codexManagedRecordingReceipts
+  readonly platform?: NodeJS.Platform
 }
 
 export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promise<CheckResult> {
@@ -35,7 +38,13 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
       details: diagnostics,
       issues: [],
     }
-  const broker = await atomicBrokerDetails(cwd, policy.settings, inspectAtomicBroker)
+  const broker = await atomicBrokerDetails(
+    cwd,
+    policy.settings,
+    deps.inspectBroker ?? inspectAtomicBroker,
+    undefined,
+    deps.platform,
+  )
   const authorization = `Authorization: ${policy.authorization_source ?? "user configuration"}`
   const probe = await (deps.probe ?? probeCodexAtomic)(cwd, policy)
   if (probe.kind !== "ready") {
@@ -50,25 +59,75 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
         ...diagnostics,
         ...(error ? [`${error.code}: ${error.recovery}`] : []),
       ],
-      issues: error ? [{ title: error.code, description: error.recovery, severity: "warning" }] : [],
+      issues: [
+        error
+          ? { title: error.code, description: error.recovery, severity: "warning" }
+          : {
+              title: "atomic_unavailable",
+              description: "Atomic is configured for Codex but could not be initialized.",
+              severity: "warning",
+            },
+      ],
     }
   }
   const status = await probe.client.status({ cwd }).catch(() => undefined)
   const owner = codexRecordingState(policy)
   const adoption = status && (await inspectCodexAtomicAdoption(probe.repositoryRoot, status))
-  const receipts = await codexManagedRecordingReceipts(probe.repositoryRoot).catch(() => undefined)
+  const receipts = await (deps.readReceipts ?? codexManagedRecordingReceipts)(probe.repositoryRoot).catch(
+    () => undefined,
+  )
   const pending = receipts?.filter((receipt) => receipt.pending !== undefined)
+  const issues: CheckResult["issues"] = []
+  if (!broker.healthy) {
+    issues.push({
+      title: "broker_unhealthy",
+      description: broker.details.join("; "),
+      severity: "warning",
+    })
+  }
+  if (probe.identity !== "present") {
+    issues.push({
+      title: "identity_missing",
+      description: "Signed operations require an Atomic identity.",
+      severity: "warning",
+    })
+  }
+  if (status === undefined) {
+    issues.push({
+      title: "status_unavailable",
+      description: "Unable to read Atomic repository status.",
+      severity: "warning",
+    })
+  } else if (status.needs_reindex) {
+    issues.push({
+      title: "stale_index",
+      description: "Vault context injection is paused until the index is current.",
+      severity: "warning",
+    })
+  }
+  if (owner !== "disabled") {
+    issues.push({
+      title: "recording_owner_unknown",
+      description: RECORDER_UNVERIFIED,
+      severity: "warning",
+    })
+  }
+  if (pending === undefined) {
+    issues.push({
+      title: "recording_receipts_unavailable",
+      description: "Unable to inspect Codex managed Atomic recording receipts.",
+      severity: "warning",
+    })
+  } else if (pending.length > 0) {
+    issues.push({
+      title: "recording_pending",
+      description: `${pending.length} unresolved Codex managed Atomic recording ${pending.length === 1 ? "receipt remains" : "receipts remain"}.`,
+      severity: "warning",
+    })
+  }
   return {
     name,
-    status:
-      broker.healthy &&
-      owner === "disabled" &&
-      status &&
-      !status.needs_reindex &&
-      probe.identity === "present" &&
-      pending?.length === 0
-        ? "pass"
-        : "warn",
+    status: issues.length === 0 ? "pass" : "warn",
     message: "Atomic context and semantic operations are available.",
     details: [
       authorization,
@@ -102,9 +161,6 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
           ]
         : ["Git adoption and ignore status unavailable."]),
     ],
-    issues:
-      owner === "disabled"
-        ? []
-        : [{ title: "recording_owner_unknown", description: RECORDER_UNVERIFIED, severity: "warning" }],
+    issues,
   }
 }

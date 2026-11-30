@@ -1,12 +1,14 @@
 import {
   AtomicError,
   createAtomicEditedFiles,
+  createAtomicUsageLedger,
   atomicRecordingSettled,
   createAtomicEnrichScheduler,
   type AtomicEditedFiles,
   type AtomicHookVerb,
   type AtomicRecordingEvent,
   type AtomicRecordingSession,
+  type AtomicUsageLedger,
 } from "@oh-my-opencode/atomic-core"
 import type { Hooks } from "@opencode-ai/plugin"
 import { realpath } from "node:fs/promises"
@@ -29,6 +31,7 @@ type Turn = {
   readonly number: number
   readonly assistants: Set<string>
   readonly files: ReturnType<typeof createOpenCodeRecordingFiles>
+  readonly usage: AtomicUsageLedger
 }
 type Session = {
   readonly directory: Promise<string | undefined>
@@ -270,11 +273,13 @@ export function createOpenCodeAtomicHooks(options: {
     const prompt = delegated ?? (real.length > 0 ? real : texts.map(stripInternalInitiatorMarkers)).join("\n")
     session.seen.add(messageId)
     const model = output.message.model ?? input.model
+    session.turn?.usage.clear()
     const turn: Turn = {
       id: messageId,
       number: session.seen.size,
       assistants: new Set(),
       files: createOpenCodeRecordingFiles(),
+      usage: createAtomicUsageLedger(),
       model: model?.modelID ?? null,
       provider: model?.providerID ?? null,
     }
@@ -361,7 +366,11 @@ export function createOpenCodeAtomicHooks(options: {
         const id = event.properties.info.id
         deleted.add(id)
         const session = sessions.get(id)
-        if (session !== undefined) enqueue(session, "session-end", { reason: "deleted" })
+        if (session !== undefined) {
+          session.turn?.usage.clear()
+          session.turn = undefined
+          enqueue(session, "session-end", { reason: "deleted" })
+        }
         if (session?.recording) {
           const settled = session.recording
             .then((binding) => binding?.settleDeletedTask?.())
@@ -379,7 +388,18 @@ export function createOpenCodeAtomicHooks(options: {
       case "message.updated": {
         const { info } = event.properties
         const turn = sessions.get(info.sessionID)?.turn
-        if (info.role === "assistant" && turn?.id === info.parentID) turn.assistants.add(info.id)
+        if (info.role === "assistant" && turn?.id === info.parentID) {
+          turn.assistants.add(info.id)
+          turn.usage.record(info.id, {
+            input: info.tokens?.input,
+            output: info.tokens?.output,
+            reasoning: info.tokens?.reasoning,
+            cacheRead: info.tokens?.cache?.read,
+            cacheWrite: info.tokens?.cache?.write,
+            costUsd: info.cost,
+            finishReason: info.finish,
+          })
+        }
         break
       }
       case "message.part.updated": {
@@ -411,10 +431,12 @@ export function createOpenCodeAtomicHooks(options: {
         const session = sessions.get(event.properties.sessionID)
         const turn = session?.turn
         if (session === undefined || turn === undefined || turn.assistants.size === 0) break
+        const usageFields = turn.usage.stopFields()
+        turn.usage.clear()
         enqueue(
           session,
           "stop",
-          { turn_number: turn.number, model: turn.model, provider: turn.provider },
+          { turn_number: turn.number, model: turn.model, provider: turn.provider, ...usageFields },
           { turnId: turn.id },
         )
         session.turn = undefined

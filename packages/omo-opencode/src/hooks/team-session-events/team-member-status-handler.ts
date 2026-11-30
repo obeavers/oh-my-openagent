@@ -41,7 +41,7 @@ async function transitionMemberStatus(
       ? await atomic?.settleCompleted(currentEntry.atomic_workspace.workspace_id, sessionID)
       : undefined
   if (nextStatus === "completed" && currentEntry.atomic_workspace?.run_id && !workspace) return
-  await transitionRuntimeState(
+  const updatedState = await transitionRuntimeState(
     runtimeState.teamRunId,
     (currentRuntimeState) => ({
       ...currentRuntimeState,
@@ -53,6 +53,38 @@ async function transitionMemberStatus(
     }),
     config,
   )
+
+  if (
+    nextStatus === "completed" &&
+    workspace?.phase === "integrated" &&
+    updatedState.atomic_run_view &&
+    updatedState.leadSessionId &&
+    atomic?.finishTeamRun
+  ) {
+    const runWorkspaces = updatedState.members.flatMap((member) =>
+      member.atomic_workspace?.run_id === updatedState.teamRunId ? [member.atomic_workspace] : [],
+    )
+    if (runWorkspaces.length > 0 && runWorkspaces.every((entry) => entry.phase === "integrated")) {
+      try {
+        const outcome = await atomic.finishTeamRun(
+          updatedState.teamRunId,
+          updatedState.leadSessionId,
+          runWorkspaces.map((entry) => entry.workspace_id),
+        )
+        log("team atomic run finished", {
+          event: "team-mode-atomic-run-finished",
+          teamRunId: updatedState.teamRunId,
+          outcome,
+        })
+      } catch (error) {
+        log("team atomic run finish deferred", {
+          event: "team-mode-atomic-run-finish-error",
+          teamRunId: updatedState.teamRunId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+  }
 
   log(`team member ${eventLabel}`, {
     event: `team-mode-member-${eventLabel}`,

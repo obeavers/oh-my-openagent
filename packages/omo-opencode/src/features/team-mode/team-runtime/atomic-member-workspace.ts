@@ -9,7 +9,9 @@ import type { BackgroundManager } from "../../background-agent/manager"
 import type { RuntimeStateMember } from "../types"
 
 export type TeamAtomicWorkspaces = Omit<ReturnType<typeof createTeamAtomicWorkspaces>, "service"> & {
-  readonly service: () => Promise<Pick<AtomicWorkspaceService, "load" | "promote" | "cleanup">>
+  readonly service: () => Promise<
+    Pick<AtomicWorkspaceService, "load" | "promote" | "cleanup" | "integrate" | "finishRun" | "prepare">
+  >
 }
 
 const lifecycleSessionPrefix = (leadSessionId: string) => `${leadSessionId}:team:`
@@ -62,7 +64,14 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     return {
       kind: "atomic" as const,
       createRun: (runId: string, expectedChildren: number) =>
-        service.createRun({ cwd, sessionId: leadSessionId, runId, workItem, expectedChildren }),
+        service.createRun({
+          cwd,
+          sessionId: leadSessionId,
+          runId,
+          workItem,
+          expectedChildren,
+          promotion: runtime.settings.isolation.promotion,
+        }),
       prepare: (runId: string) =>
         service.prepare({
           // Atomic lifecycle begin replaces the previous run for the same owner session.
@@ -157,5 +166,11 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     await stop(id, { sessionId, deletedSession: sessionId })
     return service.integrate(id)
   }
-  return { startTeam, attach, stop, settleCompleted, service: runtime.workspaceService }
+
+  async function finishTeamRun(runId: string, leadSessionId: string, workspaces: readonly string[]) {
+    const service = await runtime.workspaceService()
+    return service.finishRun({ runId, sessionId: leadSessionId, workspaces })
+  }
+
+  return { startTeam, attach, stop, settleCompleted, finishTeamRun, service: runtime.workspaceService }
 }

@@ -50,6 +50,6 @@ test("doctor reports the repository's pending states and recovery key without wr
   } finally {
     if (previous === undefined) delete process.env.XDG_STATE_HOME
     else process.env.XDG_STATE_HOME = previous
-    await rm(cwd, { recursive: true, force: true })
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   }
 })
