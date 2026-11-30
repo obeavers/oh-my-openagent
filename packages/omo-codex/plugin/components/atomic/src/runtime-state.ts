@@ -50,10 +50,18 @@ export function sessionRoot(sessionId: string): string {
 
 const LOCK_STALE_MS = 30_000
 const LOCK_ORPHAN_MS = 5_000
+const RM_LOCK_OPTIONS = { recursive: true, force: true, maxRetries: 10, retryDelay: 10 } as const
 const lockOwnerSchema = z.object({
   pid: z.number().int().positive(),
   at: z.number(),
 })
+
+function isTransientLockError(error: unknown): boolean {
+  return (
+    process.platform === "win32" &&
+    (errorCode(error, "EPERM") || errorCode(error, "EACCES") || errorCode(error, "EBUSY"))
+  )
+}
 
 function isProcessDead(pid: number): boolean {
   try {
@@ -68,7 +76,7 @@ async function readLockOwner(ownerPath: string): Promise<string | undefined> {
   try {
     return await readFile(ownerPath, "utf8")
   } catch (error) {
-    if (errorCode(error, "ENOENT") || errorCode(error, "ENOTDIR")) return undefined
+    if (errorCode(error, "ENOENT") || errorCode(error, "ENOTDIR") || isTransientLockError(error)) return undefined
     throw error
   }
 }
@@ -84,7 +92,7 @@ function parseLockOwner(text: string) {
 
 async function modifiedAgo(path: string): Promise<number | undefined> {
   const info = await stat(path).catch((error: unknown) => {
-    if (errorCode(error, "ENOENT")) return undefined
+    if (errorCode(error, "ENOENT") || isTransientLockError(error)) return undefined
     throw error
   })
   return info === undefined ? undefined : Date.now() - info.mtimeMs
@@ -110,8 +118,10 @@ async function reclaimStaleLock(lock: string, ownerPath: string): Promise<boolea
   try {
     await mkdir(guard, { mode: 0o700 })
   } catch (error) {
-    if (!errorCode(error, "EEXIST")) throw error
-    if (((await modifiedAgo(guard)) ?? 0) > LOCK_ORPHAN_MS) await rm(guard, { recursive: true, force: true })
+    if (!errorCode(error, "EEXIST") && !isTransientLockError(error)) throw error
+    if (errorCode(error, "EEXIST") && ((await modifiedAgo(guard)) ?? 0) > LOCK_ORPHAN_MS) {
+      await rm(guard, RM_LOCK_OPTIONS)
+    }
     return false
   }
   try {
@@ -121,12 +131,13 @@ async function reclaimStaleLock(lock: string, ownerPath: string): Promise<boolea
       await rename(lock, tombstone)
     } catch (error) {
       if (errorCode(error, "ENOENT")) return true
+      if (isTransientLockError(error)) return false
       throw error
     }
-    await rm(tombstone, { recursive: true, force: true })
+    await rm(tombstone, RM_LOCK_OPTIONS)
     return true
   } finally {
-    await rm(guard, { recursive: true, force: true })
+    await rm(guard, RM_LOCK_OPTIONS)
   }
 }
 
@@ -151,13 +162,19 @@ export async function withSession<T>(
       try {
         await writeFile(ownerPath, owner, { mode: 0o600, flag: "wx" })
       } catch (error) {
-        if (!errorCode(error, "EEXIST")) await rm(lock, { recursive: true, force: true })
+        if (!errorCode(error, "EEXIST")) await rm(lock, RM_LOCK_OPTIONS)
         throw error
       }
       break
     } catch (error) {
-      if (!errorCode(error, "EEXIST")) throw error
-      if ((await isStaleLock(lock, ownerPath)) && (await reclaimStaleLock(lock, ownerPath))) continue
+      if (!errorCode(error, "EEXIST") && !isTransientLockError(error)) throw error
+      if (
+        errorCode(error, "EEXIST") &&
+        (await isStaleLock(lock, ownerPath)) &&
+        (await reclaimStaleLock(lock, ownerPath))
+      ) {
+        continue
+      }
       if (performance.now() >= deadline) {
         throw new AtomicError("lock_timeout", { operation: "Codex session state", sideEffectsPossible: false })
       }
@@ -181,6 +198,6 @@ export async function withSession<T>(
       clearContext: () => rm(contextPath, { force: true }),
     })
   } finally {
-    if ((await readLockOwner(ownerPath)) === owner) await rm(lock, { recursive: true, force: true })
+    if ((await readLockOwner(ownerPath)) === owner) await rm(lock, RM_LOCK_OPTIONS)
   }
 }
