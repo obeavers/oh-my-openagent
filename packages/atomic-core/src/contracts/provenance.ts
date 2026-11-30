@@ -27,3 +27,4 @@ export const AtomicSignedProvenanceSchema = AtomicProvenanceTraceSchema.extend({
 })
 
 export type AtomicProvenanceTrace = z.infer<typeof AtomicProvenanceTraceSchema>
+export type AtomicSignedProvenance = z.infer<typeof AtomicSignedProvenanceSchema>

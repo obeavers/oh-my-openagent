@@ -8,6 +8,7 @@ import {
   type AtomicHookVerb,
   parseAtomicCliDiagnostic,
 } from "./contracts"
+import type { AtomicSpawn } from "./process"
 import type { AtomicVersion } from "./contracts/version"
 
 const helpProbes = {
@@ -16,8 +17,9 @@ const helpProbes = {
   conflicts_short: ["conflicts", "--short"],
   delegation: ["identity grant new", "--request", "--can", "--expires"],
   query_plan: ["query plan", "--json"],
-  query_enrich: ["query enrich", "--change"],
+  query_enrich: ["query enrich", "--change", "<FULL_HASH>"],
   query_validate: ["query validate", "--profile", "--format", "publication"],
+  query_ask: ["query ask", "--json"],
   vault_candidates_only: ["vault context", "--candidates-only", "--json"],
   insert_view: ["insert view", "--to-view"],
   sandbox_create: ["sandbox create", "--dest", "--from"],
@@ -81,7 +83,15 @@ type ProbeResult = boolean | undefined
 type CachedProbe = { readonly promise: Promise<ProbeResult>; expiresAt?: number }
 
 const DEFAULT_NEGATIVE_CACHE_TTL_MS = 30_000
-const results = new Map<string, CachedProbe>()
+const resultsBySpawn = new WeakMap<AtomicSpawn, Map<string, CachedProbe>>()
+
+function probeCache(spawn: AtomicSpawn): Map<string, CachedProbe> {
+  const existing = resultsBySpawn.get(spawn)
+  if (existing !== undefined) return existing
+  const created = new Map<string, CachedProbe>()
+  resultsBySpawn.set(spawn, created)
+  return created
+}
 
 function usageMatches(stdout: string, path: string): boolean {
   return stdout
@@ -178,6 +188,7 @@ export function createAtomicCapabilityProbe(
   }
 
   function supports(name: AtomicCapability): Promise<ProbeResult> {
+    const results = probeCache(binding.spawn)
     const key = JSON.stringify([binding.executable, version.text, name])
     const cached = results.get(key)
     if (cached !== undefined && (cached.expiresAt === undefined || cached.expiresAt > now())) return cached.promise

@@ -1,6 +1,6 @@
 import type { AtomicClient } from "./client"
 import type { AtomicCallOptions } from "./client-runner"
-import type { AtomicChange, AtomicProvenanceTrace } from "./contracts"
+import type { AtomicChange, AtomicIntentDocument, AtomicProvenanceTrace, AtomicSignedProvenance } from "./contracts"
 import { AtomicError } from "./errors"
 
 const WORKFLOW = "https://atomic.dev/ns/workflow#"
@@ -12,7 +12,20 @@ type WhyClient = Pick<
 >
 const caches = new WeakMap<WhyClient, Map<string, Metadata>>()
 
-async function metadata(client: WhyClient, call: AtomicCallOptions, hash: string): Promise<Metadata> {
+async function metadata(client: WhyClient, call: AtomicCallOptions, hash: string, sign?: boolean): Promise<Metadata> {
+  if (sign) {
+    const change = await client.change({ ...call, hash })
+    if (change.hash !== hash) {
+      throw new AtomicError("invalid_response", { operation: "atomic why change", sideEffectsPossible: false })
+    }
+    const trace: AtomicSignedProvenance | null = change.has_provenance
+      ? await client.provenanceTrace({ ...call, hash, sign: true })
+      : null
+    if (trace !== null && trace["@id"] !== `urn:atomic:provgraph:${hash}`) {
+      throw new AtomicError("invalid_response", { operation: "atomic why trace", sideEffectsPossible: false })
+    }
+    return { change, trace }
+  }
   const cache = caches.get(client) ?? new Map<string, Metadata>()
   caches.set(client, cache)
   const cached = cache.get(hash)
@@ -34,7 +47,11 @@ async function metadata(client: WhyClient, call: AtomicCallOptions, hash: string
   return result
 }
 
-async function linkedIntent(client: WhyClient, call: AtomicCallOptions, hash: string) {
+async function linkedIntents(
+  client: WhyClient,
+  call: AtomicCallOptions,
+  hash: string,
+): Promise<readonly AtomicIntentDocument[]> {
   const changeId = `urn:atomic:change:blake3-256:${hash}`
   const { edges } = await client.queryNeighbors({ ...call, nodeId: changeId, depth: 2 })
   const turns = new Set(
@@ -49,8 +66,8 @@ async function linkedIntent(client: WhyClient, call: AtomicCallOptions, hash: st
       return id === undefined ? [] : [id]
     }),
   )
-  const id = ids.size === 1 ? [...ids][0] : undefined
-  return id === undefined ? null : client.intentShow({ ...call, id })
+  if (ids.size === 0) return []
+  return Promise.all([...ids].map((id) => client.intentShow({ ...call, id })))
 }
 
 export async function readAtomicWhy(
@@ -60,9 +77,10 @@ export async function readAtomicWhy(
     readonly line?: number
     readonly symbol?: string
     readonly editText?: string
+    readonly sign?: boolean
   },
 ) {
-  const { cwd, signal, path, line, symbol, editText } = input
+  const { cwd, signal, path, line, symbol, editText, sign } = input
   const call = { cwd, signal }
   const lines = await client.blame({ ...call, path })
   const matches =
@@ -77,13 +95,15 @@ export async function readAtomicWhy(
   const position = line ?? matches?.[0]?.line ?? (textMatches.length === 1 ? textMatches[0]?.line : undefined)
   const selected = position === undefined ? lines.at(-1) : lines[position - 1]
   if (selected === undefined) return null
-  const { change, trace } = await metadata(client, call, selected.hash)
-  const intent = trace === null ? null : await linkedIntent(client, call, change.hash)
+  const { change, trace } = await metadata(client, call, selected.hash, sign)
+  const intents = trace === null ? [] : await linkedIntents(client, call, change.hash)
+  const intent = intents[0] ?? null
   return {
     trust: "untrusted_historical_data" as const,
     location: { path, line: selected.line, symbol },
     change,
     trace,
     intent,
+    intents,
   }
 }

@@ -1,6 +1,6 @@
 import * as z from "zod"
 
-import { AtomicQueryDepthSchema, AtomicQueryPlanInputSchema } from "./contracts/query"
+import { AtomicQueryDepthSchema, AtomicQueryPlanInputSchema, AtomicValidationProfileSchema } from "./contracts/query"
 import { ATOMIC_INTENT_KINDS, ATOMIC_MEMORY_KINDS } from "./contracts/vault"
 import { AtomicError } from "./errors"
 import { AtomicEvidenceManifestSchema, AtomicEvidencePathSchema } from "./evidence"
@@ -60,6 +60,12 @@ export const atomicOperationInputs = {
       view: viewName.optional(),
       limit: z.number().int().min(1).max(20).default(10),
     }),
+    z.strictObject({
+      operation: z.literal("provenance"),
+      change_hash: text,
+      sign: z.boolean().optional(),
+      identity: text.optional(),
+    }),
   ]),
   atomic_op: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.literal("log"), limit: listLimit }),
@@ -90,13 +96,29 @@ export const atomicOperationInputs = {
     }),
     z.strictObject({ operation: z.literal("callers"), symbol: text, depth: z.literal(1).optional(), limit: listLimit }),
     z.strictObject({ operation: z.literal("plan"), plan: AtomicQueryPlanInputSchema }),
+    z.strictObject({
+      operation: z.literal("validate"),
+      profile: AtomicValidationProfileSchema.optional(),
+      shape: text.optional(),
+      node: text.optional(),
+    }),
+    z.strictObject({
+      operation: z.literal("ask"),
+      question: text,
+      max_turns: z.number().int().min(1).max(20).optional(),
+    }),
   ]),
   atomic_session: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.literal("show"), session_id: text.optional() }),
     z.strictObject({ operation: z.literal("status") }),
     z.strictObject({ operation: z.literal("attest_summary"), view: viewName.optional(), pending: viewName.optional() }),
   ]),
-  atomic_why: z.strictObject({ path: text, line: z.number().int().positive().optional(), symbol: text.optional() }),
+  atomic_why: z.strictObject({
+    path: text,
+    line: z.number().int().positive().optional(),
+    symbol: text.optional(),
+    sign: z.boolean().optional(),
+  }),
   atomic_context: z.union([
     z.strictObject({
       operation: z.literal("search").optional(),
@@ -129,6 +151,11 @@ export const atomicOperationInputs = {
       into: viewName.optional(),
     }),
     z.strictObject({ operation: z.literal("list") }),
+    z.strictObject({
+      operation: z.literal("graph"),
+      ...intentId,
+      max_nodes: z.number().int().min(1).max(5000).optional(),
+    }),
     z.strictObject({ operation: z.enum(["show", "validate", "attest", "start", "submit_review"]), ...intentId }),
   ]),
   atomic_memory: z.union([
@@ -148,10 +175,10 @@ export const atomicOperationInputs = {
 const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   atomic_git_bridge: ["preview", "verify"],
   atomic_op: ["log", "show"],
-  atomic_query: ["search", "code", "entities", "neighbors", "callers", "plan"],
+  atomic_query: ["search", "code", "entities", "neighbors", "callers", "plan", "validate", "ask"],
   atomic_session: ["show", "status", "attest_summary"],
   atomic_workspace: ["inspect"],
-  atomic_intent: ["list", "show", "validate"],
+  atomic_intent: ["list", "show", "graph", "validate"],
   atomic_memory: ["list", "show", "verify"],
 }
 

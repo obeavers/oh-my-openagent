@@ -613,4 +613,152 @@ describe("atomic client failure mapping", () => {
     expect(requests[0]?.timeoutMs).toBe(1000)
     expect(requests[0]?.outputLimitBytes).toBe(128 * 1024)
   })
+
+  test("#given query validate with projection profile, shape, and node #when non-conforming on exit 1 #then structured report parses without stderr text matching", async () => {
+    // given
+    const violation = JSON.parse(readFixture("query-validate-publication-violation-json.txt"))
+    const projection = { ...violation, profile: "projection" as const }
+    const { client, requests } = clientReplaying(exited(JSON.stringify(projection), 1, ""))
+
+    // when
+    const report = await client.queryValidate({
+      ...call,
+      profile: "projection",
+      shape: "ChangeAvailability",
+      node: "urn:atomic:change:ABC",
+    })
+
+    // then
+    expect(report.profile).toBe("projection")
+    expect(report.conforms).toBe(false)
+    expect(report.results).toHaveLength(1)
+    expect(requests[0]?.args).toEqual([
+      "query",
+      "validate",
+      "--profile",
+      "projection",
+      "--format",
+      "json",
+      "--shape=ChangeAvailability",
+      "--node=urn:atomic:change:ABC",
+    ])
+  })
+
+  test("#given signed provenance show and trace #when called with sign=true #then DataIntegrityProof survives", async () => {
+    // given
+    const signed = readFixture("provenance-show.json")
+    const show = clientReplaying(exited(signed))
+    const trace = clientReplaying(exited(signed))
+
+    // when
+    const shown = await show.client.provenanceShow({ ...call, hash: g10Change, sign: true, identity: "oliver" })
+    const traced = await trace.client.provenanceTrace({ ...call, hash: g10Change, sign: true })
+
+    // then
+    expect(shown.proof["@type"]).toBe("DataIntegrityProof")
+    expect(traced.proof["@type"]).toBe("DataIntegrityProof")
+    expect(show.requests[0]?.args).toEqual(["provenance", "show", "--identity=oliver", "--sign", "--", g10Change])
+    expect(trace.requests[0]?.args).toEqual(["provenance", "trace", "--json", "--sign", "--", g10Change])
+  })
+
+  test("#given attested triage review #when called with attest=true #then proof and review fields survive", async () => {
+    // given
+    const review = JSON.parse(readFixture("triage-review-json.txt"))
+    const attested = {
+      ...review,
+      attributedTo: "did:atomic:SIGNER",
+      contentHash: "blake3:abcd",
+      proof: {
+        "@type": "DataIntegrityProof",
+        cryptosuite: "eddsa-jcs-2022",
+        proofPurpose: "assertionMethod",
+        proofValue: "z123",
+        verificationMethod: "did:atomic:SIGNER#key-1",
+      },
+    }
+    const { client, requests } = clientReplaying(exited(JSON.stringify(attested)))
+
+    // when
+    const result = await client.triageReview({ ...call, view: "feat", into: "dev", attest: true })
+
+    // then
+    expect(result.attributedTo).toBe("did:atomic:SIGNER")
+    expect(result.proof.cryptosuite).toBe("eddsa-jcs-2022")
+    expect(requests[0]?.args).toEqual(["triage", "review", "--attest", "--into=dev", "--", "feat"])
+  })
+
+  test("#given query ask #when executed #then answer and tool trace survive", async () => {
+    // given
+    const payload = {
+      answer: "a.ts exports x = 1",
+      query: "What is in a.ts?",
+      model: "claude-haiku-4-5-20251001",
+      input_tokens: 100,
+      output_tokens: 20,
+      tool_trace: [{ arguments: { path: "a.ts" }, is_error: false, result_preview: "export const x = 1;" }],
+    }
+    const { client, requests } = clientReplaying(exited(JSON.stringify(payload)))
+
+    // when
+    const result = await client.queryAsk({ ...call, question: "What is in a.ts?", maxTurns: 3 })
+
+    // then
+    expect(result).toEqual(payload)
+    expect(requests[0]?.args).toEqual(["query", "ask", "--json", "--max-turns=3", "--", "What is in a.ts?"])
+  })
+
+  test("#given a reactor transport #when opening a remote sandbox #then it reuses the reactor transport instead of spawning a separate CLI", async () => {
+    // given
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs")
+    const { tmpdir } = await import("node:os")
+    const { join } = await import("node:path")
+    const binDir = mkdtempSync(join(tmpdir(), "atomic-sandbox-reactor-"))
+    try {
+      const exe = join(binDir, "atomic")
+      writeFileSync(exe, "")
+      writeFileSync(join(binDir, "atomicd"), "")
+      const transportCommands: string[] = []
+      const spawnedArgs: string[][] = []
+      const pointerOutput = JSON.stringify({
+        repository: { authority: "unix:///tmp/atomicd.sock", repository_id: "repo-1" },
+        view: "feat",
+        view_id: "view-1",
+        token: "tok-1",
+      })
+      const client = createAtomicClient({
+        executable: exe,
+        version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
+        environment: {},
+        spawn: async (request) => {
+          spawnedArgs.push([...request.args])
+          if (request.args[1] === "open") {
+            return exited(
+              "usage: atomic sandbox open [OPTIONS] <VIEW>\n  --acting-as <DID>\n  --ttl <SECONDS>\n  --capability <CAP>\n",
+            )
+          }
+          if (request.args[1] === "materialize") {
+            return exited("usage: atomic sandbox materialize [OPTIONS]\n  --prefix <PREFIX>\n")
+          }
+          return exited("")
+        },
+        transport: {
+          kind: "reactor",
+          async execute(command) {
+            transportCommands.push(command.operation)
+            return pointerOutput
+          },
+        },
+      })
+
+      // when
+      const pointer = await client.sandboxOpen({ ...call, view: "feat", ttlSeconds: 60, capabilities: ["read"] })
+
+      // then
+      expect(pointer.view).toBe("feat")
+      expect(transportCommands).toEqual(["sandbox open"])
+      expect(spawnedArgs.some((args) => args.includes("--ttl=60"))).toBe(false)
+    } finally {
+      rmSync(binDir, { recursive: true, force: true })
+    }
+  })
 })

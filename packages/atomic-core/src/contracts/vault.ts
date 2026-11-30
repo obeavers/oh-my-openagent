@@ -118,17 +118,74 @@ export const AtomicMemoryDocumentSchema = z.looseObject({
   text: z.string(),
 })
 
+export const AtomicIntentGraphSchema = z.looseObject({
+  schema_version: z.literal(1),
+  root: z.string(),
+  snapshot_identity: z.string().optional(),
+  generation: z.number().int().nonnegative().optional(),
+  ontology_version: z.string().optional(),
+  scope: z.string().optional(),
+  nodes: z.array(
+    z.looseObject({
+      id: z.string(),
+      types: z.array(z.string()),
+      label: z.string(),
+      summary: z.string().optional(),
+      source: z.string().optional(),
+      metadata: z
+        .looseObject({
+          turn_number: z.number().int().nonnegative().optional(),
+          created_at: z.string().optional(),
+        })
+        .optional(),
+    }),
+  ),
+  edges: z.array(z.looseObject({ from_id: z.string(), to_id: z.string(), kind: z.string() })),
+})
+
+const AtomicConformanceResultSchema = z.looseObject({
+  message: z.string(),
+  focus_node: z.string().optional(),
+  result_path: z.string().nullable().optional(),
+  source_shape: z.string().optional(),
+  result_severity: z.string().optional(),
+})
+
+const AtomicEvidenceContextSchema = z.looseObject({
+  intent_id: z.string(),
+  intent_source_hash: z.string(),
+  intent_substance_hash: z.string(),
+  view_chain: z.array(
+    z.looseObject({
+      merkle: z.string(),
+      name: z.string(),
+      scope: z.string(),
+    }),
+  ),
+})
+
+const AtomicConformanceJsonSchema = z.looseObject({
+  conforms: z.boolean(),
+  evidence_context: AtomicEvidenceContextSchema.optional(),
+  results: z.array(AtomicConformanceResultSchema).default([]),
+})
+
 export type AtomicVaultContext = z.infer<typeof AtomicVaultContextSchema>
 export type AtomicIntentSummary = z.infer<typeof AtomicIntentListSchema>[number]
 export type AtomicIntentDocument = z.infer<typeof AtomicIntentDocumentSchema>
+export type AtomicIntentGraph = z.infer<typeof AtomicIntentGraphSchema>
 export type AtomicMemoryCreated = z.infer<typeof AtomicMemoryCreatedSchema>
 export type AtomicMemorySummary = z.infer<typeof AtomicMemoryListSchema>[number]
 export type AtomicMemoryDocument = z.infer<typeof AtomicMemoryDocumentSchema>
 export type AtomicMemoryVerification = { readonly id: string; readonly author: string }
+export type AtomicConformanceResult = z.infer<typeof AtomicConformanceResultSchema>
+export type AtomicEvidenceContext = z.infer<typeof AtomicEvidenceContextSchema>
 
 export type AtomicConformance = {
   readonly conforms: boolean
   readonly violations: readonly string[]
+  readonly results?: readonly AtomicConformanceResult[]
+  readonly evidence_context?: AtomicEvidenceContext
 }
 
 const CREATED_INTENT = /^Created intent: (\S+)$/m
@@ -146,8 +203,24 @@ export function parseMemoryVerification(stdout: string): AtomicMemoryVerificatio
   return match === null ? undefined : { id: match[1] ?? "", author: match[2] ?? "" }
 }
 
-/** Reads the `conforms:` verdict that validate and attest print; validate exits zero for either verdict. */
+/** Parses structured `--json` conformance output first, falling back to plain-text `conforms:` output. */
 export function parseConformance(stdout: string): AtomicConformance | undefined {
+  if (stdout.trimStart().startsWith("{")) {
+    try {
+      const parsed = AtomicConformanceJsonSchema.safeParse(JSON.parse(stdout))
+      if (parsed.success) {
+        const { conforms, results, evidence_context } = parsed.data
+        return {
+          conforms,
+          violations: results.map((item) => item.message),
+          results,
+          ...(evidence_context === undefined ? {} : { evidence_context }),
+        }
+      }
+    } catch {
+      // Fall through to text parser if stdout is not valid JSON.
+    }
+  }
   const report = CONFORMS_LINE.exec(stdout)
   if (report === null) return undefined
   const [, verdict, count] = report
