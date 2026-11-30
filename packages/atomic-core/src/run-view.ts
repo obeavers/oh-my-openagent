@@ -4,13 +4,14 @@ import { mkdir } from "node:fs/promises"
 import * as z from "zod"
 import type { AtomicClient } from "./client"
 import { workspaceCommands } from "./client-workspace"
+import { AtomicPublicationReportSchema } from "./contracts/query"
 import { atomicHash, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 import { verifiedSandbox } from "./workspace-owner"
 import { directory, workspaceError, workspaceRoots } from "./workspace-paths"
 import { fileProjection, sameSet, viewSnapshot } from "./workspace-snapshot"
 import { readWorkspaceFile, writeDurable, type WorkspaceStore } from "./workspace-store"
 
-const Run = z.object({
+export const RunRecordSchema = z.object({
   id: z.string(),
   owner: z.string(),
   expectedChildren: z.number().int().positive().optional(),
@@ -20,12 +21,15 @@ const Run = z.object({
   fork: atomicHash.optional(),
   promotion: z.enum(["manual", "on_success"]).optional(),
   settling: atomicHash.optional(),
+  completed: z.boolean().optional(),
+  publication_violations: AtomicPublicationReportSchema.shape.results.optional(),
   hashes: z.array(atomicHash),
   history: z
     .array(z.object({ hashes: z.array(atomicHash), before: z.array(z.tuple([z.string(), z.string()])) }))
     .default([]),
   files: z.array(z.tuple([z.string(), z.string()])),
 })
+const Run = RunRecordSchema
 type Run = z.infer<typeof Run>
 function refuse(message: string): never {
   throw workspaceError("ownership_mismatch", "run integration", message)

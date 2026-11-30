@@ -3,6 +3,7 @@ import { linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, wr
 import { dirname } from "node:path"
 
 const UNREADABLE_LOCK_GRACE_MS = 5_000
+const RECLAIM_LOCK_STALE_MS = 5_000
 
 export interface LockHandle {
   release(): void
@@ -41,7 +42,7 @@ function publishLockFile(lockPath: string, content: string): boolean {
     linkSync(staging, lockPath)
     return true
   } catch (error) {
-    if (errorCode(error) === "EEXIST") return false
+    if (errorCode(error) === "EEXIST" || isTransientWindowsFsError(error)) return false
     throw error
   } finally {
     unlinkQuietly(staging)
@@ -49,29 +50,75 @@ function publishLockFile(lockPath: string, content: string): boolean {
 }
 
 /**
- * Two processes can both judge one lock stale. Each moves the lock to its own tombstone, and only the one
- * whose tombstone still holds the judged content deletes it; the other restores the live lock it moved.
+ * Stale-lock reclamation is serialized behind an atomic sibling guard so two processes cannot both move
+ * the lock and expose a window where a third process acquires a newly created lock that the second process
+ * then renames away. Inside the guard, staleness is re-checked against the current lock file before moving
+ * it to a unique tombstone and verifying the judged content.
  */
 function reclaimStaleLock(lockPath: string): boolean {
-  const judged = readQuietly(lockPath)
-  if (judged === null) return true
-  const pid = parsePid(judged)
-  if (pid === null ? !unreadableLockExpired(lockPath) : isProcessAlive(pid)) return false
-  const tombstone = `${lockPath}.stale-${process.pid}-${randomUUID()}`
+  const guardPath = `${lockPath}.reclaim`
+  const guardContent = `${process.pid}\n${randomUUID()}\n`
+  if (!acquireReclaimGuard(guardPath, guardContent)) return false
   try {
-    renameSync(lockPath, tombstone)
+    const judged = readQuietly(lockPath)
+    if (judged === null) return true
+    const pid = parsePid(judged)
+    if (pid === null ? !unreadableLockExpired(lockPath) : isProcessAlive(pid)) return false
+    const tombstone = `${lockPath}.stale-${process.pid}-${randomUUID()}`
+    try {
+      renameSync(lockPath, tombstone)
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") return true
+      if (isTransientWindowsFsError(error)) return false
+      throw error
+    }
+    if (readQuietly(tombstone) === judged) {
+      unlinkQuietly(tombstone)
+      return true
+    }
+    try {
+      linkSync(tombstone, lockPath)
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST" && !isTransientWindowsFsError(error)) throw error
+    } finally {
+      unlinkQuietly(tombstone)
+    }
+    return false
+  } finally {
+    releaseOwnLock(guardPath, guardContent)
+  }
+}
+
+function acquireReclaimGuard(guardPath: string, content: string): boolean {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (publishLockFile(guardPath, content)) return true
+    if (!evictStaleReclaimGuard(guardPath)) return false
+  }
+  return false
+}
+
+function evictStaleReclaimGuard(guardPath: string): boolean {
+  const existing = readQuietly(guardPath)
+  if (existing === null) return true
+  const pid = parsePid(existing)
+  const expired = lockOlderThan(guardPath, RECLAIM_LOCK_STALE_MS)
+  if (!expired && (pid === null || isProcessAlive(pid))) return false
+  const tombstone = `${guardPath}.stale-${process.pid}-${randomUUID()}`
+  try {
+    renameSync(guardPath, tombstone)
   } catch (error) {
     if (errorCode(error) === "ENOENT") return true
+    if (isTransientWindowsFsError(error)) return false
     throw error
   }
-  if (readQuietly(tombstone) === judged) {
+  if (readQuietly(tombstone) === existing) {
     unlinkQuietly(tombstone)
     return true
   }
   try {
-    linkSync(tombstone, lockPath)
+    linkSync(tombstone, guardPath)
   } catch (error) {
-    if (errorCode(error) !== "EEXIST") throw error
+    if (errorCode(error) !== "EEXIST" && !isTransientWindowsFsError(error)) throw error
   } finally {
     unlinkQuietly(tombstone)
   }
@@ -83,12 +130,23 @@ function releaseOwnLock(lockPath: string, content: string): void {
 }
 
 function unreadableLockExpired(lockPath: string): boolean {
+  return lockOlderThan(lockPath, UNREADABLE_LOCK_GRACE_MS)
+}
+
+function lockOlderThan(path: string, graceMs: number): boolean {
   try {
-    return Date.now() - statSync(lockPath).mtimeMs >= UNREADABLE_LOCK_GRACE_MS
+    return Date.now() - statSync(path).mtimeMs >= graceMs
   } catch (error) {
     if (errorCode(error) === "ENOENT") return true
+    if (isTransientWindowsFsError(error)) return false
     throw error
   }
+}
+
+function isTransientWindowsFsError(error: unknown): boolean {
+  if (process.platform !== "win32") return false
+  const code = errorCode(error)
+  return code === "EPERM" || code === "EACCES" || code === "EBUSY"
 }
 
 function parsePid(content: string): number | null {

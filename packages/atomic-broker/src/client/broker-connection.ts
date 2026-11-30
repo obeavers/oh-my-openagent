@@ -44,8 +44,10 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
     nextId = 0,
     closed = false
   function connect() {
+    if (closed) return Promise.reject(unavailable("connect"))
     if (active) return active
     const open = async () => {
+      if (closed) throw unavailable("connect")
       await ensure()
       if (closed) throw unavailable("connect")
       const token = readAuthToken(paths)
@@ -66,6 +68,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
         { maxBufferBytes: MAX_FRAME_BYTES, onOverflow: () => current.destroy() },
       )
       current.on("data", (b) => decoder.push(b))
+      current.on("end", () => current.destroy())
       current.on("error", () => current.destroy())
       current.on("close", () => {
         if (current === socket) {
@@ -89,6 +92,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
           current.off("connect", ok)
         }
         const timer = setTimeout(() => current.destroy(), 5000)
+        timer.unref?.()
         current.once("connect", ok)
         current.once("close", end)
         current.connect(paths.socket)
@@ -110,6 +114,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
     ): Promise<unknown> {
       const { signal, mutation = false } = options
       if (signal?.aborted) throw cancelled(method)
+      if (closed) throw new ConnectionLost(method, false, mutation)
       let connection: Awaited<ReturnType<typeof connect>>
       try {
         connection = await untilAborted(connect(), signal, method)
@@ -119,7 +124,10 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
       }
       if (signal?.aborted) throw cancelled(method)
       const { socket: current, pending, token } = connection
-      if (current.destroyed) throw new ConnectionLost(method, false, mutation)
+      if (current.destroyed || !current.writable || current.writableEnded) {
+        current.destroy()
+        throw new ConnectionLost(method, false, mutation)
+      }
       const id = ++nextId,
         _omo = authEnvelope(token, VERSION)
       const frame = encodeJsonLine({ jsonrpc: "2.0", method, id, params: { ...params, _omo } })
@@ -127,6 +135,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
         throw new AtomicError("invalid_input", { operation: "broker frame", sideEffectsPossible: false })
       return new Promise((resolve, reject) => {
         let written = false
+        let writeSettled = false
         const cleanup = () => {
           clearTimeout(timer)
           pending.delete(id)
@@ -134,7 +143,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
         }
         const cancel = () => {
           cleanup()
-          if (!current.destroyed)
+          if (!current.destroyed && current.writable && !current.writableEnded)
             current.write(encodeJsonLine({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id, _omo } }))
           reject(
             new AtomicError(signal?.aborted ? "cancelled" : "timeout", {
@@ -144,6 +153,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
           )
         }
         const timer = setTimeout(cancel, options.timeoutMs ?? 7000)
+        timer.unref?.()
         signal?.addEventListener("abort", cancel, { once: true })
         pending.set(id, {
           lost() {
@@ -170,15 +180,30 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
           },
         })
         try {
-          current.write(frame)
-          written = true
+          current.write(frame, (err) => {
+            writeSettled = true
+            if (!err) return
+            const code = err instanceof Error && "code" in err ? Reflect.get(err, "code") : undefined
+            if (
+              code === "EPIPE" ||
+              code === "ERR_STREAM_DESTROYED" ||
+              code === "ERR_STREAM_WRITE_AFTER_END" ||
+              code === "ENOENT"
+            ) {
+              written = false
+            }
+            current.destroy()
+          })
+          if (!current.destroyed) written = true
         } catch {
+          if (!writeSettled) written = false
           pending.get(id)?.lost()
         }
       })
     },
     close() {
       closed = true
+      active = undefined
       socket?.destroy()
     },
   }

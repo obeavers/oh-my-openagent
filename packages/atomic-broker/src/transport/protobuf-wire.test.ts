@@ -48,6 +48,9 @@ describe("protobuf wire fields", () => {
   test.each([
     ["a length past the end", "0a 05 61"],
     ["an unterminated varint", "0a 81"],
+    ["an overlong varint", "08 80 80 80 80 80 80 80 80 80 80 01"],
+    ["an overflowed 10-byte varint", "08 80 80 80 80 80 80 80 80 80 02"],
+    ["field tag zero", "00 01"],
     ["a cut fixed64 field", "11 01 02"],
     ["a group wire type", "0b"],
   ])("#given %s #when read #then the message is rejected", (_name, bytes) => {

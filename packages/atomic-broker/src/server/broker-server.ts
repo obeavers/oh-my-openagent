@@ -9,22 +9,57 @@ import {
   type BrokerRequest,
 } from "../protocol/wire-schema"
 import { encodeError, unavailable } from "../protocol/wire-error"
+const DEFAULT_MAX_CONNECTIONS = 64
+const DEFAULT_MAX_IN_FLIGHT_REQUESTS = 128
+const DEFAULT_IDLE_SOCKET_TIMEOUT_MS = 5 * 60 * 1000
+
 export async function listenBroker(input: {
   socket: string
   token: string
   ping: () => unknown
   retire: () => void
   route: (r: BrokerRequest, s: AbortSignal) => Promise<unknown>
+  maxConnections?: number
+  maxInFlightRequests?: number
+  idleSocketTimeoutMs?: number
 }) {
+  const maxConnections = input.maxConnections ?? DEFAULT_MAX_CONNECTIONS
+  const maxInFlightRequests = input.maxInFlightRequests ?? DEFAULT_MAX_IN_FLIGHT_REQUESTS
+  const idleSocketTimeoutMs = input.idleSocketTimeoutMs ?? DEFAULT_IDLE_SOCKET_TIMEOUT_MS
   const sockets = new Set<Socket>()
   let requests = 0,
     lastActive = Date.now()
   const server = createServer((socket) => {
+    if (sockets.size >= maxConnections) {
+      socket.destroy()
+      return
+    }
     sockets.add(socket)
     lastActive = Date.now()
     const running = new Map<string | number, AbortController>()
-    const send = (v: unknown) => {
-      if (!socket.destroyed) socket.write(encodeJsonLine(v))
+    let pausedForWrite = false
+    const send = (v: unknown, onFlushed?: () => void) => {
+      if (socket.destroyed || !socket.writable) {
+        onFlushed?.()
+        return
+      }
+      const flushed = socket.write(encodeJsonLine(v), () => {
+        onFlushed?.()
+      })
+      if (!flushed && !pausedForWrite) {
+        pausedForWrite = true
+        socket.pause()
+        socket.once("drain", () => {
+          pausedForWrite = false
+          if (!socket.destroyed) socket.resume()
+        })
+      }
+    }
+    if (idleSocketTimeoutMs > 0) {
+      socket.setTimeout(idleSocketTimeoutMs)
+      socket.on("timeout", () => {
+        if (running.size === 0) socket.destroy()
+      })
     }
     socket.on("error", () => socket.destroy())
     socket.once("close", () => {
@@ -51,6 +86,10 @@ export async function listenBroker(input: {
         }
         if (id === null || running.has(id))
           throw new AtomicError("invalid_input", { operation: "request id", sideEffectsPossible: false })
+        const control = r.method === "omo/ping" || r.method === "omo/retire"
+        if (!control && requests >= maxInFlightRequests) {
+          throw unavailable("broker overloaded", false, `in-flight limit (${maxInFlightRequests}) reached`)
+        }
         abort = new AbortController()
         running.set(id, abort)
         requests++
@@ -60,8 +99,11 @@ export async function listenBroker(input: {
             : r.method === "omo/retire"
               ? { retiring: true }
               : await input.route(r, abort.signal)
-        send({ jsonrpc: "2.0", id, result })
-        if (r.method === "omo/retire") setImmediate(input.retire)
+        if (r.method === "omo/retire") {
+          send({ jsonrpc: "2.0", id, result }, () => setImmediate(input.retire))
+        } else {
+          send({ jsonrpc: "2.0", id, result })
+        }
       } catch (e) {
         const error =
           e instanceof AtomicError

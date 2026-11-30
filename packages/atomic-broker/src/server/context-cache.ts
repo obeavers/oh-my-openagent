@@ -73,6 +73,7 @@ export function createContextCache(client: AtomicClient, now = Date.now) {
             return value
           })
           .finally(() => pending.delete(cacheKey))
+        void result.catch(() => undefined)
         pending.set(cacheKey, result)
       }
       signal.throwIfAborted()

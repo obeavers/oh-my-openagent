@@ -184,6 +184,36 @@ describe("ensureDaemonRunning", () => {
     await expect(second).resolves.toBeUndefined()
     expect(spawns).toBe(2)
   })
+
+  it("#given concurrent callers for the same endpoint #when ensure runs #then startup dedupes to a single spawn", async () => {
+    // given
+    const paths = daemonTestPaths(join(tmpdir(), "lsp-single-flight"))
+    const gate = deferred()
+    let spawns = 0
+    let ready = false
+    const deps: EnsureDaemonDeps = {
+      probe: async () => ready,
+      spawnDaemon: () => {
+        spawns += 1
+      },
+      sleep: async () => {
+        await gate.promise
+        ready = true
+      },
+      now: () => 0,
+    }
+    // when
+    const calls = [
+      ensureDaemonRunning(paths, deps, { readyTimeoutMs: 500 }),
+      ensureDaemonRunning(paths, deps, { readyTimeoutMs: 500 }),
+      ensureDaemonRunning(paths, deps, { readyTimeoutMs: 500 }),
+    ]
+    await Promise.resolve()
+    gate.resolve()
+    // then
+    await expect(Promise.all(calls)).resolves.toEqual([undefined, undefined, undefined])
+    expect(spawns).toBe(1)
+  })
 })
 function deferred(): { readonly promise: Promise<void>; resolve(): void } {
   let resolvePromise: (() => void) | undefined

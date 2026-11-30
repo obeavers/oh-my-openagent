@@ -391,3 +391,233 @@ test("given local admission still pending when closed then already submitted hoo
   expect(verbs).toEqual(["session-start", "user-prompt"])
   expect(await port.record(session, { ...base, verb: "stop" })).toBe("ignored")
 })
+
+test("#given a lane halted by retryable lock_timeout #when flush runs after lock frees without new enqueues #then flush wakes and drains the lane", async () => {
+  // given
+  let contended = true
+  const { coordinator, requests } = setup(async () => {
+    if (contended) throw lockTimeout()
+    return () => undefined
+  })
+  const limited = { ...session, timeoutMs: 30 }
+  coordinator.open(limited)
+  coordinator.enqueue(limited, { ...base, verb: "session-start" })
+  expect(await coordinator.flush(limited)).toBe(false)
+  expect(requests).toEqual([])
+
+  // when
+  contended = false
+  const flushed = await coordinator.flush(limited)
+
+  // then
+  expect(flushed).toBe(true)
+  expect(requests.map((request) => request.args[3])).toEqual(["session-start"])
+})
+
+test("#given a durable lane halted by retryable lock_timeout #when flushReceipt runs after lock frees #then it wakes and drains the lane", async () => {
+  // given
+  let contended = true
+  const dispatched: string[] = []
+  const engine = createAtomicRecordingCoordinator({
+    client: {
+      async dispatchHook(call) {
+        dispatched.push(call.verb)
+      },
+    },
+    async acquireLock() {
+      if (contended) throw lockTimeout()
+      return () => undefined
+    },
+    invalidateContext: () => undefined,
+    warn: () => undefined,
+  })
+  const limited = { ...session, timeoutMs: 30 }
+  expect(await engine.record(limited, { ...base, verb: "session-start" }, "ev-1")).toBe("queued")
+  const halted = await engine.flushReceipt(limited, 500)
+  expect(halted.blocked).toBe(true)
+  expect(halted.pending).toBe(1)
+
+  // when
+  contended = false
+  const drained = await engine.flushReceipt(limited, 1000)
+
+  // then
+  expect(drained.blocked).toBe(false)
+  expect(drained.pending).toBe(0)
+  expect(dispatched).toEqual(["session-start"])
+})
+
+test("#given acquireLock consumes nearly the full timeout budget #when dispatchHook runs #then dispatchHook gets a fresh session.timeoutMs budget", async () => {
+  // given
+  const dispatchTimeouts: number[] = []
+  let now = 1000
+  const originalNow = performance.now
+  performance.now = () => now
+  try {
+    const engine = createAtomicRecordingCoordinator({
+      client: {
+        async dispatchHook(call) {
+          dispatchTimeouts.push(call.timeoutMs ?? -1)
+        },
+      },
+      async acquireLock() {
+        now += 45
+        return () => undefined
+      },
+      invalidateContext: () => undefined,
+      warn: () => undefined,
+    })
+    const limited = { ...session, timeoutMs: 50 }
+    engine.open(limited)
+
+    // when
+    engine.enqueue(limited, { ...base, verb: "session-start" })
+    const flushed = await engine.flush(limited)
+
+    // then
+    expect(flushed).toBe(true)
+    expect(dispatchTimeouts).toEqual([50])
+  } finally {
+    performance.now = originalNow
+  }
+})
+
+test("#given journal.append throws #when enqueue runs #then lane.queue does not keep a phantom unpersisted entry", async () => {
+  // given
+  const warnings: unknown[] = []
+  const failingJournal = {
+    append() {
+      throw new Error("disk full")
+    },
+    entries: () => [],
+    claim: () => "claimed" as const,
+    state: () => undefined,
+    requeue: () => undefined,
+    acknowledge: () => undefined,
+    release: () => undefined,
+  }
+  const engine = createAtomicRecordingCoordinator({
+    client: { async dispatchHook() {} },
+    acquireLock: async () => () => undefined,
+    invalidateContext: () => undefined,
+    warn: ({ error }) => warnings.push(error),
+    journal: failingJournal,
+  })
+  engine.open(session)
+
+  // when
+  engine.enqueue(session, { ...base, verb: "session-start" })
+  const pending = await engine.drain()
+
+  // then
+  expect(warnings).toHaveLength(1)
+  expect(pending).toEqual([])
+})
+
+test("#given a journal with a non-head in_flight entry #when restore runs #then the lane blocks and resumes queued items once resolved", async () => {
+  // given
+  const dispatched: string[] = []
+  const warnings: unknown[] = []
+  const entries = new Map<
+    number,
+    {
+      readonly id: number
+      readonly session: typeof session
+      readonly event: typeof base
+      state: "queued" | "in_flight"
+    }
+  >([
+    [1, { id: 1, session, event: { ...base, verb: "session-start" }, state: "queued" }],
+    [2, { id: 2, session, event: { ...base, verb: "user-prompt", turnId: "t1" }, state: "in_flight" }],
+    [3, { id: 3, session, event: { ...base, verb: "stop", turnId: "t1" }, state: "queued" }],
+  ])
+  const journal = {
+    append: () => 99,
+    entries: () => [...entries.values()],
+    claim(id: number) {
+      const item = entries.get(id)
+      if (!item) return "acknowledged" as const
+      if (item.state === "in_flight") return "blocked" as const
+      item.state = "in_flight"
+      return "claimed" as const
+    },
+    state: (id: number) => entries.get(id)?.state,
+    requeue(id: number) {
+      const item = entries.get(id)
+      if (item) item.state = "queued"
+    },
+    acknowledge(id: number) {
+      entries.delete(id)
+    },
+    release: () => undefined,
+  }
+  const engine = createAtomicRecordingCoordinator({
+    client: {
+      async dispatchHook(call) {
+        dispatched.push(call.verb)
+      },
+    },
+    acquireLock: async () => () => undefined,
+    invalidateContext: () => undefined,
+    warn: ({ error }) => warnings.push(error),
+    journal,
+  })
+
+  // when
+  engine.restore(session.repository, session.checkout)
+  await Promise.resolve()
+
+  // then: non-head in_flight halts the lane before dispatching anything
+  expect(dispatched).toEqual([])
+  expect(warnings).toHaveLength(1)
+  expect(engine.failure(session.repository, session.sessionId)?.error).toMatchObject({
+    code: "operation_indeterminate",
+  })
+
+  // when: operator resolves the non-head in_flight entry and opens/flushes
+  entries.delete(2)
+  engine.open(session)
+  expect(await engine.flush(session)).toBe(true)
+
+  // then: queued head (1) and follower (3) both dispatch in order without losing (1)
+  expect(dispatched).toEqual(["session-start", "stop"])
+})
+
+test("#given more than 2048 settled durable admissions #when recording continues #then older eventIds are evicted while recent ones remain deduplicated", async () => {
+  // given
+  let queuedCalls = 0
+  const engine = createAtomicRecordingCoordinator({
+    client: { async dispatchHook() {} },
+    acquireLock: async () => () => undefined,
+    invalidateContext: () => undefined,
+    warn: () => undefined,
+    transitions: {
+      async queued() {
+        queuedCalls += 1
+      },
+      async inFlight() {},
+      spawned: () => undefined,
+      async acknowledged() {},
+      async uncertain() {},
+      async requeued() {},
+    },
+  })
+  await engine.record(session, { ...base, verb: "session-start" }, "ev-0")
+
+  // when: record 2050 more distinct settled events
+  for (let i = 1; i <= 2050; i++) {
+    await engine.record(session, { ...base, verb: "user-prompt", turnId: `t-${i}` }, `ev-${i}`)
+  }
+  const callsBeforeDupCheck = queuedCalls
+
+  // Recent eventId is still deduplicated
+  const recentDup = await engine.record(session, { ...base, verb: "user-prompt", turnId: "t-2050" }, "ev-2050")
+  // Evicted old eventId is no longer cached in the admissions map (re-evaluated by admitRecordingEvent -> duplicate/ignored)
+  const evictedReplay = await engine.record(session, { ...base, verb: "user-prompt", turnId: "t-new" }, "ev-0")
+
+  // then
+  expect(recentDup).toBe("queued")
+  expect(evictedReplay).toBe("queued")
+  expect(queuedCalls).toBe(callsBeforeDupCheck + 1)
+  await engine.drain()
+})

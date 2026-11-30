@@ -1,5 +1,6 @@
+import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { readFile, realpath } from "node:fs/promises"
+import { lstat, readFile, realpath } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import * as z from "zod"
 
@@ -17,6 +18,10 @@ export type LibatomicHost = {
 
 export type LibatomicDlopen = (module: { exports: unknown }, filename: string) => void
 
+export type LibatomicPreflight = (
+  library: string,
+) => { readonly ok: true } | { readonly ok: false; readonly reason: string }
+
 export type LibatomicLocation =
   | { readonly kind: "found"; readonly library: string; readonly descriptorSha256: string }
   | { readonly kind: "unavailable"; readonly reason: string }
@@ -26,6 +31,7 @@ export type LibatomicLoad =
   | { readonly kind: "unavailable"; readonly reason: string }
 
 const MANIFEST_NAME = "libatomic-runtime.json"
+const PREFLIGHT_TIMEOUT_MS = 3_000
 const Manifest = z.object({
   schemaVersion: z.literal(1),
   version: z.string(),
@@ -44,6 +50,43 @@ const missing = (error: unknown) => error instanceof Error && "code" in error &&
 function isLibatomicAddon(value: unknown): value is LibatomicAddon {
   if (typeof value !== "object" || value === null) return false
   return typeof Reflect.get(value, "call") === "function" && typeof Reflect.get(value, "descriptor") === "function"
+}
+
+function isSafeLibraryFilename(name: string): boolean {
+  if (name === "." || name === "..") return false
+  if (name.includes("/") || name.includes("\\")) return false
+  return basename(name) === name
+}
+
+function runPreflightProbe(library: string): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  const probeScript =
+    "const m={exports:{}};process.dlopen(m,process.argv[1]);if(!m.exports||typeof m.exports.call!=='function'||typeof m.exports.descriptor!=='function'){process.exit(2)}m.exports.descriptor();"
+  try {
+    const result = spawnSync(process.execPath, ["-e", probeScript, library], {
+      timeout: PREFLIGHT_TIMEOUT_MS,
+      stdio: ["ignore", "ignore", "pipe"],
+      encoding: "utf8",
+    })
+    if (result.error) {
+      return { ok: false, reason: `libatomic failed to load: ${result.error.message}` }
+    }
+    if (result.signal) {
+      return { ok: false, reason: `libatomic failed to load: preflight terminated by signal ${result.signal}` }
+    }
+    if (result.status !== 0) {
+      const detail = result.stderr?.trim()
+      return {
+        ok: false,
+        reason: `libatomic failed to load: ${detail && detail.length > 0 ? detail : `preflight exited with code ${result.status}`}`,
+      }
+    }
+    return { ok: true }
+  } catch (error) {
+    return {
+      ok: false,
+      reason: `libatomic failed to load: ${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
 }
 
 /**
@@ -76,10 +119,14 @@ export async function locateLibatomic(input: {
     return unavailable(
       `libatomic needs Node-API ${manifest.nodeApiVersion}; this runtime provides ${Number.isFinite(input.host.nodeApiVersion) ? input.host.nodeApiVersion : "none"}`,
     )
-  if (basename(manifest.library) !== manifest.library)
+  if (!isSafeLibraryFilename(manifest.library))
     return unavailable(`${MANIFEST_NAME} names a library outside ${runtime}`)
   const library = join(runtime, manifest.library)
   try {
+    const info = await lstat(library)
+    if (info.isSymbolicLink() || !info.isFile()) return unavailable(`${library} must be a regular file in ${runtime}`)
+    if (dirname(await realpath(library)) !== runtime)
+      return unavailable(`${MANIFEST_NAME} names a library outside ${runtime}`)
     if (sha256(await readFile(library)) !== manifest.librarySha256)
       return unavailable(`${library} does not match the checksum in ${MANIFEST_NAME}`)
   } catch (error) {
@@ -92,17 +139,31 @@ export async function locateLibatomic(input: {
 /** Loads a located libatomic into this process. Every failure is a typed result, never a thrown error. */
 export function loadLibatomic(
   location: Extract<LibatomicLocation, { kind: "found" }>,
-  dlopen: LibatomicDlopen = (module, filename) => process.dlopen(module, filename),
+  dlopen?: LibatomicDlopen,
+  preflight?: LibatomicPreflight,
 ): LibatomicLoad {
+  const effectivePreflight = preflight ?? (dlopen === undefined ? runPreflightProbe : undefined)
+  if (effectivePreflight !== undefined) {
+    const check = effectivePreflight(location.library)
+    if (!check.ok) return unavailable(check.reason)
+  }
+  const loader: LibatomicDlopen = dlopen ?? ((module, filename) => process.dlopen(module, filename))
   const module: { exports: unknown } = { exports: {} }
   try {
-    dlopen(module, location.library)
+    loader(module, location.library)
   } catch (error) {
     return unavailable(`libatomic failed to load: ${error instanceof Error ? error.message : String(error)}`)
   }
   const addon = module.exports
   if (!isLibatomicAddon(addon)) return unavailable("libatomic loaded without the call and descriptor exports")
-  if (sha256(addon.descriptor()) !== location.descriptorSha256)
+  let descriptor: unknown
+  try {
+    descriptor = addon.descriptor()
+  } catch (error) {
+    return unavailable(`libatomic descriptor failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!(descriptor instanceof Uint8Array)) return unavailable("libatomic descriptor did not return a byte array")
+  if (sha256(descriptor) !== location.descriptorSha256)
     return unavailable(`the libatomic contract descriptor does not match ${MANIFEST_NAME}`)
   return { kind: "loaded", addon, library: location.library }
 }

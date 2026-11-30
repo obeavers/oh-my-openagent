@@ -1,6 +1,9 @@
 import type { AtomicClient } from "./client"
 import { AtomicError } from "./errors"
 
+const DEFAULT_MAX_ENRICHED = 4096
+const DEFAULT_MAX_RETRIES = 3
+
 export type AtomicEnrichSchedulerOptions = {
   readonly client: Pick<AtomicClient, "queryEnrichSupported" | "queryEnrich" | "sessionShow">
   readonly cwd: string
@@ -8,6 +11,8 @@ export type AtomicEnrichSchedulerOptions = {
   readonly warn: (code: string) => void
   readonly setTimer?: (callback: () => void, ms: number) => unknown
   readonly clearTimer?: (handle: unknown) => void
+  readonly maxEnriched?: number
+  readonly maxRetries?: number
 }
 
 export type AtomicEnrichScheduler = {
@@ -27,7 +32,10 @@ export type AtomicEnrichScheduler = {
 export function createAtomicEnrichScheduler(options: AtomicEnrichSchedulerOptions): AtomicEnrichScheduler {
   const setTimer = options.setTimer ?? ((callback, ms) => setTimeout(callback, ms))
   const clearTimer = options.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>))
+  const maxEnriched = options.maxEnriched ?? DEFAULT_MAX_ENRICHED
+  const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES
   const pendingSessions = new Set<string>()
+  const sessionRetries = new Map<string, number>()
   const enriched = new Set<string>()
   let timer: unknown
   let supported: Promise<boolean> | undefined
@@ -35,24 +43,71 @@ export function createAtomicEnrichScheduler(options: AtomicEnrichSchedulerOption
   let running: Promise<void> = Promise.resolve()
   let disposed = false
 
+  function rememberEnriched(hash: string): void {
+    if (enriched.has(hash)) return
+    if (enriched.size >= maxEnriched) {
+      const oldest = enriched.values().next().value
+      if (oldest !== undefined) enriched.delete(oldest)
+    }
+    enriched.add(hash)
+  }
+
+  function scheduleIfPending(): void {
+    if (disposed || pendingSessions.size === 0 || timer !== undefined) return
+    timer = setTimer(fire, options.debounceMs)
+  }
+
+  function requeueTransient(sessions: readonly string[]): void {
+    if (disposed) return
+    for (const sessionId of sessions) {
+      const attempts = (sessionRetries.get(sessionId) ?? 0) + 1
+      if (attempts <= maxRetries) {
+        sessionRetries.set(sessionId, attempts)
+        pendingSessions.add(sessionId)
+      } else {
+        sessionRetries.delete(sessionId)
+      }
+    }
+    scheduleIfPending()
+  }
+
+  async function probeSupported(): Promise<boolean> {
+    if (supported === undefined) {
+      supported = options.client.queryEnrichSupported({ cwd: options.cwd }).catch((error: unknown) => {
+        supported = undefined
+        throw error
+      })
+    }
+    return supported
+  }
+
   async function enrichPending(): Promise<void> {
     const sessions = [...pendingSessions]
     pendingSessions.clear()
     if (sessions.length === 0) return
-    supported ??= options.client.queryEnrichSupported({ cwd: options.cwd }).catch(() => false)
-    if (!(await supported)) {
-      if (!warnedUnsupported) options.warn("enrich_unsupported")
-      warnedUnsupported = true
-      return
+    try {
+      if (!(await probeSupported())) {
+        if (!warnedUnsupported) options.warn("enrich_unsupported")
+        warnedUnsupported = true
+        for (const sessionId of sessions) sessionRetries.delete(sessionId)
+        return
+      }
+      const hashes = new Set<string>()
+      for (const sessionId of sessions) {
+        const [, turns] = await options.client.sessionShow({ cwd: options.cwd, sessionId })
+        for (const turn of turns) for (const hash of turn.change_hashes) if (!enriched.has(hash)) hashes.add(hash)
+      }
+      if (hashes.size > 0) {
+        await options.client.queryEnrich({ cwd: options.cwd, changes: [...hashes] })
+        for (const hash of hashes) rememberEnriched(hash)
+      }
+      for (const sessionId of sessions) sessionRetries.delete(sessionId)
+    } catch (error) {
+      const transient = !(error instanceof AtomicError) || error.retryable
+      if (transient) requeueTransient(sessions)
+      else for (const sessionId of sessions) sessionRetries.delete(sessionId)
+      throw error
     }
-    const hashes = new Set<string>()
-    for (const sessionId of sessions) {
-      const [, turns] = await options.client.sessionShow({ cwd: options.cwd, sessionId })
-      for (const turn of turns) for (const hash of turn.change_hashes) if (!enriched.has(hash)) hashes.add(hash)
-    }
-    if (hashes.size === 0) return
-    await options.client.queryEnrich({ cwd: options.cwd, changes: [...hashes] })
-    for (const hash of hashes) enriched.add(hash)
   }
 
   function fire(): void {
@@ -65,6 +120,7 @@ export function createAtomicEnrichScheduler(options: AtomicEnrichSchedulerOption
   return {
     recorded(sessionId) {
       if (disposed) return
+      sessionRetries.delete(sessionId)
       pendingSessions.add(sessionId)
       if (timer !== undefined) clearTimer(timer)
       timer = setTimer(fire, options.debounceMs)
@@ -81,6 +137,7 @@ export function createAtomicEnrichScheduler(options: AtomicEnrichSchedulerOption
       if (timer !== undefined) clearTimer(timer)
       timer = undefined
       pendingSessions.clear()
+      sessionRetries.clear()
     },
   }
 }

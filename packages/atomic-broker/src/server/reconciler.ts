@@ -69,7 +69,13 @@ export async function reconcile(
       }
     }
     if (event.verb === "stop" && session.lifecycleRunId && (await evidence.lifecycle()).owned) {
-      await client[workspaceCommands].lifecycleAbandon({ cwd: session.cwd, run: session.lifecycleRunId })
+      try {
+        await client[workspaceCommands].lifecycleAbandon({ cwd: session.cwd, run: session.lifecycleRunId })
+      } catch (e) {
+        if (!(e instanceof AtomicError)) throw e
+        await park()
+        return
+      }
       for (const item of [...journal.state.live.values()])
         if (
           laneKey(item.session) === laneKey(session) &&

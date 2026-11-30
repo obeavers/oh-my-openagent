@@ -129,7 +129,7 @@ export function createQueryOperations(run: AtomicRunner, contracts: AtomicContra
     async queryPlan(call) {
       const args = ["query", "plan", "--json"]
       const stdout = await run(
-        { operation: "query plan", args, stdin: JSON.stringify(call.plan), mutation: false },
+        { operation: "query plan", args, stdin: JSON.stringify(call.plan), capability: "query_plan", mutation: false },
         call,
       )
       return parseJsonContract(AtomicQueryPlanResultSchema, stdout, { operation: "query plan", ...READ })

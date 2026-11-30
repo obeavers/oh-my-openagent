@@ -10,6 +10,7 @@ const skillRoots = [".opencode/skills", ".agents/skills"] as const
 const codexMaterializedRuntimePayloadPaths = [
   "dist/cli/index.js",
   "dist/cli-node/index.js",
+  "packages/omo-codex/plugin/components/atomic/dist/cli.js",
   "packages/omo-codex/plugin/components/bootstrap/dist/cli.js",
   "packages/omo-codex/plugin/components/bootstrap/scripts/bootstrap.ps1",
   "packages/omo-codex/plugin/components/bootstrap/scripts/node-dispatch.ps1",

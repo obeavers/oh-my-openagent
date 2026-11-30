@@ -38,16 +38,30 @@ export function daemonEndpointPaths(
     base = platform.path.join(dir, input.basename)
   const natural = base + ".sock",
     hash = shortDigest(dir)
+  const uid = platform.getuid()
   const shortName = `${input.pipePrefix}-${hash}`
-  const shortSocket = platform.path.join(platform.tmpdir(), shortName, input.basename + ".sock")
+  const scopedShortName = uid !== undefined ? `${shortName}-${uid}` : shortName
+  const shortSocket = platform.path.join(platform.tmpdir(), scopedShortName, input.basename + ".sock")
+  const tmpFallback = platform.path.join("/tmp", scopedShortName, input.basename + ".sock")
+  const compactTmp = platform.path.join("/tmp", uid !== undefined ? `omo-${uid}-${hash}` : `omo-${hash}`, "s.sock")
+  const minimalTmp = platform.path.join("/tmp", `omo-${shortDigest(`${dir}\0${uid ?? ""}`)}`, "s.sock")
+  const unixSocket =
+    Buffer.byteLength(natural) < MAX_SOCKET_PATH_LENGTH
+      ? natural
+      : Buffer.byteLength(shortSocket) < MAX_SOCKET_PATH_LENGTH
+        ? shortSocket
+        : Buffer.byteLength(tmpFallback) < MAX_SOCKET_PATH_LENGTH
+          ? tmpFallback
+          : Buffer.byteLength(compactTmp) < MAX_SOCKET_PATH_LENGTH
+            ? compactTmp
+            : minimalTmp
+  if (platform.platform !== "win32" && Buffer.byteLength(unixSocket) >= MAX_SOCKET_PATH_LENGTH) {
+    throw new Error(`Unix socket path exceeds ${MAX_SOCKET_PATH_LENGTH - 1} bytes: ${unixSocket}`)
+  }
   const socket =
     platform.platform === "win32"
-      ? `\\\\.\\pipe\\${input.pipePrefix}-${shortDigest(`${dir}\0${platform.getuid() ?? "win"}:${platform.username()}:${platform.homedir()}`)}`
-      : Buffer.byteLength(natural) < MAX_SOCKET_PATH_LENGTH
-        ? natural
-        : Buffer.byteLength(shortSocket) < MAX_SOCKET_PATH_LENGTH
-          ? shortSocket
-          : platform.path.join("/tmp", shortName, input.basename + ".sock")
+      ? `\\\\.\\pipe\\${input.pipePrefix}-${shortDigest(`${dir}\0${uid ?? "win"}:${platform.username()}:${platform.homedir()}`)}`
+      : unixSocket
   return {
     label: input.label ?? input.basename,
     dir,

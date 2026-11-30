@@ -25,8 +25,8 @@ async function markedCheckout(cwd: string): Promise<string | undefined> {
   }
 }
 
-async function defaultClient(home: string, cwd: string) {
-  const environment = atomicEnvironment({ ...process.env, HOME: home, USERPROFILE: home })
+async function defaultClient(home: string, cwd: string, env: NodeJS.ProcessEnv = process.env) {
+  const environment = atomicEnvironment({ ...env, HOME: home, USERPROFILE: home })
   const executable = await resolveAtomicExecutable({
     cwd,
     platform: process.platform,
@@ -79,10 +79,13 @@ export async function locateRegisteredAtomicWorkspace(input: {
     )
       return notRegistered()
     const state = join(atomic, "state", key)
+    const uid = typeof process.getuid === "function" ? process.getuid() : undefined
     for (const path of [atomic, worktrees, sandboxes, dirname(state), state]) {
       if (!(await directory(path))) return notRegistered()
+      // Windows has no POSIX owner or mode bits; its profile ACLs guard these directories.
+      if (uid === undefined) continue
       const info = await lstat(path)
-      if (info.uid !== process.getuid?.() || (info.mode & 0o022) !== 0) return notRegistered()
+      if (info.uid !== uid || (info.mode & 0o022) !== 0) return notRegistered()
     }
     const descriptor = AtomicWorkspaceDescriptorSchema.parse(
       JSON.parse(await readWorkspaceFile(join(state, `${id}.json`))),
@@ -114,13 +117,14 @@ export async function resolveAtomicWorkspaceForCwd(input: {
   readonly cwd: string
   readonly sandboxRoot?: string
   readonly client?: AtomicClient
+  readonly env?: NodeJS.ProcessEnv
 }) {
   const result = await locateRegisteredAtomicWorkspace(input)
   if (result.kind !== "registered") return result
   const { home, cwd, descriptor } = result
   const notRegistered = () => ({ kind: "not_registered" as const, sandbox: true })
   try {
-    const client = input.client ?? (await defaultClient(home, cwd))
+    const client = input.client ?? (await defaultClient(home, cwd, input.env))
     if (!client) return notRegistered()
     const status = await verifiedSandbox(client, descriptor)
     return { kind: "registered" as const, descriptor, status }

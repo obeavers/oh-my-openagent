@@ -33,6 +33,7 @@ export async function awaitOrphan(work: Live) {
       process.kill(pid, signal)
     } catch (e) {
       if (e instanceof Error && "code" in e && e.code === "ESRCH") return true
+      if (e instanceof Error && "code" in e && e.code === "EPERM") return false
       throw e
     }
     if (await wait(Date.now() + 1000)) return true
@@ -48,7 +49,7 @@ export function recoveryEvidence(client: AtomicClient, work: Live) {
       const status = await evidence(() => client.agentStatus(call()))
       const verb = status?.hook_sessions?.find((s) => s.agent === event.agent && s.session_id === session.sessionId)
         ?.health.verbs[event.verb]
-      return verb?.outcome === "ok" && Date.parse(verb.last_ok ?? "") > work.at
+      return verb?.outcome === "ok" && Date.parse(verb.last_ok ?? "") >= work.at
     },
     async lifecycle() {
       const status = await evidence(() => client.lifecycleStatus(call()))
@@ -70,12 +71,8 @@ export function recoveryEvidence(client: AtomicClient, work: Live) {
     },
     async ledger() {
       const ledger = await evidence(() => client.sessionShow({ ...call(), sessionId: session.sessionId }))
-      return (
-        typeof turn === "number" &&
-        !!ledger &&
-        ledger[0].session_id === session.sessionId &&
-        ledger[0].turn_count >= turn
-      )
+      const head = ledger?.[0]
+      return typeof turn === "number" && !!head && head.session_id === session.sessionId && head.turn_count >= turn
     },
     async verified() {
       try {
