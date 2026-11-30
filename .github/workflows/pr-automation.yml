@@ -93,6 +93,7 @@ jobs:
               "*[bot]",
               "sisyphus-dev-ai",
               "web-flow",
+              "obeavers",
             ];
 
             const matchesAllowlist = (login) => {
