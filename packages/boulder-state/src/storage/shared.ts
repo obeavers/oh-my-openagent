@@ -65,6 +65,7 @@ export function buildWorkFromMirror(state: BoulderState): BoulderWorkState {
   const planName = state.plan_name ?? state.active_plan
   const workId = `${planName}-legacy`
   return {
+    ...(state.intent_id ? { intent_id: state.intent_id } : {}),
     work_id: workId,
     active_plan: state.active_plan,
     plan_name: planName,
@@ -82,6 +83,8 @@ export function buildWorkFromMirror(state: BoulderState): BoulderWorkState {
 }
 
 export function projectWorkToMirror(state: BoulderState, work: BoulderWorkState): void {
+  if (work.intent_id) state.intent_id = work.intent_id
+  else delete state.intent_id
   state.active_plan = work.active_plan
   state.plan_name = work.plan_name
   state.status = work.status

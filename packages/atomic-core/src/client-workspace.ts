@@ -81,6 +81,14 @@ export function createWorkspaceCommands(
         args: ["view", "delete", "-f", "--", call.view],
       })
     },
+    // Teardown of a disposable fork: its fresh checkout can hold unrecorded materialization noise.
+    async discardSandboxView(call: View) {
+      await mutate(call, {
+        operation: "sandbox view discard",
+        capability: "view_switch_force",
+        args: ["view", "switch", "--force", "--", call.view],
+      })
+    },
     async releaseSandboxView(call: View) {
       await mutate(call, {
         operation: "sandbox view release",

@@ -66,7 +66,7 @@ export type Lane = {
   prompt?: AtomicRecordingEvent
   worker?: Promise<void>
   inFlight?: Work
-  failure?: { readonly error: unknown }
+  failure?: { readonly error: unknown; readonly retryable?: boolean }
 }
 
 export async function checkAtomicRecordingHealth(
@@ -215,7 +215,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
         if (safe) lane.inFlight = undefined
         if (shutdown.signal.aborted) return false
         const firstFailure = lane.failure === undefined
-        lane.failure = { error }
+        lane.failure = { error, retryable: safe }
         const remaining = deadline - performance.now()
         if (!safe || remaining <= 1) {
           options.warn({ session: work.session, error })
@@ -243,6 +243,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       delete lane.inFlight
       delete lane.failure
     }
+    if (lane.failure?.retryable === true && lane.inFlight === undefined && !lane.worker) delete lane.failure
     if (lane.failure === undefined && lane.inFlight === undefined && lane.queue.length > 0) {
       lane.worker ??= Promise.resolve().then(() => runLane(lane))
     }
@@ -414,7 +415,13 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     failure: (repository: string, sessionId: string) => lanes.get(keyOf({ repository, sessionId }))?.failure,
     async isHealthy(scope: Pick<AtomicRecordingSession, "repository" | "sessionId" | "cwd" | "agent">) {
       const lane = lanes.get(keyOf(scope))
-      if (lane !== undefined && !closing && lane.inFlight !== undefined && lane.failure !== undefined) start(lane)
+      if (
+        lane !== undefined &&
+        !closing &&
+        lane.failure !== undefined &&
+        (lane.inFlight !== undefined || lane.failure.retryable === true)
+      )
+        start(lane)
       return (
         lane?.failure === undefined &&
         options.client.agentStatus !== undefined &&

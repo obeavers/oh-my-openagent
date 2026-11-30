@@ -49,6 +49,26 @@ test("#given changing env #when calls overlap #then binding is synchronous and n
     expect(existsSync(join(cwd, ".omo", "ulw-loop", id, "goals.json"))).toBe(true)
 })
 
+test("#given the host plan tool rejects #when createGoals runs #then it resolves a failure envelope", async () => {
+  // given
+  const host = globalThis.omoCreateLoopPlan
+  globalThis.omoCreateLoopPlan = async () => {
+    throw new Error("Invalid session or loop plan")
+  }
+
+  // when
+  const response = agentToolkit.createGoals({ brief: "- alpha goal" }).finally(() => {
+    globalThis.omoCreateLoopPlan = host
+  })
+
+  // then
+  expect(await response).toMatchObject({
+    ok: false,
+    operation: "create-goals",
+    error: { code: "ULW_LOOP_ERROR", message: "Invalid session or loop plan" },
+  })
+})
+
 for (const explicit of [false, true]) {
   test(`#given a driver store #when checkpoint explicit=${explicit} #then the chosen snapshot reaches the ledger`, async () => {
     const goal = { objective: explicit ? "explicit" : "store", status: "active" }

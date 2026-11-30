@@ -2,6 +2,8 @@ export interface BoulderState {
   schema_version?: 2
   active_work_id?: string
   works?: Record<string, BoulderWorkState>
+  /** Mirror of the active work's intent join key. */
+  intent_id?: string
   active_plan: string
   started_at: string
   ended_at?: string
