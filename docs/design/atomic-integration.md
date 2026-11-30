@@ -79,6 +79,44 @@ These results set the promotion workflow in the reference doc and settled the tr
 | 10 | Codex team provider | Managed member hooks; exact-hash insertion; V2 and external refused |
 | 11 | Documentation and full regression | Disposable repository from sandbox to a feature-branch commit |
 
+## Architecture series, Phases 0B to 6 (#46)
+
+After the eleven plan PRs, a second series moved the integration onto an Atomic-native architecture, following Phases 0B to 6 of the 2026-11-28 Atomic port deep review. It landed on `dev` as one integration PR, #46, which carries twenty-nine series PRs merged in dependency order:
+
+| Area | PRs | What landed |
+|---|---|---|
+| Gates and audits | #15, #17, #19, #20, #25, #26, #32 | Fork CI gates, guard audit registration, deterministic SIGKILL test, restored Senpi and Codex QA lanes |
+| Recording and context | #16, #21, #24, #30, #38 | Ordered recording with pending health, cache-stable context tiers, stale-index marking, per-session file scoping, compaction context across harnesses |
+| Read tools and intents | #22, #23, #31 | Read-only history and session tools, work trackers bound to one intent, typed intents with independent human review |
+| Capability probes | #27 | Compatibility probed by capability and contract family instead of version only |
+| Workspaces and promotion | #18, #29, #34, #35, #36, #37, #41 | Commutative promotion, SHACL publication gate, parent settlement into run views, intent completion gated on unsettled workspaces, writing task children isolated by default, remote and OCI handoffs, DAG nodes over run views |
+| Broker | #28, #33, #40, #45 (PR 6-1) | Durable per-repository broker and transport seam, every harness on the broker, queued run integration with a remediation loop, reactor and libatomic transports behind a verified CLI fallback |
+| Memory, rewind, git | #39, #42 (PR 6-4), #43 (PR 5-2), #44 (PR 5-3) | QA evidence pinned to view state, opt-in git causal bridge, scoped memory coexistence with distillation and enrich, transactional `atomic_op` with `/rewind` and computed PR stacks |
+
+## Stabilization
+
+A review of the landed series produced P0, P1 and medium findings. They're fixed in stacked PRs:
+
+| PR | Scope | State |
+|---|---|---|
+| #47 | atomic-core and atomic-broker P0 correctness: SHACL gate on run promotion, context cache lookup, inbox quarantine, retryable `lock_timeout` | Merged |
+| #48 | Codex: recorder check knows the bundled PostCompact hook, broker connect follows the active profile, `close()` aborts an in-flight connect, Node `>=22.13.0` | Open |
+| #49 | OpenCode and Senpi P0: no completion deadlock without team mode (`atomic_workspace` registered whenever workspaces are active), read-only agents and failed implicit spawns run unisolated | Open |
+| #50 | OpenCode P1: sandbox leaks, why card, batch rollback, sidebar status | Open |
+| #51 | Codex medium findings and ulw-loop Atomic hook wiring | Open |
+| #52 | OpenCode medium findings: sandbox binding, settle by realpath, context transform retries, doctor budgets | Open |
+| #53 | daemon-core, merge queue and broker reliability: lock TOCTOU, orphaned sockets, abortable connect | Open |
+| #54 | atomic-core edges, atomic boulder writes, Senpi ulw-loop host checkpoint | Open |
+
+## Deferred
+
+- **PR 3-3, delegated reviewer** (`delegated_agent`). Deferred by decision D4.
+- **PR 4-3, best-of-N.** Deferred by gate G9.
+- **Reactor and napi transports.** They ship, but off by default (gate G2). An unverifiable choice falls back to `cli`, and Atomic 0.22.1 ships no `atomicd`, so `reactor` always falls back on that release.
+- **Git publish through the bridge.** Blocked upstream: Atomic 0.22.1 can't project sandbox drafts, so `atomic_git_bridge publish` doesn't produce a git commit. Plain git stays the delivery path.
+- **Codex `/rewind`.** Codex hooks run as separate processes and can't hold pre-op markers, so Codex has `atomic_op` only.
+- From the stabilization review: the recording clamp and safe `lock_timeout` in `atomic-core/src/recording.ts` stay open. #53 deferred them, along with the 0o775 parent mode check and the Senpi host-checkpoint item from #51, and #54 fixes those last two.
+
 ## Residual risks
 
 - **Codex `recording_owner_unknown`.** When a Codex hook can't verify its native thread's recorder inventory, OmO records nothing. Tools, context and external recorders are unaffected.
