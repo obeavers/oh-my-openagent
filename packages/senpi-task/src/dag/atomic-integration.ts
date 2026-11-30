@@ -43,6 +43,24 @@ export function atomicCompletion(run: DagRunRecordV1, node: DagNode, task: TaskR
   )
 }
 
+export function nonIntegratedRunWorkspaces(
+  run: DagRunRecordV1,
+  get: (id: string) => TaskRecord | undefined,
+): { readonly workspaceIds: readonly string[]; readonly hasIntegratedWork: boolean } {
+  const workspaceIds: string[] = []
+  let hasIntegratedWork = false
+  for (const node of run.nodes) {
+    if (node.atomic_receipt !== undefined) {
+      hasIntegratedWork = true
+      continue
+    }
+    if (node.taskId === undefined) continue
+    const workspaceId = get(node.taskId)?.workspace?.descriptor.workspace_id
+    if (workspaceId !== undefined) workspaceIds.push(workspaceId)
+  }
+  return { workspaceIds: [...new Set(workspaceIds)], hasIntegratedWork }
+}
+
 export function predecessorWorkspace(run: DagRunRecordV1, id: DagNodeId, get: (id: string) => TaskRecord | undefined) {
   const node = run.nodes.find((candidate) => candidate.id === id)
   // Old checkpoints predate receipt-bearing transitions. Only the matching integrated task can upgrade them.

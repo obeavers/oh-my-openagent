@@ -1,3 +1,4 @@
+import { atomicWorkspaceUnrevivableReason } from "../isolation/workspace-spec"
 import type { ManagedChildHandle } from "../manager/child-handle"
 import { isTransportLostMessage, messageability } from "../state"
 import { isColdRevivalCandidate } from "../lifecycle/revive-policy"
@@ -145,6 +146,15 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
     const uncertain = uncertainDeliveryDenial(record, input.message)
     if (uncertain !== undefined) return uncertain
     if (cold) {
+      const unrevivable = atomicWorkspaceUnrevivableReason(record, false)
+      if (unrevivable !== undefined) {
+        return {
+          kind: "not_continuable",
+          task_id: record.task_id,
+          reason: unrevivable,
+          suggestion: "Start a new task or retry the DAG node to run in a fresh workspace.",
+        }
+      }
       coldRevivals.add(record.task_id)
       try {
         return await reviveDetachedTerminalOnSend(port, record, input.message, nowIso, beginSend, endSend, reservation)
@@ -155,6 +165,15 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
     const handle = port.liveHandle(record.task_id)
     if (handle === undefined) {
       if (record.residency_state === "rpc_detached" && record.execution_mode === "process") {
+        const unrevivable = atomicWorkspaceUnrevivableReason(record, false)
+        if (unrevivable !== undefined) {
+          return {
+            kind: "not_continuable",
+            task_id: record.task_id,
+            reason: unrevivable,
+            suggestion: "Start a new task or retry the DAG node to run in a fresh workspace.",
+          }
+        }
         return reviveDetachedTerminalOnSend(port, record, input.message, nowIso, beginSend, endSend, reservation)
       }
       return {
@@ -197,6 +216,15 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
       return enqueuePending(record, input.message, deliverAs)
     }
     if (mode === "steer") return steerRunning(record, handle, input.message, deliverAs)
+    const unrevivable = atomicWorkspaceUnrevivableReason(record, true)
+    if (unrevivable !== undefined) {
+      return {
+        kind: "not_continuable",
+        task_id: record.task_id,
+        reason: unrevivable,
+        suggestion: "Start a new task or retry the DAG node to run in a fresh workspace.",
+      }
+    }
     return reviveTerminal(port, record, handle, input.message, nowIso, beginSend, endSend, reservation)
   }
 

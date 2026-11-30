@@ -1,13 +1,17 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, onTestFinished, test } from "bun:test"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 import { AtomicError, type AtomicIntentDocument } from "@oh-my-opencode/atomic-core"
 import type { BoulderWorkState } from "@oh-my-opencode/boulder-state"
 
+import { removeTree } from "../../../../../test-support/remove-tree"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentContext } from "../../extension/types"
 import { registerIntentProjection } from "./intent-projection"
 
-const CWD = "/repo"
-const PLAN = "/repo/.omo/plans/scoped-memory.md"
+const CWD = resolve("/repo")
+const PLAN = join(CWD, ".omo", "plans", "scoped-memory.md")
 const sessionCtx = (cwd = CWD) => ({
   cwd,
   agentDir: "/agent",
@@ -112,5 +116,43 @@ describe("Boulder intent projection", () => {
     expect(direct).toBeUndefined()
     expect(writes).toEqual([])
     expect(warnings).toHaveLength(1)
+  })
+
+  test("#given default filesystem plan writer #when projecting onto disk #then the plan is updated atomically without leaving temp files", async () => {
+    // given
+    const dir = mkdtempSync(join(tmpdir(), "atomic-intent-projection-"))
+    onTestFinished(() => removeTree(dir))
+    const planDir = join(dir, ".omo", "plans")
+    const planPath = join(planDir, "real-plan.md")
+    mkdirSync(planDir, { recursive: true })
+    writeFileSync(planPath, "# Real Plan\n\n- [ ] 1. Ship\n", "utf8")
+    const pi = new FakeExtensionAPI()
+    const ctx = {
+      logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+      config: { getFlag: () => false },
+    } as unknown as ComponentContext
+    registerIntentProjection(pi, ctx, {
+      cwd: dir,
+      client: { intentShow: async () => intent("r3", "done") },
+      activeWorks: () => [
+        {
+          intent_id: "PIMO-5",
+          work_id: "w-real",
+          active_plan: planPath,
+          plan_name: "real-plan",
+          status: "active",
+          started_at: "t0",
+          session_ids: ["senpi:s1"],
+        },
+      ],
+    })
+
+    // when
+    await pi.dispatch("session_start", { type: "session_start" }, sessionCtx(dir))
+
+    // then
+    const content = readFileSync(planPath, "utf8")
+    expect(content).toContain("<!-- atomic-intent-projection: PIMO-5 revision=r3 -->")
+    expect(readdirSync(planDir).some((name) => name.endsWith(".tmp"))).toBe(false)
   })
 })

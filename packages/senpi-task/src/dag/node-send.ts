@@ -1,5 +1,6 @@
 // Send: delivering a message to one node's child through the task manager's steering engine, and
 // folding the outcome of a child that was revived outside any wave.
+import { atomicWorkspaceUnrevivableReason } from "../isolation/workspace-spec"
 import type { SendOutcome } from "../steering"
 import { childStartRefusal } from "./child-gate"
 import { dagNodeSteeredEvent, dagNodeTransitionedEvent } from "./events"
@@ -58,7 +59,8 @@ export async function sendToDagNode(
     // `classifySend` admitted steer and revive only for a node with a child.
     const taskId = node?.taskId
     if (node === undefined || taskId === undefined) throw new Error("send decision admitted a node without a child")
-    if (options.taskManager.get(taskId) === undefined) {
+    const task = options.taskManager.get(taskId)
+    if (task === undefined) {
       throw new DagNodeControlError({
         code: "node_not_found",
         message: `dag node "${nodeId}" points at task ${taskId}, which no longer exists`,
@@ -69,11 +71,22 @@ export async function sendToDagNode(
     // The child gate on the decided record, after the ownership decision (#11381): a run that owes a
     // stop or has a stale child live admits no work, and only the node's CURRENT attempt is revived -
     // never a superseded task the node still names. A refusal gives back the lease this send took.
-    const refusal = childStartRefusal(options.taskManager, record, options.taskManager.get(taskId))
+    const refusal = childStartRefusal(options.taskManager, record, task)
     if (refusal !== undefined) {
       const remedy = refusal.rule === "not_current" ? " Retry the node to run its current definition." : ""
       const code = refusal.rule === "not_current" ? "node_not_continuable" : "run_still_active"
       throw new DagNodeControlError({ code, message: `${refusal.message}.${remedy}`, runId, nodeIds: [nodeId] })
+    }
+    if (decision.kind === "revive") {
+      const unrevivable = atomicWorkspaceUnrevivableReason(task, false)
+      if (unrevivable !== undefined) {
+        throw new DagNodeControlError({
+          code: "node_not_continuable",
+          message: `dag node "${nodeId}" cannot be revived: ${unrevivable}. Retry the node to run it in a fresh workspace.`,
+          runId,
+          nodeIds: [nodeId],
+        })
+      }
     }
     const outcome = await options.taskManager.sendToTask({
       idOrName: taskId,

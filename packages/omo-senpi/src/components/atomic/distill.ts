@@ -98,10 +98,16 @@ export function registerAtomicDistillation(
   distillation: AtomicDistillation,
   cwd: string,
 ): void {
-  let activeSessionId: string | undefined
+  const activeSessions = new Set<string>()
   pi.on("session_start", (_event, eventCtx) => {
     const session = readAtomicSession(eventCtx)
-    if (session?.cwd === cwd) activeSessionId = session.id
+    if (session?.cwd !== cwd) return
+    activeSessions.delete(session.id)
+    activeSessions.add(session.id)
+  })
+  pi.on("session_shutdown", (_event, eventCtx) => {
+    const session = readAtomicSession(eventCtx)
+    if (session !== undefined) activeSessions.delete(session.id)
   })
   const run = async (sessionId: string, args: Static<typeof input>) => {
     if (args.operation === "plan") return summarizeDistillationPlan(await distillation.plan(sessionId, args.intent_id))
@@ -134,6 +140,7 @@ export function registerAtomicDistillation(
     description:
       "Preview (`/atomic-distill`) or apply (`/atomic-distill apply`) project memory distillation into the Atomic vault.",
     handler: async (args: string) => {
+      const activeSessionId = [...activeSessions].at(-1)
       if (activeSessionId === undefined) return "No Atomic-bound session in this directory."
       const operation = args.trim() === "apply" ? "apply" : "plan"
       try {

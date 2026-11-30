@@ -76,59 +76,73 @@ export async function createTeam(
   )
   const teamRunId = runtimeState.teamRunId
   const isolatedCount = spec.members.filter((m) => m.worktreePath !== undefined).length
+  let atomicRunView: string | undefined
   if (isolate && isolatedCount > 0) {
-    const view = await deps.manager.startAtomicRun?.(deps.leadSessionId, teamRunId, "teams", isolatedCount)
-    if (view) await transitionRuntimeState(teamRunId, (state) => ({ ...state, atomic_run_view: view }), config)
+    atomicRunView = await deps.manager.startAtomicRun?.(deps.leadSessionId, teamRunId, "teams", isolatedCount)
+    if (atomicRunView) {
+      try {
+        await transitionRuntimeState(teamRunId, (state) => ({ ...state, atomic_run_view: atomicRunView }), config)
+      } catch (error) {
+        await cleanupTeamRunView(deps, teamRunId, [])
+        throw error
+      }
+    }
   }
-  await ensureTeamRuntimeDirs(
-    deps.stateDir,
-    teamRunId,
-    spec.members.map((member) => member.name),
-  )
+  let result: SpawnMembersResult
+  try {
+    await ensureTeamRuntimeDirs(
+      deps.stateDir,
+      teamRunId,
+      spec.members.map((member) => member.name),
+    )
 
-  const result = await spawnTeamMembers({
-    ...(intentId ? { intentId } : {}),
-    spec,
-    teamRunId,
-    manager: deps.manager,
-    leadSessionId: deps.leadSessionId,
-    rootSessionId: deps.rootSessionId ?? deps.leadSessionId,
-    spawnDepth: deps.spawnDepth,
-    maxParallel: deps.taskSettings.team.max_parallel_members,
-    deadlineAt: now() + deps.taskSettings.team.max_wall_clock_minutes * MS_PER_MINUTE,
-    now,
-    ...(isolate
-      ? {
-          async recordAtomicWorkspace(name, descriptor) {
-            await transitionRuntimeState(
-              teamRunId,
-              (state) => ({
-                ...state,
-                members: state.members.map((member) =>
-                  member.name === name ? { ...member, atomic_workspace: descriptor } : member,
-                ),
+    result = await spawnTeamMembers({
+      ...(intentId ? { intentId } : {}),
+      spec,
+      teamRunId,
+      manager: deps.manager,
+      leadSessionId: deps.leadSessionId,
+      rootSessionId: deps.rootSessionId ?? deps.leadSessionId,
+      spawnDepth: deps.spawnDepth,
+      maxParallel: deps.taskSettings.team.max_parallel_members,
+      deadlineAt: now() + deps.taskSettings.team.max_wall_clock_minutes * MS_PER_MINUTE,
+      now,
+      ...(isolate
+        ? {
+            async recordAtomicWorkspace(name, descriptor) {
+              await transitionRuntimeState(
+                teamRunId,
+                (state) => ({
+                  ...state,
+                  members: state.members.map((member) =>
+                    member.name === name ? { ...member, atomic_workspace: descriptor } : member,
+                  ),
+                }),
+                config,
+              )
+            },
+          }
+        : {}),
+      ...(deps.memberExtension !== undefined
+        ? {
+            memberExtension: {
+              ...deps.memberExtension,
+              teamConfig: JSON.stringify({
+                ...config,
+                stateDir: resolveStateDir(deps.stateDir),
+                members: spec.members.map((member) => member.name),
               }),
-              config,
-            )
-          },
-        }
-      : {}),
-    ...(deps.memberExtension !== undefined
-      ? {
-          memberExtension: {
-            ...deps.memberExtension,
-            teamConfig: JSON.stringify({
-              ...config,
-              stateDir: resolveStateDir(deps.stateDir),
-              members: spec.members.map((member) => member.name),
-            }),
-          },
-        }
-      : {}),
-  })
+            },
+          }
+        : {}),
+    })
+  } catch (error) {
+    if (atomicRunView !== undefined) await cleanupTeamRunView(deps, teamRunId, [])
+    throw error
+  }
 
   if (result.failure !== undefined) {
-    await rollbackFailedCreate(teamRunId, result, deps, config)
+    await rollbackFailedCreate(teamRunId, result, deps, config, atomicRunView !== undefined)
     throw result.failure
   }
 
@@ -140,7 +154,7 @@ export async function createTeam(
   try {
     await writeMemberMap(resolveTeamRuntimeDirs(deps.stateDir, teamRunId).runtimeDir, memberTaskIds)
   } catch (error) {
-    await rollbackFailedCreate(teamRunId, result, deps, config)
+    await rollbackFailedCreate(teamRunId, result, deps, config, atomicRunView !== undefined)
     throw new SenpiTeamRuntimeError(
       `team '${spec.name}' member sidecar write failed: ${error instanceof Error ? error.message : String(error)}`,
       "sidecar_write_failed",
@@ -215,18 +229,46 @@ async function activateTeam(
   return transitionRuntimeState(teamRunId, (state) => ({ ...state, status: "active" }), config)
 }
 
+async function cleanupTeamRunView(
+  deps: CreateTeamDeps,
+  teamRunId: string,
+  workspaceIds: readonly string[],
+): Promise<void> {
+  try {
+    await deps.manager.discardAtomicRun?.({
+      sessionId: deps.leadSessionId,
+      runId: teamRunId,
+      kind: "teams",
+      workspaceIds,
+      preserveRunView: false,
+    })
+  } catch (error) {
+    log("senpi-task team create rollback Atomic run cleanup failed", {
+      teamRunId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
 async function rollbackFailedCreate(
   teamRunId: string,
   result: SpawnMembersResult,
   deps: CreateTeamDeps,
   config: TeamCoreConfig,
+  hasAtomicRunView: boolean,
 ): Promise<void> {
+  const workspaceIds: string[] = []
   for (const member of result.spawned.values()) {
     const outcome = await deps.manager.cancelTask(member.taskId, `team ${teamRunId} create rollback`)
     if (outcome.kind !== "cancelled") {
       await deps.manager.endTeamWorkspace?.(member.taskId)
       log("senpi-task team create rollback cancel skipped", { teamRunId, taskId: member.taskId, outcome: outcome.kind })
     }
+    const workspaceId = deps.manager.get(member.taskId)?.workspace?.descriptor.workspace_id
+    if (workspaceId !== undefined) workspaceIds.push(workspaceId)
+  }
+  if (hasAtomicRunView) {
+    await cleanupTeamRunView(deps, teamRunId, workspaceIds)
   }
   await transitionRuntimeState(teamRunId, (state) => ({ ...state, status: "failed" }), config)
 }

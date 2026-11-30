@@ -1,3 +1,4 @@
+import { nonIntegratedRunWorkspaces } from "./atomic-integration"
 import { dagRunCancelledEvent } from "./events"
 import {
   countNodes,
@@ -47,6 +48,29 @@ async function performCancellation(context: SchedulerContext, reason?: string): 
       cancelledNodeIds.push(node.id)
     }
     const cancelled = context.journal.snapshot()
+    if (cancelled.atomic_run_view && context.taskManager.discardAtomicRun !== undefined) {
+      const { workspaceIds, hasIntegratedWork } = nonIntegratedRunWorkspaces(cancelled, (id) =>
+        context.taskManager.get(id),
+      )
+      try {
+        await context.taskManager.discardAtomicRun({
+          sessionId: cancelled.parentSessionId,
+          runId: cancelled.runId,
+          kind: "tasks",
+          workspaceIds,
+          preserveRunView: hasIntegratedWork,
+        })
+      } catch (cleanupError) {
+        context.journal.append({
+          type: "dag.diagnostic.added",
+          diagnostic: {
+            kind: "run_flag",
+            message: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+            at: new Date(context.now()).toISOString(),
+          },
+        })
+      }
+    }
     context.journal.append(
       Object.assign(dagRunCancelledEvent({ reason, counts: countNodes(cancelled.nodes) }), { cancelledNodeIds }),
     )

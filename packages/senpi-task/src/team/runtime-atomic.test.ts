@@ -142,4 +142,65 @@ describe("team runtime atomic teardown", () => {
       },
     ])
   })
+
+  test("#given createTeam rolls back on member sidecar failure #when atomic_run_view was created #then discardAtomicRun cleans up the run view", async () => {
+    // given
+    const stateDir = stateDirConfig(tempProjectDir())
+    const settings = taskSettings()
+    const base = new FakeTeamManager()
+    const discarded: Array<{
+      readonly sessionId: string
+      readonly runId: string
+      readonly kind?: "tasks" | "teams"
+      readonly workspaceIds?: readonly string[]
+      readonly preserveRunView?: boolean
+    }> = []
+    let startedRunId: string | undefined
+    const manager = Object.assign(base, {
+      atomicTeamIsolation: async () => true,
+      startAtomicRun: async (_sessionId: string, runId: string) => {
+        startedRunId = runId
+        return `omo-run-${runId}`
+      },
+      discardAtomicRun: async (run: {
+        readonly sessionId: string
+        readonly runId: string
+        readonly kind?: "tasks" | "teams"
+        readonly workspaceIds?: readonly string[]
+        readonly preserveRunView?: boolean
+      }) => {
+        discarded.push(run)
+      },
+    })
+    const spec = normalizeSenpiTeamSpec(
+      { members: [{ name: "alpha", kind: "category", category: "quick", prompt: "a", worktreePath: "/tmp/wt" }] },
+      "squad",
+    )
+
+    // when
+    await expect(
+      createTeam(spec, "project", {
+        manager,
+        stateDir,
+        taskSettings: settings,
+        leadSessionId: "lead-session",
+        spawnDepth: 1,
+        writeMemberMap: async () => {
+          throw new Error("disk full")
+        },
+      }),
+    ).rejects.toThrow("sidecar write failed")
+
+    // then
+    expect(startedRunId).toBeDefined()
+    expect(discarded).toEqual([
+      {
+        sessionId: "lead-session",
+        runId: startedRunId as string,
+        kind: "teams",
+        workspaceIds: [],
+        preserveRunView: false,
+      },
+    ])
+  })
 })

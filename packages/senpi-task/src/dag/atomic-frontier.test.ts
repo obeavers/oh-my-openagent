@@ -6,10 +6,12 @@ import type { TaskRecord } from "../state"
 import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 import * as crashed from "./__fixtures__/reattached-run"
 import type { DagIntegrationReceipt } from "./atomic-integration"
-import type { DagRunRecordV1 } from "./manager"
+import { createDagManager, type DagRunRecordV1 } from "./manager"
+import { DagNodeControlError } from "./node-control-context"
 import type { DagTaskOwner } from "./owner"
 import { createDagRecovery } from "./recovery"
 import { applyDagSchedulerEvent } from "./scheduler"
+import type { DagNodeId } from "./types"
 import {
   cleanupTempProjects,
   definition,
@@ -69,6 +71,11 @@ type Finish = { readonly workspaces: readonly string[] }
 class AtomicTasks extends FrontierFakeManager {
   readonly inputs = new Map<string, readonly string[]>()
   readonly finished: (readonly string[])[] = []
+  readonly discarded: Array<{
+    readonly runId: string
+    readonly workspaceIds?: readonly string[]
+    readonly preserveRunView?: boolean
+  }> = []
   constructor(readonly missing?: string) {
     super()
   }
@@ -81,9 +88,28 @@ class AtomicTasks extends FrontierFakeManager {
     const t = await super.waitFor(id)
     return !t.owner || t.name === this.missing ? t : { ...t, workspace: workspace(t.owner.nodeId, runId) }
   }
+  override async cancelTask(taskId: string) {
+    const task = this.get(taskId)
+    const previous_status = task?.status ?? "running"
+    if (task?.owner?.nodeId !== undefined) this.complete(String(task.owner.nodeId), "cancelled")
+    return { kind: "cancelled" as const, task_id: taskId, previous_status }
+  }
   async finishAtomicRun(run: Finish) {
     this.finished.push(run.workspaces)
     return "manual" as const
+  }
+  async discardAtomicRun(run: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly kind?: "tasks" | "teams"
+    readonly workspaceIds?: readonly string[]
+    readonly preserveRunView?: boolean
+  }) {
+    this.discarded.push({
+      runId: run.runId,
+      workspaceIds: run.workspaceIds,
+      preserveRunView: run.preserveRunView,
+    })
   }
 }
 
@@ -221,4 +247,109 @@ test("disabled scheduler emits the unchanged PR 36 WAL bytes", async () => {
       .update(readFileSync(store.paths.event(runId)))
       .digest("hex"),
   ).toBe("d64619b7b4314a0ea574b15ea02d284eb313e672b22e55a7bc99b43476275da0")
+})
+
+test("#given an Atomic DAG run where the first node fails #when the run settles #then discardAtomicRun cleans up the empty run view", async () => {
+  // given
+  const manager = new AtomicTasks()
+  const { scheduler } = frontierFixture(definition([node("A"), node("B", ["A"])]), manager, { atomic: true })
+
+  // when
+  const running = scheduler.run()
+  await manager.whenStarted("A")
+  manager.complete("A", "error")
+  const result = await running
+
+  // then
+  expect(result.status).toBe("failed")
+  expect(manager.finished).toEqual([])
+  expect(manager.discarded).toEqual([{ runId, workspaceIds: [], preserveRunView: false }])
+})
+
+test("#given an Atomic DAG run that is cancelled before any node integrates #when cancel finishes #then discardAtomicRun cleans up the empty run view", async () => {
+  // given
+  const manager = new AtomicTasks()
+  const { scheduler } = frontierFixture(definition([node("A")]), manager, { atomic: true })
+
+  // when
+  const running = scheduler.run()
+  await manager.whenStarted("A")
+  await scheduler.cancel(runId, "user cancelled")
+  const result = await running
+
+  // then
+  expect(result.status).toBe("cancelled")
+  expect(manager.discarded).toEqual([{ runId, workspaceIds: [], preserveRunView: false }])
+})
+
+test("#given createDagManager creates a run view #when persisting the new run throws #then discardRunView cleans up the orphaned view", async () => {
+  // given
+  const baseStore = createDagFileStore(ownedTaskState(tempProject()))
+  const discarded: Array<{ sessionId: string; runId: string }> = []
+  const brokenStore = {
+    ...baseStore,
+    writeKey: () => {
+      throw new Error("disk full while writing key")
+    },
+  }
+  const dagManager = createDagManager({
+    store: brokenStore,
+    newRunId: () => "dag_persist_fail" as DagRunId,
+    createRunView: async (_sessionId, id) => `omo-run-${id}`,
+    discardRunView: async (sessionId, id) => {
+      discarded.push({ sessionId, runId: id })
+    },
+  })
+
+  // when
+  await expect(
+    dagManager.start({
+      definition: definition([node("A")]),
+      parentSessionId: "sess-1",
+      rootSessionId: "sess-1",
+    }),
+  ).rejects.toThrow("disk full while writing key")
+
+  // then
+  expect(discarded).toEqual([{ sessionId: "sess-1", runId: "dag_persist_fail" }])
+})
+
+test("#given a failed Atomic DAG node with a settle-only workspace #when sendToNode tries to revive it #then it refuses as node_not_continuable and releases the run lease", async () => {
+  // given
+  let sendCalls = 0
+  class SettleOnlyAtomicTasks extends AtomicTasks {
+    override async sendToTask(): Promise<never> {
+      sendCalls += 1
+      throw new Error("sendToTask must not be called for settle-only Atomic workspaces")
+    }
+  }
+  const manager = new SettleOnlyAtomicTasks("A")
+  const { scheduler, store } = frontierFixture(definition([node("A")]), manager, { atomic: true })
+  const running = scheduler.run()
+  await manager.whenStarted("A")
+  manager.complete("A", "error")
+  const failed = await running
+  expect(failed.status).toBe("failed")
+  const taskId = failed.nodes.find((entry) => entry.id === "A")?.taskId
+  if (taskId === undefined) throw new Error("expected task id for failed node A")
+  const record = manager.get(taskId)
+  if (record === undefined) throw new Error("expected task record for failed node A")
+  Object.assign(record, { workspace: workspace("A", runId, "integrated") })
+
+  // when
+  let caught: unknown
+  try {
+    await scheduler.sendToNode(runId, "A" as DagNodeId, "try again")
+  } catch (error) {
+    caught = error
+  }
+
+  // then
+  expect(caught).toBeInstanceOf(DagNodeControlError)
+  expect((caught as DagNodeControlError).code).toBe("node_not_continuable")
+  expect((caught as DagNodeControlError).message).toContain("settle-only")
+  expect((caught as DagNodeControlError).message).toContain("Retry the node")
+  expect(sendCalls).toBe(0)
+  const persisted = store.readCheckpoint<DagRunRecordV1 & { readonly leaseHolderPid?: number }>(runId)
+  expect(persisted?.leaseHolderPid).toBeUndefined()
 })

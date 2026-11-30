@@ -32,6 +32,19 @@ export type TaskManager = {
     kind: "tasks" | "teams",
     expectedChildren: number,
   ): Promise<string | undefined>
+  ensureAtomicRun?(
+    sessionId: string,
+    runId: string,
+    kind: "tasks" | "teams",
+    expectedChildren: number,
+  ): Promise<string | undefined>
+  discardAtomicRun?(run: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly kind?: "tasks" | "teams"
+    readonly workspaceIds?: readonly string[]
+    readonly preserveRunView?: boolean
+  }): Promise<void>
   finishAtomicRun?(run: {
     readonly sessionId: string
     readonly runId: string

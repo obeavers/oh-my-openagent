@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import { readFile, rename, rm, writeFile } from "node:fs/promises"
 
 import {
   AtomicError,
@@ -20,6 +21,16 @@ export type IntentProjectionOptions = {
   readonly activeWorks?: (cwd: string) => ReturnType<typeof getActiveWorks>
 }
 
+async function writePlanAtomic(path: string, content: string): Promise<void> {
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temporary, content, "utf8")
+    await rename(temporary, path)
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined)
+  }
+}
+
 /**
  * Boulder work bound to an intent keeps its plan file as a projection of `intent show --json`:
  * the block is rewritten only when the intent's revision moved, so the file never carries a
@@ -31,7 +42,7 @@ export function registerIntentProjection(
   options: IntentProjectionOptions,
 ): { readonly projectActiveWorks: () => Promise<void> } {
   const readPlan = options.readPlan ?? ((path) => readFile(path, "utf8"))
-  const writePlan = options.writePlan ?? ((path, content) => writeFile(path, content, "utf8"))
+  const writePlan = options.writePlan ?? writePlanAtomic
   const activeWorks = options.activeWorks ?? getActiveWorks
   const warned = new Set<string>()
   const warn = (intentId: string, code: string) => {

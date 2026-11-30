@@ -38,7 +38,13 @@ import { registerAtomicGitBridgeTool } from "./git-bridge-tool"
 import { createAtomicDistillation, registerAtomicDistillation } from "./distill"
 import { registerIntentProjection } from "./intent-projection"
 import { createAtomicPromptHandler } from "./prompt"
-import { ATOMIC_QUIT_DRAIN_MS, atomicRecordingOwner, fields, registerPiRecording } from "./recording"
+import {
+  ATOMIC_QUIT_DRAIN_MS,
+  atomicRecordingOwner,
+  fields,
+  isQuittingShutdown,
+  registerPiRecording,
+} from "./recording"
 import { registerAtomicRewindCommand } from "./rewind-command"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicCompaction } from "./compaction"
@@ -109,9 +115,23 @@ export async function registerAtomicRuntime(
     ctx.logger.warn("Atomic vault context unavailable", { code }),
   )
   const sessions = new Map<string, ReturnType<typeof createAtomicOperations>>()
-  const lifetime = new AbortController()
+  const activeSessions = new Set<string>()
+  const lifetimes = new Map<string, AbortController>()
+  const sessionLifetime = (sessionId: string): AbortController => {
+    let controller = lifetimes.get(sessionId)
+    if (controller === undefined) {
+      controller = new AbortController()
+      lifetimes.set(sessionId, controller)
+    }
+    return controller
+  }
   const edited = new Map<string, ReturnType<typeof createAtomicEditedFiles>>()
   const pendingEdits = new Map<string, { readonly tool: string; readonly input: unknown }>()
+
+  pi.on("session_start", (_event, eventCtx) => {
+    const surface = readAtomicSession(eventCtx)
+    if (surface?.cwd === cwd) activeSessions.add(surface.id)
+  })
 
   pi.on("tool_execution_start", (event) => {
     const { toolName, toolCallId, args } = fields(event)
@@ -187,7 +207,7 @@ export async function registerAtomicRuntime(
     client,
     policy: settings.context,
     resolve,
-    lifetime: lifetime.signal,
+    lifetime: (sessionId) => sessionLifetime(sessionId).signal,
     logger: ctx.logger,
   })
 
@@ -313,11 +333,18 @@ export async function registerAtomicRuntime(
 
   let workspaceOperation: Awaited<ReturnType<typeof registerAtomicWorkspaces>>["workspaceOperation"]
   if (backend.recording && ready.identity === "present") {
-    let owner: ReturnType<typeof atomicRecordingOwner> | undefined
+    const owners = new Map<string, ReturnType<typeof atomicRecordingOwner>>()
+    let lastOwner: ReturnType<typeof atomicRecordingOwner> | undefined
     const resolveOwner = (surface: NonNullable<ReturnType<typeof readAtomicSession>>) => {
-      owner = atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions)
-      return owner
+      const resolved = atomicRecordingOwner(settings.recording.owner, ready.hookInstalledAgents, surface.extensions)
+      owners.set(surface.id, resolved)
+      lastOwner = resolved
+      return resolved
     }
+    pi.on("session_shutdown", (_event, eventCtx) => {
+      const surface = readAtomicSession(eventCtx)
+      if (surface !== undefined) owners.delete(surface.id)
+    })
     const home = homedir()
     const childWorkspace = await resolveAtomicWorkspaceCheckout({
       home,
@@ -337,9 +364,10 @@ export async function registerAtomicRuntime(
       flushParent: async (sessionId) => recorder?.flushParent(sessionId) ?? false,
       settleParent: async (scope) => backend.recording?.settleParent?.(scope) ?? false,
       recorderHealthy: async ({ sessionId, cwd, workspaceId }) => {
-        if (owner !== "omo" && owner !== "external") return false
+        const resolvedOwner = owners.get(sessionId) ?? lastOwner
+        if (resolvedOwner !== "omo" && resolvedOwner !== "external") return false
         if (
-          owner === "external" &&
+          resolvedOwner === "external" &&
           !(await checkAtomicRecordingHealth(client, { cwd, sessionId, agent: "pi", view: workspaceId }))
         )
           return false
@@ -388,7 +416,11 @@ export async function registerAtomicRuntime(
     })
     ctx.finishAtomicShutdown = recorder.finish
   } else {
-    pi.on("session_shutdown", async () => {
+    pi.on("session_shutdown", async (event, eventCtx) => {
+      const quitting = isQuittingShutdown(event)
+      const surface = readAtomicSession(eventCtx)
+      if (surface !== undefined) activeSessions.delete(surface.id)
+      if (!quitting && activeSessions.size > 0) return
       try {
         await enrich?.flush()
       } finally {
@@ -422,7 +454,10 @@ export async function registerAtomicRuntime(
       async lookup(query, surface, eventCtx) {
         if (!settings.context.enabled) return undefined
         try {
-          const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(settings.context.timeout_ms)])
+          const signal = AbortSignal.any([
+            sessionLifetime(surface.id).signal,
+            AbortSignal.timeout(settings.context.timeout_ms),
+          ])
           const { operations, scope } = await resolve(eventCtx, signal)
           const { role } = fields(pi.sessionContext)
           return await context.inject({
@@ -446,12 +481,21 @@ export async function registerAtomicRuntime(
     }),
     { previewSafe: true, runs: "brain" },
   )
-  pi.on("session_shutdown", (_event, eventCtx) => {
-    lifetime.abort()
+  pi.on("session_shutdown", (event, eventCtx) => {
+    const quitting = isQuittingShutdown(event)
     const surface = readAtomicSession(eventCtx)
-    if (surface === undefined) return
-    context.forgetSession(surface.id)
-    sessions.delete(surface.id)
-    edited.delete(surface.id)
+    if (surface !== undefined) {
+      activeSessions.delete(surface.id)
+      lifetimes.get(surface.id)?.abort()
+      lifetimes.delete(surface.id)
+      context.forgetSession(surface.id)
+      sessions.delete(surface.id)
+      edited.delete(surface.id)
+    }
+    if (quitting || surface === undefined) {
+      for (const controller of lifetimes.values()) controller.abort()
+      lifetimes.clear()
+      activeSessions.clear()
+    }
   })
 }
