@@ -36,6 +36,18 @@ export const AtomicTriageReviewSchema = z.object({
   walkthrough: z.array(z.record(z.string(), z.unknown())).optional(),
 })
 
+export const AtomicAttestedTriageReviewSchema = AtomicTriageReviewSchema.extend({
+  attributedTo: z.string(),
+  contentHash: z.string(),
+  proof: z.looseObject({
+    "@type": z.string(),
+    cryptosuite: z.string(),
+    proofPurpose: z.string(),
+    proofValue: z.string(),
+    verificationMethod: z.string(),
+  }),
+})
+
 export const AtomicTriageCandidatesSchema = z.object({
   feature: z.string(),
   target: z.string(),
@@ -45,4 +57,5 @@ export const AtomicTriageCandidatesSchema = z.object({
 })
 
 export type AtomicTriageReview = z.infer<typeof AtomicTriageReviewSchema>
+export type AtomicAttestedTriageReview = z.infer<typeof AtomicAttestedTriageReviewSchema>
 export type AtomicTriageCandidates = z.infer<typeof AtomicTriageCandidatesSchema>

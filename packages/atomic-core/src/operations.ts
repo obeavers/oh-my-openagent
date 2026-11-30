@@ -112,6 +112,13 @@ export function createAtomicOperations(options: OperationsOptions) {
             const view = args.view ?? (await sessionView(call)) ?? scope.view
             return readAtomicViewStack(client, { ...call, view, limit: args.limit })
           }
+          case "provenance":
+            return client.provenanceShow({
+              ...call,
+              hash: args.change_hash,
+              sign: args.sign,
+              identity: args.identity,
+            })
           default: {
             const unreachable: never = args
             return unreachable
@@ -144,6 +151,15 @@ export function createAtomicOperations(options: OperationsOptions) {
             return (await client.queryCallers({ ...call, symbol: args.symbol })).slice(0, args.limit)
           case "plan":
             return client.queryPlan({ ...call, plan: args.plan })
+          case "validate":
+            return client.queryValidate({
+              ...call,
+              profile: args.profile,
+              shape: args.shape,
+              node: args.node,
+            })
+          case "ask":
+            return client.queryAsk({ ...call, question: args.question, maxTurns: args.max_turns })
           case "neighbors": {
             const graph = await client.queryNeighbors({ ...call, nodeId: args.node_id, depth: args.depth })
             const edges =
@@ -207,6 +223,8 @@ export function createAtomicOperations(options: OperationsOptions) {
             return client.intentList(call)
           case "show":
             return client.intentShow({ ...call, id: args.intent_id })
+          case "graph":
+            return client.intentGraph({ ...call, id: args.intent_id, maxNodes: args.max_nodes })
           case "validate":
             return client.intentValidate({ ...call, id: args.intent_id })
           case "attest":

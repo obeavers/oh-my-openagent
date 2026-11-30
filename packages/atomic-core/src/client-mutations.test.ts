@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test"
 
 import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-spawn"
-import { ATOMIC_HOOK_VERBS, AtomicError, type AtomicHookAgent, createAtomicClient } from "./index"
+import {
+  ATOMIC_HOOK_VERBS,
+  AtomicError,
+  type AtomicHookAgent,
+  atomicIntentRelations,
+  createAtomicClient,
+  hasCustomAtomicShapes,
+} from "./index"
 import type { AtomicSpawnOutcome, AtomicSpawnRequest } from "./process"
 
 const SUPPORTED = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
@@ -142,6 +149,47 @@ describe("atomic client vault mutations", () => {
     expect(verdicts[0]?.violations).toHaveLength(2)
   })
 
+  test("#given structured JSON intent and memory validation #when non-conforming on exit 2 #then violations and evidence_context survive", async () => {
+    // given
+    const intentJson = JSON.stringify({
+      conforms: false,
+      evidence_context: {
+        intent_id: "urn:atomic:intent:01M8PQV12ZG909FDEE1MANAR7A",
+        intent_source_hash: "blake3:source",
+        intent_substance_hash: "blake3:substance",
+        view_chain: [{ merkle: "MERKLE1", name: "dev", scope: "shared" }],
+      },
+      results: [
+        { message: "[IntentShape] missing DID" },
+        { message: "[IntentShape] missing proof" },
+      ],
+    })
+    const memoryJson = JSON.stringify({
+      conforms: false,
+      results: [{ message: "[MemoryShape] missing proof" }],
+    })
+    const { client, requests } = clientRouting((request) =>
+      request.args[0] === "intent"
+        ? exited(intentJson, 2, "✗ Invalid argument: intent does not conform (2 violation(s))")
+        : exited(memoryJson, 0),
+    )
+
+    // when
+    const intentReport = await client.intentValidate({ ...call, id: INTENT_ID })
+    const memoryReport = await client.memoryValidate({ ...call, id: "m1" })
+
+    // then
+    expect(intentReport.conforms).toBe(false)
+    expect(intentReport.violations).toEqual(["[IntentShape] missing DID", "[IntentShape] missing proof"])
+    expect(intentReport.evidence_context?.intent_substance_hash).toBe("blake3:substance")
+    expect(memoryReport.conforms).toBe(false)
+    expect(memoryReport.violations).toEqual(["[MemoryShape] missing proof"])
+    expect(requests.map((r) => r.args)).toEqual([
+      ["intent", "validate", "--json", "--evidence-context", "--", INTENT_ID],
+      ["memory", "validate", "--json", "--", "m1"],
+    ])
+  })
+
   test("#given memory new #when the text starts with a dash #then it stays one option value", async () => {
     // given
     const { client, requests } = clientRouting(() => exited(readFixture("memory-new-json.txt")))
@@ -164,6 +212,49 @@ describe("atomic client vault mutations", () => {
       "--derived-from=urn:a,urn:b",
       "--json",
     ])
+  })
+
+  test("#given an intent with multiple dependsOn edges and motivatedBy #when extracting relations #then all edge types are preserved", () => {
+    // given
+    const doc = {
+      "@id": "urn:atomic:intent:01M8PQV12ZG909FDEE1MANAR7A",
+      "@type": "Intent" as const,
+      status: "in_progress",
+      motivatedBy: "urn:atomic:intent:01M8PQV12ZG909FDEE1MANAR70",
+      dependsOn: [
+        { edge: "blocks", to: "urn:atomic:intent:01M8PQV12ZG909FDEE1MANAR71" },
+        { edge: "reviews", to: "urn:atomic:intent:01M8PQV12ZG909FDEE1MANAR72" },
+        { edge: "supersedes", to: "urn:atomic:intent:01M8PQV12ZG909FDEE1MANAR73" },
+      ],
+    }
+
+    // when
+    const relations = atomicIntentRelations(doc)
+
+    // then
+    expect(relations).toEqual([
+      { edge: "blocks", id: "01M8PQV12ZG909FDEE1MANAR71" },
+      { edge: "reviews", id: "01M8PQV12ZG909FDEE1MANAR72" },
+      { edge: "supersedes", id: "01M8PQV12ZG909FDEE1MANAR73" },
+      { edge: "motivatedBy", id: "01M8PQV12ZG909FDEE1MANAR70" },
+    ])
+  })
+
+  test("#given .atomic/shapes empty vs containing a .ttl file #when checking custom shapes #then only real shape files return true", async () => {
+    // given
+    const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises")
+    const { tmpdir } = await import("node:os")
+    const { join } = await import("node:path")
+    const dir = await mkdtemp(join(tmpdir(), "atomic-custom-shapes-"))
+    try {
+      expect(await hasCustomAtomicShapes(dir)).toBe(false)
+      await mkdir(join(dir, ".atomic", "shapes"), { recursive: true })
+      expect(await hasCustomAtomicShapes(dir)).toBe(false)
+      await writeFile(join(dir, ".atomic", "shapes", "policy.ttl"), "@prefix sh: <http://www.w3.org/ns/shacl#> .\n")
+      expect(await hasCustomAtomicShapes(dir)).toBe(true)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })
 

@@ -1,10 +1,13 @@
 import {
+  type AtomicAttestedTriageReview,
   type AtomicBlameLine,
   type AtomicChange,
   type AtomicDiff,
   type AtomicLogEntry,
   type AtomicProvenanceTrace,
   AtomicProvenanceTraceSchema,
+  type AtomicSignedProvenance,
+  AtomicSignedProvenanceSchema,
   type AtomicStatus,
   type AtomicTriageCandidates,
   type AtomicTriageReview,
@@ -16,6 +19,12 @@ import { type AtomicCallOptions, type AtomicRunner, requireRepositoryRelativePat
 import type { AtomicContracts } from "./contracts/families"
 
 const READ = { sideEffectsPossible: false }
+
+export type AtomicProvenanceRequest = AtomicCallOptions & {
+  readonly hash: string
+  readonly identity?: string
+  readonly sign?: boolean
+}
 
 export type AtomicVcsOperations = {
   status(call: AtomicCallOptions): Promise<AtomicStatus>
@@ -30,11 +39,45 @@ export type AtomicVcsOperations = {
   ): Promise<readonly AtomicLogEntry[]>
   change(call: AtomicCallOptions & { readonly hash: string }): Promise<AtomicChange>
   blame(call: AtomicCallOptions & { readonly path: string }): Promise<AtomicBlameLine[]>
-  provenanceTrace(call: AtomicCallOptions & { readonly hash: string }): Promise<AtomicProvenanceTrace>
+  provenanceShow(
+    call: AtomicCallOptions & { readonly hash: string; readonly identity?: string; readonly sign: true },
+  ): Promise<AtomicSignedProvenance>
+  provenanceShow(
+    call: AtomicCallOptions & { readonly hash: string; readonly identity?: string; readonly sign?: false },
+  ): Promise<AtomicProvenanceTrace>
+  provenanceShow(call: AtomicProvenanceRequest): Promise<AtomicProvenanceTrace | AtomicSignedProvenance>
+  provenanceTrace(
+    call: AtomicCallOptions & { readonly hash: string; readonly identity?: string; readonly sign: true },
+  ): Promise<AtomicSignedProvenance>
+  provenanceTrace(
+    call: AtomicCallOptions & { readonly hash: string; readonly identity?: string; readonly sign?: false },
+  ): Promise<AtomicProvenanceTrace>
+  provenanceTrace(call: AtomicProvenanceRequest): Promise<AtomicProvenanceTrace | AtomicSignedProvenance>
   viewList(call: AtomicCallOptions): Promise<AtomicViewList>
   triageReview(
-    call: AtomicCallOptions & { readonly view?: string; readonly into?: string; readonly walkthrough?: boolean },
+    call: AtomicCallOptions & {
+      readonly view?: string
+      readonly into?: string
+      readonly walkthrough?: boolean
+      readonly attest: true
+    },
+  ): Promise<AtomicAttestedTriageReview>
+  triageReview(
+    call: AtomicCallOptions & {
+      readonly view?: string
+      readonly into?: string
+      readonly walkthrough?: boolean
+      readonly attest?: false
+    },
   ): Promise<AtomicTriageReview>
+  triageReview(
+    call: AtomicCallOptions & {
+      readonly view?: string
+      readonly into?: string
+      readonly walkthrough?: boolean
+      readonly attest?: boolean
+    },
+  ): Promise<AtomicTriageReview | AtomicAttestedTriageReview>
   triageReviewHtml(
     call: AtomicCallOptions & { readonly view?: string; readonly into?: string; readonly output: string },
   ): Promise<void>
@@ -54,6 +97,92 @@ function triageArgs(
 }
 
 export function createVcsOperations(run: AtomicRunner, contracts: AtomicContracts): AtomicVcsOperations {
+  async function provenanceShow(
+    call: AtomicCallOptions & { readonly hash: string; readonly identity?: string; readonly sign: true },
+  ): Promise<AtomicSignedProvenance>
+  async function provenanceShow(
+    call: AtomicCallOptions & { readonly hash: string; readonly identity?: string; readonly sign?: false },
+  ): Promise<AtomicProvenanceTrace>
+  async function provenanceShow(call: AtomicProvenanceRequest): Promise<AtomicProvenanceTrace | AtomicSignedProvenance>
+  async function provenanceShow(call: AtomicProvenanceRequest): Promise<AtomicProvenanceTrace | AtomicSignedProvenance> {
+    const identity = call.identity === undefined ? [] : [`--identity=${call.identity}`]
+    const sign = call.sign === true ? ["--sign"] : []
+    const args = ["provenance", "show", ...identity, ...sign, "--", call.hash]
+    const stdout = await run({ operation: "provenance show", args, mutation: false }, call)
+    return call.sign === true
+      ? parseJsonContract(AtomicSignedProvenanceSchema, stdout, { operation: "provenance show", ...READ })
+      : parseJsonContract(AtomicProvenanceTraceSchema, stdout, { operation: "provenance show", ...READ })
+  }
+
+  async function provenanceTrace(
+    call: AtomicCallOptions & { readonly hash: string; readonly identity?: string; readonly sign: true },
+  ): Promise<AtomicSignedProvenance>
+  async function provenanceTrace(
+    call: AtomicCallOptions & { readonly hash: string; readonly identity?: string; readonly sign?: false },
+  ): Promise<AtomicProvenanceTrace>
+  async function provenanceTrace(
+    call: AtomicProvenanceRequest,
+  ): Promise<AtomicProvenanceTrace | AtomicSignedProvenance>
+  async function provenanceTrace(
+    call: AtomicProvenanceRequest,
+  ): Promise<AtomicProvenanceTrace | AtomicSignedProvenance> {
+    const identity = call.identity === undefined ? [] : [`--identity=${call.identity}`]
+    const sign = call.sign === true ? ["--sign"] : []
+    const args = ["provenance", "trace", "--json", ...identity, ...sign, "--", call.hash]
+    const stdout = await run({ operation: "provenance trace", args, mutation: false }, call)
+    return call.sign === true
+      ? parseJsonContract(AtomicSignedProvenanceSchema, stdout, { operation: "provenance trace", ...READ })
+      : parseJsonContract(AtomicProvenanceTraceSchema, stdout, { operation: "provenance trace", ...READ })
+  }
+
+  async function triageReview(
+    call: AtomicCallOptions & {
+      readonly view?: string
+      readonly into?: string
+      readonly walkthrough?: boolean
+      readonly attest: true
+    },
+  ): Promise<AtomicAttestedTriageReview>
+  async function triageReview(
+    call: AtomicCallOptions & {
+      readonly view?: string
+      readonly into?: string
+      readonly walkthrough?: boolean
+      readonly attest?: false
+    },
+  ): Promise<AtomicTriageReview>
+  async function triageReview(
+    call: AtomicCallOptions & {
+      readonly view?: string
+      readonly into?: string
+      readonly walkthrough?: boolean
+      readonly attest?: boolean
+    },
+  ): Promise<AtomicTriageReview | AtomicAttestedTriageReview>
+  async function triageReview(
+    call: AtomicCallOptions & {
+      readonly view?: string
+      readonly into?: string
+      readonly walkthrough?: boolean
+      readonly attest?: boolean
+    },
+  ): Promise<AtomicTriageReview | AtomicAttestedTriageReview> {
+    const format = call.attest
+      ? call.walkthrough
+        ? ["--walkthrough", "--attest"]
+        : ["--attest"]
+      : call.walkthrough
+        ? ["--walkthrough", "--json"]
+        : ["--json"]
+    const stdout = await run(
+      { operation: "triage review", args: triageArgs("review", call, format), mutation: false },
+      call,
+    )
+    return call.attest === true
+      ? parseJsonContract(contracts.triageReviewAttested, stdout, { operation: "triage review", ...READ })
+      : parseJsonContract(contracts.triageReview, stdout, { operation: "triage review", ...READ })
+  }
+
   return {
     async status(call) {
       const stdout = await run({ operation: "status", args: ["status", "--json"], mutation: false }, call)
@@ -82,23 +211,13 @@ export function createVcsOperations(run: AtomicRunner, contracts: AtomicContract
       const stdout = await run({ operation: "blame", args, mutation: false }, call)
       return parseAtomicBlame(stdout)
     },
-    async provenanceTrace(call) {
-      const args = ["provenance", "trace", "--json", "--", call.hash]
-      const stdout = await run({ operation: "provenance trace", args, mutation: false }, call)
-      return parseJsonContract(AtomicProvenanceTraceSchema, stdout, { operation: "provenance trace", ...READ })
-    },
+    provenanceShow,
+    provenanceTrace,
     async viewList(call) {
       const stdout = await run({ operation: "view list", args: ["view", "list", "--json"], mutation: false }, call)
       return parseJsonContract(contracts.views, stdout, { operation: "view list", ...READ })
     },
-    async triageReview(call) {
-      const format = call.walkthrough ? ["--walkthrough", "--json"] : ["--json"]
-      const stdout = await run(
-        { operation: "triage review", args: triageArgs("review", call, format), mutation: false },
-        call,
-      )
-      return parseJsonContract(contracts.triageReview, stdout, { operation: "triage review", ...READ })
-    },
+    triageReview,
     async triageReviewHtml(call) {
       await run(
         {

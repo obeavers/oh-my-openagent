@@ -76,7 +76,7 @@ export function createAtomicClient(
     ...createVcsOperations(run, contracts),
     ...createGitOperations(run),
     ...createOpOperations(run),
-    ...createQueryOperations(run, contracts),
+    ...createQueryOperations(run, contracts, capabilities.supports),
     ...createVaultOperations(run, contracts),
     ...createIntentOperations(run, contracts),
     ...createAgentOperations(run, contracts),

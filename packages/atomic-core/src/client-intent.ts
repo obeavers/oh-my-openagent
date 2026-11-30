@@ -2,9 +2,11 @@ import { z } from "zod"
 import {
   type AtomicConformance,
   type AtomicIntentDocument,
+  type AtomicIntentGraph,
   type AtomicIntentKind,
   type AtomicIntentStatus,
   type AtomicIntentSummary,
+  parseAtomicCliDiagnostic,
   parseJsonContract,
 } from "./contracts"
 import { createHash } from "node:crypto"
@@ -13,38 +15,50 @@ import { ATOMIC_VAULT_MUTATION_TIMEOUT_MS, type AtomicCallOptions, type AtomicRu
 import { runConformance } from "./client-vault"
 import { AtomicError } from "./errors"
 
-const IntentGraphSchema = z.object({
-  schema_version: z.literal(1),
-  root: z.string(),
-  nodes: z.array(
-    z.object({
-      id: z.string(),
-      types: z.array(z.string()),
-      label: z.string(),
-      metadata: z
-        .object({
-          turn_number: z.number().int().nonnegative().optional(),
-          created_at: z.string().optional(),
-        })
-        .optional(),
-    }),
-  ),
-  edges: z.array(z.object({ from_id: z.string(), to_id: z.string(), kind: z.string() })),
-})
+const INTENT_URN_PREFIX = "urn:atomic:intent:"
 
-type IntentGraph = z.infer<typeof IntentGraphSchema>
+function stripIntentUrn(reference: string | undefined): string | undefined {
+  if (reference === undefined) return undefined
+  if (reference.startsWith(INTENT_URN_PREFIX)) return reference.slice(INTENT_URN_PREFIX.length) || undefined
+  return undefined
+}
+
+export type AtomicIntentRelation = {
+  readonly edge: string
+  readonly id: string
+}
 
 /** 0.22.1 intent show omits the revision; hash its canonical JSON-LD response in that case. */
 export function atomicIntentRevision(intent: AtomicIntentDocument): string {
   return intent.revision_hash ?? createHash("sha256").update(JSON.stringify(intent)).digest("hex")
 }
 
+/** Extracts all typed intent relations (`dependsOn` edges + `motivatedBy`) with normalized intent IDs. */
+export function atomicIntentRelations(intent: AtomicIntentDocument): readonly AtomicIntentRelation[] {
+  const relations: AtomicIntentRelation[] = []
+  const seen = new Set<string>()
+  for (const dep of intent.dependsOn ?? []) {
+    const id = stripIntentUrn(dep.to)
+    if (id === undefined) continue
+    const key = `${dep.edge}:${id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    relations.push({ edge: dep.edge, id })
+  }
+  const motivated = stripIntentUrn(intent.motivatedBy)
+  if (motivated !== undefined && !seen.has(`motivatedBy:${motivated}`)) {
+    relations.push({ edge: "motivatedBy", id: motivated })
+  }
+  return relations
+}
+
 export function atomicParentIntentId(intent: AtomicIntentDocument): string | undefined {
-  const prefix = "urn:atomic:intent:"
-  const reference =
-    intent.dependsOn?.find(({ edge }) => edge === "reviews" || edge === "remediates")?.to ?? intent.motivatedBy
-  // 0.22.1 emits an intent URN in JSON-LD but intent show takes the key or ULID without the URN prefix.
-  return reference?.startsWith(prefix) ? reference.slice(prefix.length) || undefined : undefined
+  const relations = atomicIntentRelations(intent)
+  return (
+    relations.find(({ edge }) => edge === "reviews" || edge === "remediates")?.id ??
+    relations.find(({ edge }) => edge === "motivatedBy")?.id ??
+    relations[0]?.id
+  )
 }
 
 /** `--session-id` is accepted only together with `in_progress` and must name a session Atomic already knows. */
@@ -63,7 +77,7 @@ export type AtomicIntentOperations = {
   activeIntentTurn(call: AtomicCallOptions & { readonly sessionId: string }): Promise<number>
   intentList(call: AtomicCallOptions): Promise<readonly AtomicIntentSummary[]>
   intentShow(call: AtomicCallOptions & { readonly id: string }): Promise<AtomicIntentDocument>
-  intentGraph(call: AtomicCallOptions & { readonly id: string }): Promise<IntentGraph>
+  intentGraph(call: AtomicCallOptions & { readonly id: string; readonly maxNodes?: number }): Promise<AtomicIntentGraph>
   intentNew(
     call: AtomicCallOptions & { readonly title: string } & (
         | { readonly kind?: AtomicIntentKind; readonly review?: never }
@@ -133,9 +147,10 @@ export function createIntentOperations(run: AtomicRunner, contracts: AtomicContr
     },
     async intentGraph(call) {
       const operation = "intent graph"
-      const args = ["intent", "graph", "--json", "--", call.id]
+      const maxNodes = call.maxNodes === undefined ? [] : [`--max-nodes=${call.maxNodes}`]
+      const args = ["intent", "graph", "--json", ...maxNodes, "--", call.id]
       const stdout = await run({ operation, args, mutation: false }, call)
-      return parseJsonContract(IntentGraphSchema, stdout, { operation, sideEffectsPossible: false })
+      return parseJsonContract(contracts.intentGraph, stdout, { operation, sideEffectsPossible: false })
     },
     async intentNew(call) {
       const kind =
@@ -162,7 +177,16 @@ export function createIntentOperations(run: AtomicRunner, contracts: AtomicContr
       return runConformance(
         run,
         contracts,
-        { operation: "intent validate", args: ["intent", "validate", "--", call.id], mutation: false },
+        {
+          operation: "intent validate",
+          args: ["intent", "validate", "--json", "--evidence-context", "--", call.id],
+          mutation: false,
+          acceptsReport: (exitCode, stdout, stderr) => {
+            if (exitCode !== 2 || parseAtomicCliDiagnostic(stderr)?.form === "usage") return false
+            const report = contracts.parseConformance(stdout)
+            return report !== undefined && !report.conforms
+          },
+        },
         call,
       )
     },

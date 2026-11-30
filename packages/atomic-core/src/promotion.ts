@@ -3,7 +3,6 @@ import type { AtomicClient } from "./client"
 import { workspaceCommands } from "./client-workspace"
 import type { AtomicPublicationReport, AtomicTriageReview } from "./contracts"
 import { AtomicError } from "./errors"
-import { hasAtomicPublicationShapes } from "./publication-policy"
 import type { AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 import { workspaceError } from "./workspace-paths"
 import { fileProjection, promotionSnapshot, reviewedPaths, sameSet, sourceFilesVerified } from "./workspace-snapshot"
@@ -16,6 +15,7 @@ export type AtomicPromotionResult =
       readonly kind: "publication_blocked"
       readonly descriptor: AtomicWorkspaceDescriptor
       readonly violations: AtomicPublicationReport["results"]
+      readonly report: AtomicPublicationReport
     }
 
 function triageBlocker(review: AtomicTriageReview) {
@@ -138,14 +138,17 @@ export async function promoteWorkspace(
       )
       return { kind: "blocked", descriptor: current, review: finalReview }
     }
-    if (await hasAtomicPublicationShapes(cwd)) {
-      const publication = await client.queryValidatePublication({ cwd: descriptor.sandbox_dir })
-      if (!publication.conforms) {
-        current = await store.save(
-          { ...current, phase: "stopped", retained_reason: "publication_blocked" },
-          publication,
-        )
-        return { kind: "publication_blocked", descriptor: current, violations: publication.results }
+    const publication = await client.queryValidatePublication({ cwd: descriptor.sandbox_dir })
+    if (!publication.conforms) {
+      current = await store.save(
+        { ...current, phase: "stopped", retained_reason: "publication_blocked" },
+        publication,
+      )
+      return {
+        kind: "publication_blocked",
+        descriptor: current,
+        violations: publication.results,
+        report: publication,
       }
     }
     const preInsert = await promotionSnapshot(client, descriptor)
