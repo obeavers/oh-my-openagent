@@ -156,7 +156,7 @@ Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may 
 | `isolation.sandbox_root` | absolute path | unset | Directory that holds sandboxes; unset uses `~/.omo/atomic/wt`. A custom root must be canonical, private, outside the repository and outside `~/.omo`, and its parent must exist |
 | `isolation.timeout_ms` | integer 1000 to 600000 | `120000` | Per workspace operation |
 | `isolation.lease_seconds` | integer 60 to 86400 | `86400` | Lifecycle lease, renewed when a process adopts the workspace |
-| `isolation.promotion` | `manual`, `on_success` | `manual` | `manual` waits for `atomic_workspace promote`; `on_success` promotes a settled task when it's deleted |
+| `isolation.promotion` | `manual`, `on_success` | `manual` | `manual` waits for `atomic_workspace promote` / `finish_run`; `on_success` promotes a settled run/task on completion or deletion in OpenCode and Senpi |
 | `isolation.remote.enabled` | boolean | `false` | Hand a child sandbox to a remote runner through a scoped Atomic grant |
 | `isolation.remote.ttl_seconds` | integer 1 to 31536000 | `7200` | Grant lifetime, capped at `isolation.lease_seconds` |
 | `isolation.remote.capabilities` | array of strings | `[]` | Capabilities the grant carries, such as `view.read` |

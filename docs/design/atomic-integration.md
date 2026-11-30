@@ -10,7 +10,7 @@ Give OmO agents an optional, user-authorized Atomic layer across OpenCode, Senpi
 
 - **`@oh-my-opencode/atomic-core`** (Core package) owns everything harness-neutral: a bounded process port with an injectable spawn, a typed client with a stable error taxonomy, capability probes, recorded 0.22.1 output fixtures, the context service, the recording coordinator, the `omo-atomic` skill source, and the workspace services (descriptors, repository lock, sandbox lifecycle, adoption, promotion, conservative sweep). No unit test needs an installed `atomic` binary.
 - **Shared configuration** lives in `omo-config-core` as one top-level `atomic` block with `context`, `recording`, `isolation` and `displacement` sub-blocks. Each key landed with the first PR whose code honored it.
-- **Adapters** stay thin. OpenCode wraps its existing `chat.message`, `event`, `tool.execute.*` and messages-transform handlers and registers six tools plus `atomic_workspace` under team mode. Senpi adds one Atomic component with the same tools and a prompt block. Codex adds a standalone `atomic` component with six hook manifests, a bundled CLI, and a `workspace` operation in the teammode scripts.
+- **Adapters** stay thin. OpenCode wraps its existing `chat.message`, `event`, `tool.execute.*` and messages-transform handlers, registers `atomic_vcs`, `atomic_query`, `atomic_context`, `atomic_sync`, `atomic_intent`, `atomic_memory`, `atomic_op` and `atomic_session` (plus opt-in `atomic_git_bridge`), and registers `atomic_workspace` whenever Atomic workspaces are active (including task isolation with team mode off). Senpi adds one Atomic component with the same tools, per-session multi-session isolation, and a prompt block. Codex adds a standalone `atomic` component with hook manifests (including trusted `SessionEnd`), a shipped bundled CLI, and an `isolation.teams`-gated `workspace` operation in the teammode scripts.
 - **Isolation** is a provider inside `atomic-core`, not an `IsolationBackend`. The git isolation backend detaches and rewrites `.git` and relocates the tree, which is invalid for an Atomic sandbox. Senpi gained a provider-discriminated workspace spec; team runtime state gained an optional `atomic_workspace` descriptor next to `worktreePath`.
 
 ## Decisions
@@ -20,7 +20,7 @@ Give OmO agents an optional, user-authorized Atomic layer across OpenCode, Senpi
 | Config shape | One top-level shared `atomic` block | Adding `atomic` to `task.isolation.backend`: that enum selects a clone strategy inside a git baseline, delta and merge pipeline |
 | Who may enable it | Only the user layer may set `enabled` and `binary_path`; project layers can only narrow context limits | Any layer: a cloned repository could turn Atomic on |
 | Recording ownership | Exactly one recorder per session. `auto` defers to a recognized Atomic-installed recorder, otherwise OmO records through `atomic agent hooks <agent> <verb>` | Always deferring: Atomic's recorder is absent in Senpi and needs a network fetch. Always recording: double records |
-| Setup automation | OmO never runs `init`, `identity new`, `agent enable`, `query reindex`, `enrich` or `embed`; doctor prints the command | Auto-initializing mutates a user's repository and identity store because a flag was set |
+| Setup automation | OmO never runs `init`, `identity new`, `agent enable`, `query reindex` or `embed`; doctor prints the command (`query enrich --change <HASH>` runs only when explicitly enabled via user-only `atomic.enrich.enabled`) | Auto-initializing mutates a user's repository and identity store because a flag was set |
 | Skill text | An original `omo-atomic` skill in this repository, registered only while active | Vendoring Atomic's skills: name collisions and extra license obligations |
 | Isolation provider | In `atomic-core`, reusing only owner-marker and liveness helpers | Implementing `IsolationBackend` |
 | Promotion | `atomic insert view` into the lead's view after a passing triage | Committing from inside a sandbox: its `.git` is a copy, not a worktree |
@@ -100,13 +100,20 @@ A review of the landed series produced P0, P1 and medium findings. They're fixed
 | PR | Scope | State |
 |---|---|---|
 | #47 | atomic-core and atomic-broker P0 correctness: SHACL gate on run promotion, context cache lookup, inbox quarantine, retryable `lock_timeout` | Merged |
-| #48 | Codex: recorder check knows the bundled PostCompact hook, broker connect follows the active profile, `close()` aborts an in-flight connect, Node `>=22.13.0` | Open |
-| #49 | OpenCode and Senpi P0: no completion deadlock without team mode (`atomic_workspace` registered whenever workspaces are active), read-only agents and failed implicit spawns run unisolated | Open |
-| #50 | OpenCode P1: sandbox leaks, why card, batch rollback, sidebar status | Open |
-| #51 | Codex medium findings and ulw-loop Atomic hook wiring | Open |
-| #52 | OpenCode medium findings: sandbox binding, settle by realpath, context transform retries, doctor budgets | Open |
-| #53 | daemon-core, merge queue and broker reliability: lock TOCTOU, orphaned sockets, abortable connect | Open |
-| #54 | atomic-core edges, atomic boulder writes, Senpi ulw-loop host checkpoint | Open |
+| #48 | Codex: recorder check knows the bundled PostCompact hook, broker connect follows the active profile, `close()` aborts an in-flight connect, Node `>=22.13.0` | Merged |
+| #49 | OpenCode and Senpi P0: no completion deadlock without team mode (`atomic_workspace` registered whenever workspaces are active), read-only agents and failed implicit spawns run unisolated | Merged |
+| #50 | OpenCode P1: sandbox leaks, why card, batch rollback, sidebar status | Merged |
+| #51 | Codex medium findings and ulw-loop Atomic hook wiring | Merged |
+| #52 | OpenCode medium findings: sandbox binding, settle by realpath, context transform retries, doctor budgets | Merged |
+| #53 | daemon-core, merge queue and broker reliability: lock TOCTOU, orphaned sockets, abortable connect | Merged |
+| #54 | atomic-core edges, atomic boulder writes, Senpi ulw-loop host checkpoint | Merged |
+| #55 | Atomic documentation alignment and drift cleanup | Merged |
+| #57 | Post-merge CI fixes on `dev` | Merged |
+| #58 | OpenCode run promotion (`isolation.promotion`, `finish_run`, `remediate`), usage ledger wiring, doctor `codex-atomic` diagnostics, and OpenCode Windows portability | Merged |
+| #59 | Codex bundled `atomic` CLI shipping, `SessionEnd` hook trust, `isolation.teams` gating, full Codex Atomic CI test/typecheck coverage, and Windows NTFS lock recovery | Merged |
+| #60 | `atomic-core` recording lock-timeout wake and separate timeout budgets, lease-renew backoff, SHACL violations in run promotion, `omo-run-*`/`omo-remediate-*` sweep, Unix process-group kill, and Windows portability | Merged |
+| #61 | `daemon-core` and `atomic-broker` hardening: lock reclaim serialization, PID start-identity ownership, UID-isolated socket paths, atomic secret writes, journal pre-write validation, generation-scoped recovery, server caps, client reconnect, `libatomic` preflight, protobuf bounds, reactor circuit-breaker fallback, and Windows spool/compaction fixes | Merged |
+| #62 | `boulder-state` `intent_id` mirror sync, `omo-senpi` multi-session Atomic isolation and bounded shutdown drain, `senpi-task` orphaned run-view cleanup and settle-only revival refusal, and Windows Senpi test portability | Merged |
 
 ## Deferred
 
@@ -115,7 +122,6 @@ A review of the landed series produced P0, P1 and medium findings. They're fixed
 - **Reactor and napi transports.** They ship, but off by default (gate G2). An unverifiable choice falls back to `cli`, and Atomic 0.22.1 ships no `atomicd`, so `reactor` always falls back on that release.
 - **Git publish through the bridge.** Blocked upstream: Atomic 0.22.1 can't project sandbox drafts, so `atomic_git_bridge publish` doesn't produce a git commit. Plain git stays the delivery path.
 - **Codex `/rewind`.** Codex hooks run as separate processes and can't hold pre-op markers, so Codex has `atomic_op` only.
-- From the stabilization review: the recording clamp and safe `lock_timeout` in `atomic-core/src/recording.ts` stay open. #53 deferred them, along with the 0o775 parent mode check and the Senpi host-checkpoint item from #51, and #54 fixes those last two.
 
 ## Residual risks
 

@@ -97,6 +97,12 @@ assertion-grade hook behavior.
   to prove the live wiring. See [components-hooks.md](references/components-hooks.md).
 - **Installer / config.toml** (`packages/omo-codex/src/install/*`):
   `install-verify.sh`.
+- **Atomic component** (`packages/omo-codex/plugin/components/atomic/*` or
+  `codex-hook-trust.ts`): run `install-verify.sh`, `app-server-drive.sh --plugin`,
+  and a live `atomic` CLI probe with an isolated `HOME`, disposable `/tmp` repo
+  (`atomic init --vault`), and `OMO_ATOMIC_BROKER_DIR` (`bunx oh-my-openagent doctor --platform codex --json`),
+  confirming `~/.codex/config.toml` is unchanged and retiring any spawned broker
+  before cleanup.
 - **Anything that affects a live session** (hooks, agents, MCP wiring):
   `app-server-drive.sh --plugin`, and `tui-smoke.sh --plugin` if the TUI path
   matters.

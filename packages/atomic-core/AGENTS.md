@@ -18,23 +18,21 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
 
 | Module | Owns |
 |---|---|
-| `process.ts` | The injectable spawn port and its Node implementation: `shell: false`, `windowsHide`, concurrent stdout/stderr draining with a 2 MiB per-stream cap, SIGTERM then SIGKILL after 1 s on timeout, abort or overflow, resolution only after `close` |
+| `process.ts` | The injectable spawn port and its Node implementation: `shell: false`, `windowsHide`, concurrent stdout/stderr draining with a 2 MiB per-stream cap, Unix detached process-group termination (`SIGTERM` then `SIGKILL` after 1 s on timeout, abort or overflow), resolution only after `close` |
 | `errors.ts` | `AtomicError` and the closed code list; retryability is false whenever side effects may have happened |
 | `contracts/` | zod contracts for every wrapped JSON output, the stderr diagnostic forms, text parsers, version gate, hook verb tables |
-| `client-runner.ts` | Capability admission before a command reaches the transport, repository-relative path guard |
+| `client-runner.ts` | Capability admission and version gate before a command reaches the transport, outcome-to-error mapping, repository-relative path guard |
 | `capabilities.ts` | Read-only help and isolated dry probes, shared per executable path and version |
 | `transport.ts` | Single command execution port; the default CLI transport maps bounded process outcomes to typed errors |
 | `recording-port.ts`, `recording-local.ts`, `recording-guard.ts` | Durable admission and flush contracts, direct host and repository mutation guard |
 | `repository-locator.ts`, `environment.ts` | Marker walk and explicit child environment |
-| `client*.ts` | Typed command groups (vcs, query, vault, intent, agent) assembled by `createAtomicClient` |
-| `client-runner.ts` | The single argv executor: outcome-to-error mapping, version gate for mutations, repository-relative path guard |
 | `client*.ts` | Typed command groups (vcs, op, query, vault, intent, agent) assembled by `createAtomicClient` |
 | `executable.ts` | Executable resolution: `binary_path`, else PATH without empty, relative or repository-internal segments |
 | `probe.ts` | `probeAtomic`: `disabled`, `unauthorized`, `ready` or `unavailable` with a typed error |
 | `context.ts` | Validated reference retrieval, session diagnostics and repository-wide cache invalidation |
 | `recording*.ts` | Owner selection, native-hook admission, serialized dispatch through the adapter's checkout lock, and shutdown handoff |
-| `workspace*.ts` | Private descriptors, operation journal, ownership verification, managed lifecycle and conservative cleanup |
-| `mutation-lock.ts`, `promotion.ts` | Canonical repository exclusion and the triage-gated insertion transaction |
+| `workspace*.ts` | Private descriptors, operation journal, ownership verification, managed lifecycle, transient lease-renew retries, and conservative sweep (including stale `omo-run-*` / `omo-remediate-*` views) |
+| `mutation-lock.ts`, `promotion.ts`, `run-promotion.ts` | Canonical repository exclusion, triage-gated insertion, and SHACL-gated run-view promotion with structured violations |
 | `operation-input.ts`, `operations.ts`, `intent-workflow.ts` | Strict semantic tool inputs and vault workflows |
 | `op-guard.ts`, `op-ledger.ts`, `op-operations.ts` | `atomic_op`: session ownership of journal operations, the foreign-operation refusal, and the undo and restore sequences |
 | `op-transaction.ts` | Pre-op markers around batch rewrites: automatic restore of a failed batch and one-step undo of an unrecorded one |

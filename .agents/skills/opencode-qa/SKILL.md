@@ -62,6 +62,7 @@ sandbox, free port, server start/stop, and an EXIT-trap cleanup). It requires
 | Prove a hook / action / event fired | B | `scripts/sse-hook-probe.sh` | `references/events-hooks.md` |
 | Prove serve-topology wake runner-split (reproduced/fixed) | B | `scripts/serve-wake-split-probe.sh --expect reproduced\|fixed --evidence-dir DIR` (self-test: `--self-test`; fake LLM: `scripts/lib/fake-openai-server.mjs`) | `references/events-hooks.md` |
 | Smoke-test the TUI | C | `scripts/tui-smoke.sh` | `references/tui-tmux.md` |
+| Verify Atomic integration (doctor + live broker/CLI) | A/B | `bunx oh-my-openagent doctor --json` inside isolated `XDG_*` + disposable `HOME` + `OMO_ATOMIC_BROKER_DIR` | `docs/reference/atomic.md` |
 | Write/run a test in the opencode source | - | (bun test) | `references/testing-harness.md` |
 | Drive opencode from a Bun/TS script | - | (SDK) | `references/sdk.md` |
 
