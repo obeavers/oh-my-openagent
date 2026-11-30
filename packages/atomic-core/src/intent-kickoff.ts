@@ -15,9 +15,13 @@ type SessionBinding = {
 }
 
 /** Keep completed bindings outside the checkout: draft views and child processes share the lead receipt. */
-export function intentKickoffReceipts(harness: "opencode" | "senpi", repository: string) {
+export function intentKickoffReceipts(
+  harness: "opencode" | "senpi",
+  repository: string,
+  env: NodeJS.ProcessEnv = process.env,
+) {
   const dir = join(
-    process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
+    env.XDG_STATE_HOME || join(env.HOME || env.USERPROFILE || homedir(), ".local", "state"),
     "oh-my-openagent",
     "atomic",
     "kickoff",
@@ -100,6 +104,8 @@ export function createIntentKickoff(
       const existing = bindings.get(sessionId)
       if (existing) return existing
       const binding = bind(sessionId, title, resolve).catch((error: unknown) => {
+        const retryable = !(error instanceof AtomicError) || error.retryable
+        if (retryable && bindings.get(sessionId) === binding) bindings.delete(sessionId)
         warn(sessionId, error instanceof AtomicError ? error.code : "unexpected_error")
         return undefined
       })

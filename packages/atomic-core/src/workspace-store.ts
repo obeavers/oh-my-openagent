@@ -5,8 +5,18 @@ import { join } from "node:path"
 import { AtomicWorkspaceDescriptorSchema, type AtomicWorkspaceDescriptor, workspaceId } from "./workspace-descriptor"
 import { absent, directory, sandboxCwd, workspaceError, workspaceRoots } from "./workspace-paths"
 
+export const READ_FILE_FLAGS =
+  constants.O_RDONLY |
+  (process.platform === "win32" ? 0 : (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+
+export async function syncDirectory(dir: string): Promise<void> {
+  if (process.platform === "win32") return
+  await using parent = await open(dir, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  await parent.sync()
+}
+
 export async function readWorkspaceFile(path: string): Promise<string> {
-  await using file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  await using file = await open(path, READ_FILE_FLAGS)
   const stat = await file.stat()
   if (!stat.isFile() || stat.nlink !== 1 || stat.size > 8 * 1024 * 1024) {
     throw workspaceError("unsafe_path", "workspace metadata", "Invalid workspace metadata file.")
@@ -24,8 +34,7 @@ export async function writeDurable(path: string, data: unknown) {
       await file.sync()
     }
     await rename(temporary, path)
-    await using parent = await open(dir, constants.O_RDONLY | constants.O_NOFOLLOW)
-    await parent.sync()
+    await syncDirectory(dir)
   } finally {
     try {
       await unlink(temporary)

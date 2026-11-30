@@ -25,22 +25,33 @@ export async function previewOverlap(
     base = join(store.roots.sandboxes, view),
     cwd = join(base, "tree")
   let created = false,
-    keep = false
+    keep = false,
+    primaryError: unknown
   try {
     await mkdir(base, { mode: 0o700 })
     await commands.sandboxCreate({ cwd: item.repository_root, view, source: target.view, destination: cwd })
     created = true
     await verifyFork()
   } catch (error) {
+    primaryError = error
     keep = error instanceof RunMergeConflict && error.checkout === cwd
     throw error
   } finally {
     if (!keep) {
-      if (created) {
-        await commands.discardSandboxView({ cwd, view: target.view })
-        await commands.viewDelete({ cwd: item.repository_root, view })
+      let cleanupError: unknown
+      const runCleanup = async (step: () => Promise<unknown>) => {
+        try {
+          await step()
+        } catch (error) {
+          cleanupError ??= error
+        }
       }
-      await rm(base, { recursive: true, force: true })
+      if (created) {
+        await runCleanup(() => commands.discardSandboxView({ cwd, view: target.view }))
+        await runCleanup(() => commands.viewDelete({ cwd: item.repository_root, view }))
+      }
+      await runCleanup(() => rm(base, { recursive: true, force: true }))
+      if (primaryError === undefined && cleanupError !== undefined) throw cleanupError
     }
   }
   async function verifyFork() {

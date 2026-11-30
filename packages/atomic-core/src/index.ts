@@ -100,7 +100,13 @@ export type { AtomicSandboxPointer } from "./contracts/sandbox"
 export type { AtomicWorkspaceRequest } from "./workspace-allocation"
 export type { AtomicWorkspaceAdoption, AtomicWorkspaceAdoptionResult } from "./workspace-adoption"
 export { AtomicWorkspaceDescriptorSchema, type AtomicWorkspaceDescriptor } from "./workspace-descriptor"
-export type { AtomicCleanupResult } from "./workspace-sweep"
+export { sweepRunArtifacts, type AtomicCleanupResult, type RunArtifactSweepResult } from "./workspace-sweep"
+export {
+  finishRunViewDetailed,
+  type RunCompletion,
+  type RunPromotionResult,
+  type RunPromotionStatus,
+} from "./run-promotion"
 export {
   AtomicCompletionBlocked,
   atomicCompletionOverrideCommand,

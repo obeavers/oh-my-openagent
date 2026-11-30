@@ -78,8 +78,10 @@ type HookCapability = `hook:${AtomicHookAgent}:${AtomicHookVerb<AtomicHookAgent>
 export type AtomicCapability = keyof typeof helpProbes | DiagnosticCapability | HookCapability
 type CapabilityTable = ReadonlyArray<readonly [DiagnosticCapability, boolean]>
 type ProbeResult = boolean | undefined
+type CachedProbe = { readonly promise: Promise<ProbeResult>; expiresAt?: number }
 
-const results = new Map<string, Promise<ProbeResult>>()
+const DEFAULT_NEGATIVE_CACHE_TTL_MS = 30_000
+const results = new Map<string, CachedProbe>()
 
 function usageMatches(stdout: string, path: string): boolean {
   return stdout
@@ -121,7 +123,13 @@ async function companionDaemon(executable: string): Promise<string | undefined> 
   }
 }
 
-export function createAtomicCapabilityProbe(binding: AtomicProcessBinding, version: AtomicVersion) {
+export function createAtomicCapabilityProbe(
+  binding: AtomicProcessBinding,
+  version: AtomicVersion,
+  options?: { readonly now?: () => number; readonly negativeTtlMs?: number },
+) {
+  const now = options?.now ?? (() => Date.now())
+  const negativeTtlMs = options?.negativeTtlMs ?? DEFAULT_NEGATIVE_CACHE_TTL_MS
   async function probe(name: AtomicCapability): Promise<ProbeResult> {
     return inAtomicCapabilitySandbox(binding.environment, async (cwd, environment) => {
       const spawn = (args: readonly string[], stdin?: string, executable = binding.executable) =>
@@ -172,13 +180,23 @@ export function createAtomicCapabilityProbe(binding: AtomicProcessBinding, versi
   function supports(name: AtomicCapability): Promise<ProbeResult> {
     const key = JSON.stringify([binding.executable, version.text, name])
     const cached = results.get(key)
-    if (cached !== undefined) return cached
-    const pending = probe(name).catch((error: unknown) => {
-      results.delete(key)
-      throw error
-    })
-    results.set(key, pending)
-    return pending
+    if (cached !== undefined && (cached.expiresAt === undefined || cached.expiresAt > now())) return cached.promise
+    const entry: CachedProbe = {
+      promise: probe(name).then(
+        (result) => {
+          if (result !== true && results.get(key) === entry) {
+            entry.expiresAt = now() + negativeTtlMs
+          }
+          return result
+        },
+        (error: unknown) => {
+          if (results.get(key) === entry) results.delete(key)
+          throw error
+        },
+      ),
+    }
+    results.set(key, entry)
+    return entry.promise
   }
 
   async function table(): Promise<CapabilityTable> {

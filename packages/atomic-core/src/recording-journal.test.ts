@@ -80,9 +80,9 @@ test("restart never replays an uncertain head and replays its followers in order
 
 test("atomicRecordingJournalPath derives state path from supplied environment rather than global process.env", () => {
   expect(atomicRecordingJournalPath("opencode", { HOME: "/tmp/custom-home" })).toBe(
-    "/tmp/custom-home/.local/state/oh-my-openagent/atomic/recording/opencode.sqlite",
+    join("/tmp/custom-home", ".local", "state", "oh-my-openagent", "atomic", "recording", "opencode.sqlite"),
   )
   expect(atomicRecordingJournalPath("pi", { HOME: "/tmp/h", XDG_STATE_HOME: "/tmp/xdg-state" })).toBe(
-    "/tmp/xdg-state/oh-my-openagent/atomic/recording/senpi.sqlite",
+    join("/tmp/xdg-state", "oh-my-openagent", "atomic", "recording", "senpi.sqlite"),
   )
 })

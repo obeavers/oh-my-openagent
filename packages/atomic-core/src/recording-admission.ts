@@ -13,15 +13,20 @@ import {
   type AtomicRecordingEvent,
   type AtomicRecordingAdmission,
 } from "./recording-session"
+const DEFAULT_MAX_RETAINED_ADMISSIONS = 2048
+
 export function durableAdmission(access: {
   lane: (s: RecordingKey) => Lane | undefined
   open: (s: AtomicRecordingSession) => boolean
   start: (lane: Lane) => void
   closing: () => boolean
   transitions?: RecordingTransitions
+  maxRetainedAdmissions?: number
 }) {
   const { open, start } = access
+  const maxRetainedAdmissions = access.maxRetainedAdmissions ?? DEFAULT_MAX_RETAINED_ADMISSIONS
   const admissions = new Map<string, Promise<AtomicRecordingAdmission>>()
+  const settledAdmissions = new Set<string>()
   const tails = new Map<string, Promise<unknown>>()
   function record(
     session: AtomicRecordingSession,
@@ -52,9 +57,19 @@ export function durableAdmission(access: {
     })
     admissions.set(eventId, next)
     const tail = next.then(
-      () => {},
+      () => {
+        settledAdmissions.add(eventId)
+        if (settledAdmissions.size > maxRetainedAdmissions) {
+          for (const oldId of settledAdmissions) {
+            settledAdmissions.delete(oldId)
+            admissions.delete(oldId)
+            if (settledAdmissions.size <= maxRetainedAdmissions) break
+          }
+        }
+      },
       () => {
         admissions.delete(eventId)
+        settledAdmissions.delete(eventId)
       },
     )
     tails.set(key, tail)
@@ -105,16 +120,26 @@ export function durableAdmission(access: {
     const key = JSON.stringify([session.repository, session.sessionId])
     let timer: ReturnType<typeof setTimeout> | undefined
     let finish: (() => void) | undefined
+    let expired = false
     try {
       await Promise.race([
         (async () => {
           await tails.get(key)
+          if (!expired && !signal?.aborted && !access.closing() && timeoutMs > 0) {
+            const lane = access.lane(session)
+            if (lane !== undefined && lane.current.session.generation === session.generation && lane.queue.length > 0) {
+              start(lane)
+            }
+          }
           await access.lane(session)?.worker
         })(),
         new Promise<void>((resolve) => {
-          finish = resolve
-          timer = setTimeout(resolve, timeoutMs)
-          if (signal?.aborted) resolve()
+          finish = () => {
+            expired = true
+            resolve()
+          }
+          timer = setTimeout(finish, Math.max(0, timeoutMs))
+          if (signal?.aborted) finish()
           else signal?.addEventListener("abort", finish, { once: true })
         }),
       ])
