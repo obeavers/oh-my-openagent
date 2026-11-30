@@ -179,6 +179,7 @@
     "packages/daemon-core/bunfig.toml",
     "packages/daemon-core/package.json",
     "packages/daemon-core/src/auth-envelope.ts",
+    "packages/daemon-core/src/dead-socket.ts",
     "packages/daemon-core/src/endpoint-paths.ts",
     "packages/daemon-core/src/ensure-running.ts",
     "packages/daemon-core/src/file-lock.ts",

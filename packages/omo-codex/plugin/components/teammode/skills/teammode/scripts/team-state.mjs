@@ -500,16 +500,10 @@ export async function assertSafeTeamDir(cwd, sessionId) {
 
 export async function readTeam(dir) {
   const team = validateTeam(JSON.parse(await readFile(join(dir, "team.json"), "utf8")))
-  for (const member of team.members) {
-    if (member.workspace) {
-      await workspaceCommand(dir, {
-        operation: "validate",
-        team: team.teamId,
-        member: member.id,
-        descriptor: member.workspace,
-      })
-    }
-  }
+  const members = team.members
+    .filter((member) => member.workspace)
+    .map((member) => ({ member: member.id, descriptor: member.workspace }))
+  if (members.length > 0) await workspaceCommand(dir, { operation: "validate", team: team.teamId, members })
   return team
 }
 

@@ -677,17 +677,20 @@ class TaskManagerImpl implements TaskManager {
     if (this.#isolation.isolates(spec)) {
       const prepared = await this.#isolation.prepare(spec, claimed.task_id)
       if (!prepared.ok) {
-        return this.#failSpawn({
-          claimed,
-          registration,
-          spec,
-          executionMode,
-          lease,
-          error_message: `isolation_unavailable: ${prepared.reason}`,
-          failure_kind: "isolation_unavailable",
-        })
+        if (!("fallbackToUnisolated" in prepared && prepared.fallbackToUnisolated)) {
+          return this.#failSpawn({
+            claimed,
+            registration,
+            spec,
+            executionMode,
+            lease,
+            error_message: `isolation_unavailable: ${prepared.reason}`,
+            failure_kind: "isolation_unavailable",
+          })
+        }
+      } else {
+        isolation = prepared
       }
-      isolation = prepared
     }
     try {
       const renamedRecord: TaskRecord =
@@ -878,7 +881,7 @@ class TaskManagerImpl implements TaskManager {
     expectedChildren: number,
   ): Promise<string | undefined> {
     const atomic = this.#options.atomicWorkspace
-    if (!atomic?.settings.enabled || !atomic.settings[kind]) return undefined
+    if (!atomic?.settings.enabled || !atomic.settings[kind] || expectedChildren <= 0) return undefined
     const source = await atomic.resolveSource(this.#options.cwd, sessionId)
     return atomic.service.createRun({
       cwd: source.cwd,
@@ -894,10 +897,17 @@ class TaskManagerImpl implements TaskManager {
     readonly sessionId: string
     readonly runId: string
     readonly workspaces: readonly string[]
+    readonly kind?: "tasks" | "teams"
   }) {
     const atomic = this.#options.atomicWorkspace
-    if (!atomic?.settings.enabled || !atomic.settings.tasks) throw new Error("The Atomic run service is unavailable.")
-    return atomic.service.finishRun(run)
+    if (!atomic?.settings.enabled || !atomic.settings[run.kind ?? "tasks"]) {
+      throw new Error("The Atomic run service is unavailable.")
+    }
+    return atomic.service.finishRun({
+      sessionId: run.sessionId,
+      runId: run.runId,
+      workspaces: run.workspaces,
+    })
   }
 
   recoverAtomicCompletion(record: TaskRecord): Promise<TaskRecord> {
@@ -914,9 +924,15 @@ class TaskManagerImpl implements TaskManager {
   async endTeamWorkspace(taskId: string): Promise<void> {
     const current = this.#tryLoad(taskId)
     if (!current?.workspace) return
+    const healthyCancelled =
+      current.status === "cancelled" &&
+      current.started_at !== undefined &&
+      current.failure_kind === undefined &&
+      current.killed !== true &&
+      !current.error_message?.endsWith(" create rollback")
     await this.#isolation.settle(
       taskId,
-      current.status === "completed",
+      current.status === "completed" || healthyCancelled,
       async () => {
         const destruction = this.#options.destruction
         if (destruction === undefined) throw new Error("Member destruction is unavailable.")

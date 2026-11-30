@@ -7,11 +7,14 @@ import { createAtomicWhyInjector } from "./why-injector"
 const change = AtomicChangeSchema.parse(JSON.parse(readFixture("change-json.txt")))
 const edit = { repository: "/tmp", cwd: "/tmp", tool: "edit", input: { path: "example.ts" } }
 
-function setup(blame?: Parameters<typeof createAtomicWhyInjector>[0]["client"]["blame"]) {
+function setup(
+  blame?: Parameters<typeof createAtomicWhyInjector>[0]["client"]["blame"],
+  timeoutMs = blame === undefined ? 1500 : 5,
+) {
   const warnings: string[] = []
   const changes: string[] = []
   const injector = createAtomicWhyInjector({
-    timeoutMs: blame === undefined ? 1500 : 5,
+    timeoutMs,
     vaultBudget: 0,
     warn: (code) => {
       warnings.push(code)
@@ -88,4 +91,22 @@ test("#given a stalled reader #when the edit deadline expires #then no card is d
   expect(cards).toEqual([undefined, undefined])
   expect(signals.map((signal) => signal.aborted)).toEqual([true, true])
   expect(warnings).toEqual(["timeout"])
+})
+
+test("#given a failed fetch #when the same file is edited again #then the card is fetched on the retry", async () => {
+  // given
+  let calls = 0
+  const { injector } = setup(async () => {
+    calls += 1
+    if (calls === 1) throw new Error("reader unavailable")
+    return [{ hash: change.hash, author: "QA", date: "2026-11-29", line: 1, reportedLine: 1, text: "fixture" }]
+  }, 1500)
+
+  // when
+  const failed = await injector.before({ ...edit, sessionId: "one" })
+  const retried = await injector.before({ ...edit, sessionId: "one" })
+
+  // then
+  expect(failed).toBeUndefined()
+  expect(retried).toContain("<atomic-why>")
 })

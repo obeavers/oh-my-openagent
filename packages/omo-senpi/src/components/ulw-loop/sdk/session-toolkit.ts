@@ -131,9 +131,9 @@ export const agentToolkit: SessionAgentToolkit = {
       return { ...response, result: { ...response.result, binding: bindingOf(context), driver } }
     }),
   createGoals: (args) =>
-    globalThis.omoCreateLoopPlan
-      ? globalThis.omoCreateLoopPlan(args)
-      : invoke("create-goals", (toolkit) => toolkit.createGoals(args)),
+    invoke("create-goals", (toolkit) =>
+      globalThis.omoCreateLoopPlan ? globalThis.omoCreateLoopPlan(args) : toolkit.createGoals(args),
+    ),
   completeGoals: (args) => invoke("complete-goals", (toolkit) => toolkit.completeGoals(args)),
   criteria: (args) => invoke("criteria", (toolkit) => toolkit.criteria(args)),
   recordEvidence: (args) => invoke("record-evidence", (toolkit) => toolkit.recordEvidence(args)),

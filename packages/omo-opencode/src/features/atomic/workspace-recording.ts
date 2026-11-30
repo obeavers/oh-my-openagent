@@ -30,6 +30,7 @@ export function takeWorkspaceBootstrap(sessionId: string, text: readonly string[
 function createLane(port: AtomicRecordingPort, session: AtomicRecordingSession, workspaceId: string) {
   return {
     workspaceId,
+    session,
     enqueue: (event: AtomicRecordingEvent) => port.record(session, event),
     async drain({ timeoutMs }: { readonly timeoutMs: number }): Promise<DrainReceipt> {
       const end = performance.now() + timeoutMs
@@ -89,6 +90,8 @@ export function bindWorkspaceRecording(
         session.sessionId,
       )
       lanes.delete(session.sessionId)
+      if (workspace.run_id) await service.integrate(workspace.workspace_id)
+      else if (runtime.settings.isolation.promotion === "on_success") await service.promote(workspace.workspace_id)
     },
   }
   lanes.set(session.sessionId, lane)

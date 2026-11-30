@@ -19,6 +19,14 @@ import { atomicPublicationDetails } from "./atomic-publication-details"
 
 const name = "Atomic"
 const run = promisify(execFile)
+const STEP_TIMEOUT_MS = 5000
+
+export type AtomicDoctorDeps = {
+  readonly cwd?: string
+  readonly policy?: ReturnType<typeof loadOmoOpenCodeConfigChain>["atomic"]
+  readonly probe?: typeof probeAtomic
+  readonly stepTimeoutMs?: number
+}
 
 function gitDisplacementDetail(displacement: AtomicGitDisplacement): string {
   return displacement.active
@@ -58,9 +66,11 @@ async function gitAdoption(cwd: string, untracked: Set<string>): Promise<string[
   }
 }
 
-export async function checkAtomic(): Promise<CheckResult> {
-  const cwd = process.cwd()
-  const { atomic: policy } = loadOmoOpenCodeConfigChain(cwd)
+export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckResult> {
+  const cwd = deps.cwd ?? process.cwd()
+  const policy = deps.policy ?? loadOmoOpenCodeConfigChain(cwd).atomic
+  // Each Atomic call gets its own budget, so a slow probe cannot starve the checks after it.
+  const budget = () => AbortSignal.timeout(deps.stepTimeoutMs ?? STEP_TIMEOUT_MS)
   if (!policy.authorized) {
     return { name, status: "skip", message: "Atomic is not enabled in the user configuration.", issues: [] }
   }
@@ -68,8 +78,7 @@ export async function checkAtomic(): Promise<CheckResult> {
   const authorization = `Authorization: ${policy.authorization_source ?? "user configuration"}`
   const bridgeEnabled = policy.settings.git_bridge.enabled
   const bridge = `Git causal bridge: ${bridgeEnabled ? "enabled (user opt-in)" : "disabled"}`
-  const signal = AbortSignal.timeout(5000)
-  const ready = await probeAtomic({ cwd, policy, signal, ...atomicProcessOptions() })
+  const ready = await (deps.probe ?? probeAtomic)({ cwd, policy, signal: budget(), ...atomicProcessOptions() })
   if (ready.kind !== "ready") {
     const error =
       ready.kind === "unavailable"
@@ -121,7 +130,7 @@ export async function checkAtomic(): Promise<CheckResult> {
     [owner === "unavailable", "recording_owner_unknown", "The recorder inventory is ambiguous."],
   ] as const)
     if (condition) issues.push({ title, description, severity: "warning" })
-  const status = await ready.client.status({ cwd, signal }).catch((error: unknown) => {
+  const status = await ready.client.status({ cwd, signal: budget() }).catch((error: unknown) => {
     if (!(error instanceof AtomicError)) throw error
     issues.push({ title: error.code, description: error.recovery, severity: "warning" })
     return undefined
@@ -144,10 +153,10 @@ export async function checkAtomic(): Promise<CheckResult> {
       description: `${recording.unresolved} Atomic recording entries remain in the journals. Run doctor --verbose for details.`,
       severity: "warning",
     })
-  const publication = await atomicPublicationDetails(ready.client, { cwd: ready.repositoryRoot, signal })
+  const publication = await atomicPublicationDetails(ready.client, { cwd: ready.repositoryRoot, signal: budget() })
   if (publication.issue !== undefined) issues.push(publication.issue)
   const bridgeVerification = bridgeEnabled
-    ? await ready.client.gitShimVerify({ cwd: ready.repositoryRoot, signal }).then(
+    ? await ready.client.gitShimVerify({ cwd: ready.repositoryRoot, signal: budget() }).then(
         () => "Git bridge verification: Git HEAD matches the current Atomic view.",
         (error: unknown) => {
           if (!(error instanceof AtomicError)) throw error
@@ -160,7 +169,7 @@ export async function checkAtomic(): Promise<CheckResult> {
     repository: ready.repositoryRoot,
     view: status?.view ?? ready.currentView,
     mutationRefusal: atomicMutationRefusal(ready, process.platform),
-    signal,
+    signal: budget(),
   })
   return {
     name,
@@ -179,7 +188,7 @@ export async function checkAtomic(): Promise<CheckResult> {
       `Recording owner (local configuration): ${owner}`,
       `Index stale: ${status?.needs_reindex ?? "unknown"}`,
       `Platform: ${process.platform}`,
-      ...(await atomicCapabilityDetails(ready.client)),
+      ...(await atomicCapabilityDetails(ready.client, budget())),
       ...publication.details,
       "Recording attribution in a shared checkout is approximate.",
       ...broker.details,

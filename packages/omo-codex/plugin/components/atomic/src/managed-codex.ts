@@ -25,6 +25,7 @@ const verbs = new Map([
   ["userPromptSubmit", "user-prompt-submit"],
   ["preToolUse", "pre-tool-use"],
   ["postToolUse", "post-tool-use"],
+  ["postCompact", "post-compact"],
   ["stop", "stop"],
   ["sessionEnd", "session-end"],
 ])
@@ -35,6 +36,8 @@ const wire = z.looseObject({
   error: z.unknown().optional(),
   params: z.unknown().optional(),
 })
+const rpcError = z.object({ code: z.number(), message: z.string() })
+type Reply = { readonly result: unknown; readonly error: unknown }
 const completion = z.object({ threadId: z.uuid(), turn: z.object({ id: z.uuid(), status: z.literal("completed") }) })
 const hookEvent = z.object({
   threadId: z.uuid(),
@@ -50,7 +53,7 @@ export function capability(message: string) {
   })
 }
 
-function checkRecorder(value: unknown, cwd: string, bundle: string, requireOwn: boolean) {
+export function checkRecorder(value: unknown, cwd: string, bundle: string, requireOwn: boolean) {
   const parsed = inventory.safeParse(value)
   const entry = parsed.success ? parsed.data.data[0] : undefined
   if (!entry || entry.cwd !== cwd || entry.errors.length > 0)
@@ -79,7 +82,10 @@ function checkRecorder(value: unknown, cwd: string, bundle: string, requireOwn: 
       throw capability("An external Atomic recorder is visible; Codex Atomic isolation is unavailable.")
     }
   }
-  if (requireOwn && [...verbs.keys()].some((event) => event !== "sessionEnd" && !own.has(event))) {
+  if (
+    requireOwn &&
+    [...verbs.keys()].some((event) => event !== "sessionEnd" && event !== "postCompact" && !own.has(event))
+  ) {
     throw capability("The required OmO Atomic hooks are not all active and trusted.")
   }
 }
@@ -99,7 +105,7 @@ export function startManagedCodex({ cwd, nonce, bundle }: { cwd: string; nonce: 
   })
   const exited = new Promise<void>((resolve) => child.once("close", () => resolve()))
   let nextId = 0
-  const pending = new Map<number, (value: unknown) => void>()
+  const pending = new Map<number, (value: Reply) => void>()
   const events: { event: string; status: string; method: string; turn: string | null | undefined }[] = []
   let receiveTurn: ((value: unknown) => void) | undefined
   const reader = createInterface({ input: child.stdout })
@@ -108,11 +114,11 @@ export function startManagedCodex({ cwd, nonce, bundle }: { cwd: string; nonce: 
     try {
       const message = wire.safeParse(JSON.parse(line))
       if (!message.success) return
-      const { id, method, result, params } = message.data
+      const { id, method, result, error, params } = message.data
       if (id !== undefined && method) {
         send({ id, error: { code: -32601, message: "Managed members do not service interactive requests" } })
       } else if (id !== undefined) {
-        pending.get(id)?.(result)
+        pending.get(id)?.({ result, error })
       } else if (method === "turn/completed") {
         receiveTurn?.(params)
       } else if (method === "hook/started" || method === "hook/completed") {
@@ -159,14 +165,22 @@ export function startManagedCodex({ cwd, nonce, bundle }: { cwd: string; nonce: 
     const id = ++nextId
     try {
       const reply = await bounded(
-        new Promise<unknown>((resolve) => {
+        new Promise<Reply>((resolve) => {
           pending.set(id, resolve)
           send({ id, method, params })
         }),
         15000,
       )
-      if (reply === undefined) throw capability(`The local Codex app-server rejected ${method}.`)
-      return reply
+      if (reply.error !== undefined) {
+        const detail = rpcError.safeParse(reply.error)
+        throw capability(
+          detail.success
+            ? `The local Codex app-server rejected ${method}: ${detail.data.code} ${detail.data.message}`
+            : `The local Codex app-server rejected ${method}: ${JSON.stringify(reply.error).slice(0, 512)}`,
+        )
+      }
+      if (reply.result === undefined) throw capability(`The local Codex app-server rejected ${method}.`)
+      return reply.result
     } finally {
       pending.delete(id)
     }

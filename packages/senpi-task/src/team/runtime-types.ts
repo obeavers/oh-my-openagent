@@ -44,6 +44,12 @@ export type TeamRuntimeManagerPort = {
     kind: "tasks" | "teams",
     expectedChildren: number,
   ): Promise<string | undefined>
+  finishAtomicRun?(run: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly workspaces: readonly string[]
+    readonly kind?: "tasks" | "teams"
+  }): Promise<unknown>
   atomicTeamIsolation?(sessionId: string): Promise<boolean>
   endTeamWorkspace?(taskId: string): Promise<void>
   whenLaunched?(taskId: string): Promise<void>
@@ -102,7 +108,7 @@ export type CreateTeamResult = {
 }
 
 export type DeleteTeamDeps = {
-  readonly manager: Pick<TeamRuntimeManagerPort, "cancelTask" | "get" | "endTeamWorkspace">
+  readonly manager: Pick<TeamRuntimeManagerPort, "cancelTask" | "get" | "endTeamWorkspace" | "finishAtomicRun">
   // Lifecycle single-writer destruction port. Team deletion routes terminal-resident members
   // through it directly because terminal `cancelTask` is an intentional noop (completed residents
   // stay revivable outside deletion).

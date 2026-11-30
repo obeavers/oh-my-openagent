@@ -72,9 +72,9 @@ export async function locateLibatomic(input: {
     return unavailable(
       `libatomic targets ${manifest.platform}-${manifest.arch}; this process runs ${input.host.platform}-${input.host.arch}`,
     )
-  if (manifest.nodeApiVersion > input.host.nodeApiVersion)
+  if (!(input.host.nodeApiVersion >= manifest.nodeApiVersion))
     return unavailable(
-      `libatomic needs Node-API ${manifest.nodeApiVersion}; this runtime provides ${input.host.nodeApiVersion}`,
+      `libatomic needs Node-API ${manifest.nodeApiVersion}; this runtime provides ${Number.isFinite(input.host.nodeApiVersion) ? input.host.nodeApiVersion : "none"}`,
     )
   if (basename(manifest.library) !== manifest.library)
     return unavailable(`${MANIFEST_NAME} names a library outside ${runtime}`)

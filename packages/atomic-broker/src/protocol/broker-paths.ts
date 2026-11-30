@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
-import { realpath } from "node:fs/promises"
-import { isAbsolute, join, relative, resolve, sep, dirname, basename } from "node:path"
+import { lstat, realpath } from "node:fs/promises"
+import { isAbsolute, join, relative, resolve, sep, dirname, basename, parse } from "node:path"
 import { AtomicError, atomicHome } from "@oh-my-opencode/atomic-core"
 import { daemonEndpointPaths } from "@oh-my-opencode/daemon-core"
 const inside = (base: string, path: string) => {
@@ -16,6 +16,26 @@ async function physical(path: string): Promise<string> {
     return join(await physical(dirname(path)), basename(path))
   }
 }
+async function untrustedSymlink(path: string): Promise<boolean> {
+  const uid = process.getuid?.()
+  const { root } = parse(path)
+  let current = root
+  const parts = path.slice(root.length).split(sep).filter(Boolean)
+  for (const [index, part] of parts.entries()) {
+    current = join(current, part)
+    let info
+    try {
+      info = await lstat(current)
+    } catch (e) {
+      if (e instanceof Error && "code" in e && e.code === "ENOENT") return false
+      throw e
+    }
+    if (!info.isSymbolicLink()) continue
+    if (index === parts.length - 1) return true
+    if (uid !== undefined && info.uid !== 0 && info.uid !== uid) return true
+  }
+  return false
+}
 export async function brokerPaths(input: {
   repository: string
   binaryPath?: string
@@ -30,7 +50,7 @@ export async function brokerPaths(input: {
   if (!isAbsolute(base)) throw unsafe()
   const canonical = await physical(resolve(base))
   if (
-    canonical !== resolve(base) ||
+    (await untrustedSymlink(resolve(base))) ||
     repository === home ||
     inside(canonical, repository) ||
     inside(repository, canonical)

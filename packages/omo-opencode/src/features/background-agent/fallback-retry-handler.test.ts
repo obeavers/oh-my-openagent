@@ -147,6 +147,18 @@ describe("tryFallbackRetry", () => {
       expect(retry.input.prompt).toBe("test prompt")
     })
 
+    test("discards the superseded attempt's Atomic workspace once before queueing the retry", async () => {
+      // given
+      const discard = mock(async () => {})
+      const args = createDefaultArgs({ atomicDiscard: discard })
+      // when
+      await tryFallbackRetry(args)
+      // then
+      expect(discard).toHaveBeenCalledTimes(1)
+      expect(args.task.atomicDiscard).toBeUndefined()
+      expect([...args.queuesByKey.values()].flat()).toHaveLength(1)
+    })
+
     test("returns true and enqueues retry", async () => {
       const args = createDefaultArgs()
 

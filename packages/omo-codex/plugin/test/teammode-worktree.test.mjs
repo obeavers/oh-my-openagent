@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import test from "node:test"
 
 import {
@@ -395,6 +395,49 @@ test("#given installed team scripts without the Atomic runtime #when a member re
     assert.match(refused.stderr, /Atomic runtime bundle is missing/)
     assert.equal(readFileSync(teamJsonPath(root, "missing"), "utf8"), before)
     assert.deepEqual(worktreeBranches(root), ["main"])
+  } finally {
+    cleanupTeamRoot(root)
+  }
+})
+
+test("#given several Atomic members #when team state is read #then their ownership is validated in one Atomic call", async () => {
+  const root = createTeamRoot("omo-atomic-batch-validate-")
+  try {
+    // given
+    bootstrapTeam(root, "batch")
+    const plugin = join(root, "plugin")
+    const scripts = join(plugin, "skills", "teammode", "scripts")
+    cpSync(fileURLToPath(new URL("../components/teammode/skills/teammode/scripts", import.meta.url)), scripts, {
+      recursive: true,
+    })
+    const atomic = join(plugin, "components", "atomic", "dist")
+    mkdirSync(atomic, { recursive: true })
+    const calls = join(atomic, "calls.log")
+    writeFileSync(
+      join(atomic, "cli.js"),
+      `require("node:fs").appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n")\nprocess.stdout.write('{"ok":true,"result":null}\\n')\n`,
+    )
+    const state = readTeamJson(root, "batch")
+    for (const member of state.members) {
+      member.cwd = join(root, "sandboxes", member.id)
+      member.workspace = { provider: "atomic", schema_version: 1, sandbox_dir: member.cwd }
+    }
+    writeFileSync(teamJsonPath(root, "batch"), JSON.stringify(state))
+    const { readTeam } = await import(pathToFileURL(join(scripts, "team-state.mjs")).href)
+
+    // when
+    const team = await readTeam(teamDir(root, "batch"))
+
+    // then
+    assert.equal(team.members.length, 2)
+    const invocations = readFileSync(calls, "utf8").trim().split("\n")
+    assert.equal(invocations.length, 1)
+    const request = JSON.parse(invocations[0].slice("workspace --input-json ".length))
+    assert.equal(request.operation, "validate")
+    assert.deepEqual(
+      request.members.map((entry) => entry.member),
+      state.members.map((member) => member.id),
+    )
   } finally {
     cleanupTeamRoot(root)
   }

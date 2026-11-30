@@ -203,6 +203,39 @@ test("#given bundled LSP hook CLI in installed layout #when diagnostics run #the
   }
 })
 
+test("#given bundled ulw-loop CLI beside the Atomic component #when create-goals runs #then it kicks off the plan intent through the sibling", () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "omo-codex-ulw-atomic-"))
+  try {
+    // given
+    const ulwDist = join(tempRoot, "components", "ulw-loop", "dist")
+    const atomicDist = join(tempRoot, "components", "atomic", "dist")
+    const repo = join(tempRoot, "repo")
+    for (const dir of [ulwDist, atomicDist, repo]) mkdirSync(dir, { recursive: true })
+    writeFileSync(join(tempRoot, "package.json"), JSON.stringify({ type: "module" }))
+    writeFileSync(join(ulwDist, "cli.js"), readFileSync(componentCliPath("ulw-loop"), "utf8"))
+    cpSync(join(root, "components", "ulw-loop", "directive.md"), join(ulwDist, "..", "directive.md"))
+    const calls = join(tempRoot, "atomic-calls.log")
+    writeFileSync(
+      join(atomicDist, "cli.js"),
+      `import { appendFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(calls)}, process.argv.slice(2, 6).join(" ") + "\\n")\nprocess.stdout.write('{"ok":true,"result":{"intent":"fixture-intent"}}\\n')\n`,
+    )
+
+    // when
+    const result = spawnSync(
+      process.execPath,
+      [join(ulwDist, "cli.js"), "create-goals", "--session-id", "S1", "--brief", "Ship the fixture", "--json"],
+      { cwd: repo, encoding: "utf8", timeout: 20_000 },
+    )
+
+    // then
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(JSON.parse(result.stdout).plan.intent_id, "fixture-intent")
+    assert.equal(readFileSync(calls, "utf8"), "loop kickoff --session-id S1\n")
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true })
+  }
+})
+
 test("#given malformed comment-checker stdin #when executed through dist CLI contract #then it exits successfully without output", () => {
   // given
   const tempRoot = mkdtempSync(join(tmpdir(), "omo-codex-cli-malformed-"))

@@ -1,5 +1,14 @@
 import { test, expect } from "bun:test"
-import { mkdtempSync, mkdirSync, rmSync, realpathSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  realpathSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { AtomicError } from "@oh-my-opencode/atomic-core"
@@ -54,6 +63,28 @@ test("given broker identity inputs when resolving paths then home, binary and id
     rmSync(root, { recursive: true, force: true })
   }
 })
+test("given a broker directory reached through a symlinked ancestor or a trailing slash when resolving paths then it is accepted under its physical path", async () => {
+  // given
+  const { root, input } = fixture()
+  mkdirSync(join(root, "real"))
+  symlinkSync(join(root, "real"), join(root, "link"))
+  const physical = join(root, "real", "b")
+  const through = (dir: string) =>
+    brokerPaths({ ...input, environment: { ...input.environment, OMO_ATOMIC_BROKER_DIR: dir } })
+  try {
+    // when
+    const linked = await through(join(root, "link", "b"))
+    const slashed = await through(join(root, "link", "b") + "/")
+    // then
+    expect(linked.dir.startsWith(physical + "/")).toBe(true)
+    expect(slashed.key).toBe(linked.key)
+    expect(slashed.dir).toBe(linked.dir)
+    symlinkSync(physical, join(root, "leaf"))
+    await expect(through(join(root, "leaf"))).rejects.toMatchObject({ code: "unsafe_path" })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 test("given multiplexed calls when a request times out then only its controller aborts and the connection stays usable", async () => {
   const { root, input } = fixture()
   const paths = await brokerPaths(input),
@@ -98,6 +129,127 @@ test("given multiplexed calls when a request times out then only its controller 
   } finally {
     client.close()
     await server.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+test("given a connect still waiting on the daemon when the caller aborts then the request settles at once and the connection still serves others", async () => {
+  // given
+  const { root, input } = fixture()
+  const paths = await brokerPaths(input),
+    token = readOrCreateAuthToken(paths)
+  const server = await listenBroker({
+    socket: paths.socket,
+    token,
+    ping: () => ({ alive: true }),
+    retire: () => {},
+    route: async () => ({ ok: true }),
+  })
+  const gate = Promise.withResolvers<void>(),
+    ensuring = Promise.withResolvers<void>()
+  const client = createBrokerConnection(paths, async () => {
+    ensuring.resolve()
+    await gate.promise
+  })
+  const controller = new AbortController()
+  let bound: ReturnType<typeof setTimeout> | undefined
+  try {
+    const aborted = client.request("omo/ping", {}, { signal: controller.signal }).then(
+      () => "resolved",
+      (e: unknown) => (e instanceof AtomicError ? e.code : String(e)),
+    )
+    await ensuring.promise
+    // when
+    const started = performance.now()
+    controller.abort()
+    const outcome = await Promise.race([
+      aborted,
+      new Promise<string>((resolve) => {
+        bound = setTimeout(() => resolve("still waiting 500ms after abort"), 500)
+      }),
+    ])
+    // then
+    expect(outcome).toBe("cancelled")
+    expect(performance.now() - started).toBeLessThan(500)
+    gate.resolve()
+    expect(await client.request("omo/ping", {})).toEqual({ alive: true })
+  } finally {
+    clearTimeout(bound)
+    gate.resolve()
+    client.close()
+    await server.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+const recordingSession = (root: string) =>
+  ({
+    sessionId: "s",
+    owner: "omo",
+    agent: "pi",
+    checkout: root,
+    repository: root,
+    cwd: root,
+    generation: 1,
+    timeoutMs: 500,
+  }) as const
+test("given a record that failed while the broker was away when the parent settles then the event is delivered again and settle answers", async () => {
+  // given
+  const { root } = fixture()
+  const sent: string[] = []
+  let reachable = false
+  const port = createBrokerRecordingPort(
+    {
+      async request(method, p) {
+        if (method === "atomic/record.settle") return true
+        sent.push(Reflect.get(p, "eventId"))
+        if (!reachable) throw new ConnectionLost("record", false, true)
+        return { admission: "queued" }
+      },
+      close() {},
+    },
+    join(root, "inbox"),
+  )
+  try {
+    const event = { agent: "pi", verb: "session-start", payload: { session_id: "s" } } as const
+    await expect(port.record(recordingSession(root), event, "first")).rejects.toBeInstanceOf(ConnectionLost)
+    reachable = true
+    // when
+    const settled = await port.settleParent?.({ sessionId: "s", cwd: root, untracked: [] })
+    // then
+    expect(settled).toBe(true)
+    expect(sent).toEqual(["first", "first", "first"])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+test("given a broker that never answers when a session keeps recording then its undelivered backlog stays bounded", async () => {
+  // given
+  const { root } = fixture(),
+    inbox = join(root, "inbox")
+  const port = createBrokerRecordingPort(
+    {
+      async request() {
+        throw new ConnectionLost("record", false, true)
+      },
+      close() {},
+    },
+    inbox,
+  )
+  const event = { agent: "pi", verb: "user-prompt", turnId: "t", payload: { session_id: "s" } } as const
+  try {
+    // when
+    const outcomes = await Promise.allSettled(
+      Array.from({ length: 2001 }, (_, i) => port.record(recordingSession(root), event, `e${i}`)),
+    )
+    await port.close({ timeoutMs: 250 })
+    // then
+    expect(outcomes.at(-1)).toEqual({ status: "fulfilled", value: "degraded" })
+    const [file] = readdirSync(inbox)
+    expect(
+      readFileSync(join(inbox, file ?? ""), "utf8")
+        .trim()
+        .split("\n"),
+    ).toHaveLength(2000)
+  } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })

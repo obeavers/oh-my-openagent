@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { existsSync, mkdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
 import type { BoulderState, BoulderWorkState } from "../types"
@@ -42,7 +43,14 @@ export function writeBoulderState(directory: string, state: BoulderState): boole
       }
     }
 
-    writeFileSync(filePath, JSON.stringify(stateToWrite, null, 2), "utf-8")
+    // A torn write must never replace the last good state: write aside, then rename over it.
+    const temporary = `${filePath}.${process.pid}.${randomUUID()}.tmp`
+    try {
+      writeFileSync(temporary, JSON.stringify(stateToWrite, null, 2), "utf-8")
+      renameSync(temporary, filePath)
+    } finally {
+      rmSync(temporary, { force: true })
+    }
     return true
   } catch {
     return false

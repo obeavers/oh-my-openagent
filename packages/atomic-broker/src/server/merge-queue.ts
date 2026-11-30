@@ -80,6 +80,7 @@ export function createMergeQueue(host: {
       try {
         await updateRunLead(client, store, runId)
       } catch (e) {
+        if (e instanceof AtomicError && e.code === "lock_timeout") return
         await journal.append({
           kind: "lead_update",
           update: { runId, phase: "blocked", message: e instanceof Error ? e.message : String(e) },

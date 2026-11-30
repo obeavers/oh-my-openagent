@@ -32,7 +32,8 @@ export const AtomicTriageReviewSchema = z.object({
       remedy: z.string(),
     }),
   ),
-  walkthrough: z.array(z.record(z.string(), z.unknown())),
+  // Atomic 0.22.1 omits the walkthrough when the reviewed view has no candidate changes.
+  walkthrough: z.array(z.record(z.string(), z.unknown())).optional(),
 })
 
 export const AtomicTriageCandidatesSchema = z.object({

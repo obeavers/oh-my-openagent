@@ -54,6 +54,23 @@ test.each([
   },
 )
 
+test("#given an MCP lsp_rename that reports isError #when the tool returns #then the marker rolls back and the note reaches the model content", async () => {
+  // given
+  const { batches, begun, settled } = setup()
+  const rename = { tool: "lsp_rename", sessionID: "ses_user", callID: "call-3" }
+  const result = { content: [{ type: "text", text: "rename failed: symbol not found" }], isError: true }
+
+  // when
+  await batches.before(rename, { filePath: "a.ts", line: 1, character: 0, newName: "next" })
+  await batches.after(rename, result)
+
+  // then
+  expect(begun).toEqual([["call-3", "lsp_rename"]])
+  expect(settled).toEqual([["call-3", "failed"]])
+  expect(result.content).toHaveLength(2)
+  expect(result.content[1]?.type).toBe("text")
+})
+
 test("#given an lsp_rename that throws #when its error part arrives #then the marker settles as failed exactly once", async () => {
   // given
   const { batches, begun, settled } = setup()

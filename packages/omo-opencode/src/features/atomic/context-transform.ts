@@ -39,8 +39,9 @@ export function createAtomicContextTransform(
 
     const previous = latest.get(sessionID)
     if (previous?.id === id || (previous !== undefined && previous.time > time)) return
-    latest.set(sessionID, { id, time })
-    pending.get(sessionID)?.abort.abort()
+    const inFlight = pending.get(sessionID)
+    if (inFlight?.id === id || (inFlight !== undefined && inFlight.time > time)) return
+    inFlight?.abort.abort()
     const entry = { id, time, abort: new AbortController() }
     pending.set(sessionID, entry)
     const signal = AbortSignal.any([entry.abort.signal, AbortSignal.timeout(runtime.settings.context.timeout_ms)])
@@ -59,7 +60,10 @@ export function createAtomicContextTransform(
         intentId: operations.assignedIntent(),
         files: session.filesFor(sessionID),
       })
-      if (reference === undefined || signal.aborted || pending.get(sessionID) !== entry) return
+      if (signal.aborted || pending.get(sessionID) !== entry) return
+      // Only a completed fetch settles the prompt, so a transient failure retries on the next transform.
+      latest.set(sessionID, { id, time })
+      if (reference === undefined) return
       collector.register(sessionID, {
         source: "atomic",
         id: "vault-context",
@@ -68,8 +72,9 @@ export function createAtomicContextTransform(
       })
       await consume?.(input, output)
     } catch (error) {
-      if (!(error instanceof AtomicError)) throw error
-      if (!entry.abort.signal.aborted) warnOnce(sessionID, error.code)
+      if (entry.abort.signal.aborted) return
+      warnOnce(sessionID, error instanceof AtomicError ? error.code : "unexpected_error")
+      if (!(error instanceof AtomicError && error.retryable)) latest.set(sessionID, { id, time })
     } finally {
       if (pending.get(sessionID) === entry) pending.delete(sessionID)
     }

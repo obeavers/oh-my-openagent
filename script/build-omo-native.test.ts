@@ -181,6 +181,12 @@ describe("plugin payload allowlist parity", () => {
   test("#given the wake runtime sidecar #when checking the payload #then it is required", () => {
     expect(REQUIRED_PLUGIN_ARTIFACTS).toContain(join("extensions", "omo-wake.js"))
   })
+
+  test("#given the atomic runtime, broker, and skill #when checking the payload #then all three are required", () => {
+    expect(REQUIRED_PLUGIN_ARTIFACTS).toContain(join("extensions", "omo-atomic.js"))
+    expect(REQUIRED_PLUGIN_ARTIFACTS).toContain(join("extensions", "omo-atomic-broker.js"))
+    expect(REQUIRED_PLUGIN_ARTIFACTS).toContain(join("extensions", "atomic", "omo-atomic", "SKILL.md"))
+  })
 })
 
 describe("payload completeness gate", () => {

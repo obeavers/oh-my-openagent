@@ -223,3 +223,34 @@ test("given a transient lock_timeout when draining then the queued merge stays r
   expect((await q.enqueue(id)).phase).toBe("integrated")
   await q.close()
 })
+test("given a transient lock_timeout while updating the lead when finalizing then the lead update stays retryable instead of becoming blocked", async () => {
+  // given
+  await make(1)
+  const id = await child("only")
+  const intent = {
+    "@id": "urn:atomic:intent:" + "B".repeat(26),
+    "@type": "Intent" as const,
+    status: "in_progress",
+    humanKey: f.intent,
+    view: "dev",
+    hasTask: [],
+  }
+  let blocked = true
+  const q = queue({
+    ...f.client,
+    async intentShow() {
+      if (blocked) {
+        blocked = false
+        throw new AtomicError("lock_timeout", { operation: "intent show", sideEffectsPossible: false })
+      }
+      return intent
+    },
+  })
+  // when
+  expect((await q.enqueue(id)).phase).toBe("integrated")
+  // then
+  expect(journal.state.leadUpdates.get(runId)?.phase).toBe("updating")
+  await q.enqueue(id)
+  expect(journal.state.leadUpdates.get(runId)?.phase).toBe("updated")
+  await q.close()
+})

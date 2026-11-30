@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 
+import { codexAtomicHooks, siblingAtomicCli } from "./atomic-hooks.js";
 import {
 	hasFlag,
 	parseCodexGoalJson,
@@ -211,7 +212,10 @@ function toolkitFor(repoRoot: string, scope?: UlwLoopScope): AgentToolkit {
 			details: { flag: "--session-id" },
 		});
 	}
-	return createAgentToolkit({ cwd: repoRoot, sessionId, surface: resolveToolkitSurface() });
+	return createAgentToolkit(
+		{ cwd: repoRoot, sessionId, surface: resolveToolkitSurface() },
+		{ hooks: codexAtomicHooks(siblingAtomicCli, repoRoot, sessionId) },
+	);
 }
 
 function unwrap<Result>(

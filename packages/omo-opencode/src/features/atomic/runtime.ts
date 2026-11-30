@@ -20,9 +20,11 @@ import {
   type AtomicContextService,
   type AtomicProbe,
   type AtomicProbeOptions,
+  type AtomicRecordingPort,
   type AtomicWorkspaceDescriptor,
   type AtomicWorkspaceService,
 } from "@oh-my-opencode/atomic-core"
+import { realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import {
   OmoAtomicSettingsSchema,
@@ -111,7 +113,12 @@ export async function createOpenCodeAtomicRuntime(
   }
   const { client } = ready
   const home = homedir()
-  const binding = await resolveAtomicWorkspaceForCwd({ home, cwd, client })
+  const binding = await resolveAtomicWorkspaceForCwd({
+    home,
+    cwd,
+    sandboxRoot: settings.isolation.sandbox_root,
+    client,
+  })
   if (binding.kind === "not_registered" && binding.sandbox) {
     await backend.close({ timeoutMs: 0 })
     return undefined
@@ -142,7 +149,7 @@ export async function createOpenCodeAtomicRuntime(
         )
         return receipt !== undefined && receipt.started && !receipt.blocked && !receipt.pending && !receipt.failure
       },
-      settleParent: async (scope) => backend.recording?.settleParent?.(scope) ?? false,
+      settleParent: (scope) => settleOpenCodeParent(backend.recording, scope),
       recorderHealthy: async ({ cwd, sessionId, workspaceId }) => {
         if (!settings.recording.enabled || !recordingHookEnabled) return false
         if (!(await backend.health(workspaceId === undefined ? sessionId : undefined)).healthy) return false
@@ -158,7 +165,12 @@ export async function createOpenCodeAtomicRuntime(
     }))
 
   async function scope(directory: string, signal?: AbortSignal) {
-    const resolved = await resolveAtomicWorkspaceForCwd({ home, cwd: directory, client })
+    const resolved = await resolveAtomicWorkspaceForCwd({
+      home,
+      cwd: directory,
+      sandboxRoot: settings.isolation.sandbox_root,
+      client,
+    })
     if (resolved.kind === "registered" && resolved.descriptor.repository_root === repositoryRoot) {
       return {
         cwd: directory,
@@ -250,7 +262,11 @@ export async function createOpenCodeAtomicRuntime(
     checkoutRoot: binding.kind === "registered" ? binding.descriptor.sandbox_dir : repositoryRoot,
     teamIsolation: isolation.enabled,
     workspaceActive:
-      isolation.enabled && settings.recording.enabled && recordingHookEnabled && mutationRefusal === undefined,
+      (isolation.enabled || settings.isolation?.tasks !== false) &&
+      settings.isolation?.enabled !== false &&
+      settings.recording.enabled &&
+      recordingHookEnabled &&
+      mutationRefusal === undefined,
     async recordingOwner(hostClient, directory) {
       const host = await hostClient.config
         .get({
@@ -273,6 +289,16 @@ export async function createOpenCodeAtomicRuntime(
       kickoff.forget(sessionId)
     },
   }
+}
+
+/** The recorder keys a parent turn by its physical cwd, so a symlinked request path must resolve first. */
+export async function settleOpenCodeParent(
+  port: Pick<AtomicRecordingPort, "settleParent"> | undefined,
+  scope: { readonly cwd: string; readonly sessionId: string; readonly untracked: readonly string[] },
+): Promise<boolean> {
+  if (port?.settleParent === undefined) return false
+  const cwd = await realpath(scope.cwd).catch(() => scope.cwd)
+  return port.settleParent({ ...scope, cwd })
 }
 
 function readTeamIsolation(

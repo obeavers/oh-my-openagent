@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto"
 import { readFile, realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import * as z from "zod"
 import {
   AtomicError,
@@ -13,14 +12,11 @@ import {
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
 import { capability, startManagedCodex } from "./managed-codex"
-import {
-  codexManagedRecordingReceipts,
-  createLaunchReceipt,
-  readLaunchReceipt,
-  recordManagedHook,
-} from "./managed-recording"
-import type { CodexBackendInvocation } from "./runtime-probe"
+import { supportsAtomicSqlite, unsupportedNodeError } from "./node-runtime"
+import { codexManagedRecordingReceipts, readLaunchReceipt, recordManagedHook } from "./managed-recording"
+import { codexAtomicCliPath, type CodexBackendInvocation } from "./runtime-probe"
 import { runAtomicHook } from "./runtime"
+import { runManagedMember } from "./workspace-member-run"
 import { ownsWorkspaceSession, workspaceOwnerSession } from "./workspace-owner"
 
 const owner = {
@@ -37,7 +33,14 @@ const teamLock = {
 }
 const request = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("policy") }),
-  z.strictObject({ operation: z.literal("validate"), ...owner, descriptor: AtomicWorkspaceDescriptorSchema }),
+  z.strictObject({
+    operation: z.literal("validate"),
+    team: owner.team,
+    members: z
+      .array(z.strictObject({ member: owner.member, descriptor: AtomicWorkspaceDescriptorSchema }))
+      .min(1)
+      .max(64),
+  }),
   z.strictObject({
     operation: z.literal("run"),
     ...teamLock,
@@ -90,11 +93,12 @@ export async function runWorkspace(
     throw new AtomicError("invalid_input", { operation: "Codex workspace", sideEffectsPossible: false })
   const input = parsed.data
   if (input.operation === "validate") {
-    assertWorkspaceOwner(input)
-    return input.descriptor
+    for (const entry of input.members) assertWorkspaceOwner({ team: input.team, ...entry })
+    return input.members.map((entry) => entry.descriptor)
   }
   const policy = readCodexAtomicPolicy()
-  if (input.operation === "policy") return { enabled: policy.authorized }
+  if (input.operation === "policy") return { enabled: policy.authorized && supportsAtomicSqlite() }
+  if (!supportsAtomicSqlite()) throw unsupportedNodeError()
   if (input.operation === "run" && input.transport !== "codex_app") {
     throw capability("MultiAgentV2 cannot launch members with an explicit sandbox cwd; select Git explicitly.")
   }
@@ -116,8 +120,12 @@ export async function runWorkspace(
     policy.settings.recording.owner !== "external" &&
     probe.capabilities.recording &&
     !probe.hookInstalledAgents.includes("codex")
+  const { isolation } = policy.settings
   const service = await createAtomicWorkspaceService({
     home: homedir(),
+    isolation,
+    sandboxRoot: isolation.sandbox_root,
+    timeoutMs: isolation.timeout_ms,
     authorization: probe,
     recorderHealthy: async ({ sessionId, workspaceId }) =>
       recorderEligible &&
@@ -153,7 +161,7 @@ export async function runWorkspace(
   }
   if (!recorderEligible) throw capability("An exclusive OmO recorder is required for Codex Atomic isolation.")
   const nonce = randomUUID()
-  const bundle = fileURLToPath(import.meta.url)
+  const bundle = codexAtomicCliPath()
   const inventory = startManagedCodex({ cwd: repository, nonce, bundle })
   try {
     await inventory.initialize()
@@ -161,38 +169,18 @@ export async function runWorkspace(
   } finally {
     await inventory.close()
   }
-  const { descriptor, cwd: sandbox } = await service.prepare({
-    cwd: repository,
-    sourceView: probe.currentView,
-    targetView: probe.currentView,
-    sessionId: workspaceOwnerSession(input, nonce),
-    executor: "codex",
-    workItem: input.intent,
-    leaseSeconds: 86400,
+  const { descriptor, thread, turn, events } = await runManagedMember({
+    service,
+    isolation,
+    owner: { team: input.team, member: input.member, session: workspaceOwnerSession(input, nonce) },
+    repository,
+    view: probe.currentView,
+    intent: input.intent,
+    prompt: input.prompt,
+    nonce,
+    allocated,
+    start: (cwd) => startManagedCodex({ cwd, nonce, bundle }),
   })
-  await allocated(descriptor)
-  const codex = startManagedCodex({ cwd: sandbox, nonce, bundle })
-  let thread: string | undefined
-  let turn: string | undefined
-  try {
-    await codex.initialize()
-    if (!codex.pid) throw capability("The Codex app-server did not start.")
-    await service.setChild(descriptor.workspace_id, { kind: "process", pid: codex.pid })
-    thread = await codex.open(sandbox)
-    await createLaunchReceipt({
-      team: input.team,
-      member: input.member,
-      workspace: descriptor.workspace_id,
-      nonce,
-      cwd: sandbox,
-      repository,
-      session: thread,
-    })
-    turn = await codex.turn(thread, `${input.prompt}\n\nYour assigned working directory is ${sandbox}.`)
-  } finally {
-    await codex.close()
-  }
-  if (!thread || !turn) throw capability("The member did not report a completed turn.")
   const stopped = await service.stop(descriptor.workspace_id, async () => {
     const receipt = await readLaunchReceipt(thread)
     const port = backend.recording
@@ -215,7 +203,7 @@ export async function runWorkspace(
       (await realpath(status.repository_root)) !== descriptor.sandbox_dir
     ) {
       throw capability(
-        `The Codex member is not settled: its Stop receipt or clean sandbox is missing. Hook events: ${JSON.stringify(codex.events)}`,
+        `The Codex member is not settled: its Stop receipt or clean sandbox is missing. Hook events: ${JSON.stringify(events)}`,
       )
     }
     // Some app-server builds do not run SessionEnd on archive. We own this
@@ -234,5 +222,5 @@ export async function runWorkspace(
     }
     await runAtomicHook(end, policy, invocation)
   })
-  return { descriptor: stopped, thread, turn, hooks: codex.events }
+  return { descriptor: stopped, thread, turn, hooks: events }
 }

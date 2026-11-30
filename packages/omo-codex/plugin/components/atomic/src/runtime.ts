@@ -27,7 +27,28 @@ type Hook = {
   readonly tool_input?: unknown
 }
 
-async function scopeFor(cwd: string, policy: Policy, invocation: CodexBackendInvocation) {
+type OperationsOptions = Parameters<typeof createAtomicOperations>[0]
+
+export function openSessionOperations(input: {
+  readonly sessionId: string
+  readonly intent: string | undefined
+  readonly client: OperationsOptions["client"]
+  readonly context: OperationsOptions["context"]
+  readonly repository: string
+}) {
+  return createAtomicOperations({
+    client: input.client,
+    context: input.context,
+    sessionId: input.sessionId,
+    opLedger: openAtomicOpLedger(join(codexAtomicStateRoot(), "ops"), {
+      repository: input.repository,
+      sessionId: input.sessionId,
+    }),
+    ...(input.intent === undefined ? {} : { assignedIntentId: input.intent }),
+  })
+}
+
+export async function scopeFor(cwd: string, policy: Policy, invocation: CodexBackendInvocation) {
   const backend = await invocation.get(cwd, policy)
   const probe = backend.probe
   if (probe.kind === "unavailable") throw probe.error
@@ -186,16 +207,12 @@ export async function executeAtomicTool(input: {
       await store.clearContext()
       await store.save({ ...state, cached: undefined })
     }
-    const context = backend.context(input.policy.settings.context, () => undefined)
-    const operations = createAtomicOperations({
-      client: probe.client,
-      context,
+    const operations = openSessionOperations({
       sessionId: input.sessionId,
-      opLedger: openAtomicOpLedger(join(codexAtomicStateRoot(), "ops"), {
-        repository: scope.repository,
-        sessionId: input.sessionId,
-      }),
-      ...(state.intent === undefined ? {} : { assignedIntentId: state.intent }),
+      intent: state.intent,
+      client: probe.client,
+      context: backend.context(input.policy.settings.context, () => undefined),
+      repository: scope.repository,
     })
     const result = await operations.execute({ tool: input.tool, input: input.args, scope })
     const intent = operations.assignedIntent()

@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { afterEach, describe, expect, it } from "bun:test"
 
 import { isProcessAlive, readLockPid, tryAcquireLock } from "./file-lock.ts"
@@ -46,6 +46,45 @@ describe("daemon lock", () => {
     writeFileSync(lockPath, `${DEAD_PID}\n`)
     const handle = tryAcquireLock(lockPath)
     expect(handle).not.toBeNull()
-    expect(readFileSync(lockPath, "utf8").trim()).toBe(String(process.pid))
+    expect(readLockPid(lockPath)).toBe(process.pid)
+    expect(readdirSync(dirname(lockPath))).toEqual(["daemon.lock"])
+  })
+
+  it("#given a lock file a peer is still publishing #when another process judges it #then it is not stolen", () => {
+    // given
+    const lockPath = tempLockPath()
+    tryAcquireLock(lockPath)?.release()
+    writeFileSync(lockPath, "")
+    // when
+    const handle = tryAcquireLock(lockPath)
+    // then
+    expect(handle).toBeNull()
+  })
+
+  it("#given an unreadable lock older than the publish grace #when acquiring #then it is reclaimed", () => {
+    // given
+    const lockPath = tempLockPath()
+    tryAcquireLock(lockPath)?.release()
+    writeFileSync(lockPath, "")
+    const past = new Date(Date.now() - 60_000)
+    utimesSync(lockPath, past, past)
+    // when
+    const handle = tryAcquireLock(lockPath)
+    // then
+    expect(handle).not.toBeNull()
+    expect(readLockPid(lockPath)).toBe(process.pid)
+  })
+
+  it("#given a holder whose stale lock was reclaimed #when it releases late #then the new owner's lock survives", () => {
+    // given
+    const lockPath = tempLockPath()
+    const stale = tryAcquireLock(lockPath, DEAD_PID)
+    const current = tryAcquireLock(lockPath)
+    expect(current).not.toBeNull()
+    // when
+    stale?.release()
+    // then
+    expect(readLockPid(lockPath)).toBe(process.pid)
+    expect(tryAcquireLock(lockPath)).toBeNull()
   })
 })

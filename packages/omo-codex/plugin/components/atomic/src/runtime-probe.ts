@@ -1,3 +1,5 @@
+import { basename } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { connectAtomicBackend, type AtomicBackend } from "../../../../../atomic-broker/src/index"
 import { atomicEnvironment, probeAtomic, spawnAtomicProcess } from "../../../../../atomic-core/src/index"
@@ -5,6 +7,12 @@ import { resolveOmoProfileName, type ResolvedOmoAtomicPolicy } from "../../../..
 
 export function codexAtomicEnvironment(): Readonly<Record<string, string>> {
   return atomicEnvironment(process.env)
+}
+
+/** The bundled `dist/cli.js`, whether this module runs inside that bundle or from `src/`. */
+export function codexAtomicCliPath(): string {
+  const here = fileURLToPath(import.meta.url)
+  return basename(here) === "cli.js" ? here : fileURLToPath(new URL("../dist/cli.js", import.meta.url))
 }
 
 export function probeCodexAtomic(cwd: string, policy: ResolvedOmoAtomicPolicy, signal?: AbortSignal) {
@@ -18,32 +26,68 @@ export function probeCodexAtomic(cwd: string, policy: ResolvedOmoAtomicPolicy, s
   })
 }
 
-export function codexBackendInvocation() {
+export function codexBackendInvocation(connect: typeof connectAtomicBackend = connectAtomicBackend) {
   const profile = resolveOmoProfileName()
   let backend: Promise<AtomicBackend> | undefined
+  let active: AtomicBackend | undefined
+  let connectController: AbortController | undefined
+  let closeSettled = false
   return {
     get(cwd: string, policy: ResolvedOmoAtomicPolicy, signal?: AbortSignal) {
-      backend ??= connectAtomicBackend({
-        brokerDirectory: process.env.OMO_ATOMIC_BROKER_DIR,
-        cwd,
-        policy,
-        signal,
-        environment: codexAtomicEnvironment(),
-        platform: process.platform,
-        spawn: spawnAtomicProcess,
-        readyTimeoutMs: 1500,
-        daemon: {
-          executable: process.execPath,
-          args: [fileURLToPath(import.meta.url), "broker", "daemon", ...(profile ? [`--profile=${profile}`] : [])],
-        },
-      })
+      if (!backend) {
+        const controller = new AbortController()
+        connectController = controller
+        const effectiveSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
+        const pending = connect({
+          brokerDirectory: process.env.OMO_ATOMIC_BROKER_DIR,
+          cwd,
+          policy,
+          profile,
+          signal: effectiveSignal,
+          environment: codexAtomicEnvironment(),
+          daemonEnvironment: process.env,
+          platform: process.platform,
+          spawn: spawnAtomicProcess,
+          readyTimeoutMs: 1500,
+          daemon: {
+            executable: process.execPath,
+            args: [codexAtomicCliPath(), "broker", "daemon", ...(profile ? [`--profile=${profile}`] : [])],
+          },
+        }).then(
+          (resolved) => {
+            if (closeSettled) {
+              void resolved.close({ timeoutMs: 250 }).catch(() => undefined)
+            } else {
+              active = resolved
+            }
+            return resolved
+          },
+          (error: unknown) => {
+            if (backend === pending) backend = undefined
+            if (connectController === controller) connectController = undefined
+            throw error
+          },
+        )
+        backend = pending
+      }
       return backend
     },
     async close() {
-      await backend?.then(
-        (b) => b.close({ timeoutMs: 250 }),
-        () => undefined,
-      )
+      connectController?.abort()
+      if (backend) {
+        // An unreferenced budget timer: a connect that never settles cannot keep the hook process alive.
+        await Promise.race([
+          backend.then(
+            () => undefined,
+            () => undefined,
+          ),
+          delay(250, undefined, { ref: false }),
+        ])
+      }
+      closeSettled = true
+      const target = active
+      active = undefined
+      await target?.close({ timeoutMs: 250 })
     },
   }
 }

@@ -122,6 +122,34 @@ describe("batch rewrite transactions", () => {
     expect(repo.journalMutations()).toHaveLength(0)
   })
 
+  test("#given two unrecorded batches #when the session undoes twice #then each undo reverts one batch, latest first", async () => {
+    // given
+    const repo = await checkout({ "a.ts": "old a", "b.ts": "old b" })
+    await repo.batch.begin(repo.call, "call-1", "lsp_rename")
+    await repo.write("a.ts", "renamed a")
+    repo.state.dirty = [{ path: "a.ts", status: "modified" }]
+    await repo.batch.settle(repo.call, "call-1", "applied")
+    await repo.batch.begin(repo.call, "call-2", "ast_grep")
+    await repo.write("b.ts", "rewritten b")
+    repo.state.dirty = [
+      { path: "a.ts", status: "modified" },
+      { path: "b.ts", status: "modified" },
+    ]
+    await repo.batch.settle(repo.call, "call-2", "applied")
+
+    // when
+    const latest = await repo.undo()
+    const earlier = await repo.undo()
+
+    // then
+    expect(latest).toMatchObject({ kind: "undone", source: "pending_batch", tool: "ast_grep", restored: ["b.ts"] })
+    expect(earlier).toMatchObject({ kind: "undone", source: "pending_batch", tool: "lsp_rename", restored: ["a.ts"] })
+    expect(repo.restores()).toEqual([
+      ["restore", "--", "b.ts"],
+      ["restore", "--", "a.ts"],
+    ])
+  })
+
   test("#given a batch file edited after the batch #when the session undoes #then it refuses and names the file", async () => {
     // given
     const repo = await checkout({ "a.ts": "old" })

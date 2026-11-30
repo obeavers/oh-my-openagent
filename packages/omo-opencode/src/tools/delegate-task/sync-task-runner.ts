@@ -13,6 +13,9 @@ import type { DelegatedModelConfig, DelegateTaskArgs, ToolContextWithMetadata } 
 
 type SyncTaskRunnerInput = {
   readonly atomic?: Parameters<SyncTaskDeps["createSyncSession"]>[1]["atomic"]
+  /** The parent's checkout; a retry admits its child from here, never from the superseded sandbox. */
+  readonly defaultDirectory: string
+  readonly discardWorkspace?: () => Promise<void>
   readonly args: DelegateTaskArgs
   readonly ctx: ToolContextWithMetadata
   readonly executorCtx: ExecutorContext
@@ -103,6 +106,7 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
         }
       : undefined
   let activeSessionID = input.sessionID
+  let discardWorkspace = input.discardWorkspace
 
   while (true) {
     let promptError = await deps.sendSyncPrompt(client, {
@@ -186,12 +190,14 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
       }
 
       cleanupRetrySession(activeSessionID)
+      await discardWorkspace?.()
+      discardWorkspace = undefined
 
       const retrySessionResult = await deps.createSyncSession(client, {
         parentSessionID: parentContext.sessionID,
         agentToUse,
         description: args.description,
-        defaultDirectory: directory,
+        defaultDirectory: input.defaultDirectory,
         ...(input.atomic && { atomic: input.atomic }),
         category: args.category,
         categoryModel: nextFallbackModel,
@@ -202,6 +208,7 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
 
       activeSessionID = retrySessionResult.sessionID
       directory = retrySessionResult.parentDirectory
+      discardWorkspace = retrySessionResult.discard
       setSyncSessionID(activeSessionID)
       effectiveCategoryModel = nextFallbackModel
       await registerSyncSession(activeSessionID)

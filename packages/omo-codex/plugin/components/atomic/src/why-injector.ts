@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs"
 import { mkdir, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { join, parse, resolve } from "node:path"
 import {
   AtomicError,
   atomicEditPaths,
@@ -31,8 +32,9 @@ export async function runCodexWhyInjector(
   backend: CodexBackendInvocation,
 ): Promise<string> {
   if (!policy.authorized || !hook.tool_name) return ""
-  const edit = { cwd: hook.cwd, repository: hook.cwd, tool: hook.tool_name, input: hook.tool_input }
-  if (atomicEditPaths(edit).length === 0) return ""
+  const edit = { cwd: hook.cwd, tool: hook.tool_name, input: hook.tool_input }
+  // Pre-filter before the backend: any edit path counts; the repository scope applies once the probe names the root.
+  if (atomicEditPaths({ ...edit, repository: parse(resolve(hook.cwd)).root }).length === 0) return ""
   const markerRoot = join(sessionRoot(hook.session_id), "why")
   const { settings } = policy
   let diagnostic: string | undefined
@@ -49,7 +51,7 @@ export async function runCodexWhyInjector(
       for (const path of paths) {
         if (signal.aborted || Buffer.byteLength(serialized, "utf8") >= 2048) break
         const marker = join(markerRoot, digest(JSON.stringify([probe.repositoryRoot, path])))
-        if (!(await claim(marker))) continue
+        if (existsSync(marker)) continue
         const card = await loadAtomicWhyCard(probe.client, {
           cwd: hook.cwd,
           path,
@@ -64,6 +66,7 @@ export async function runCodexWhyInjector(
           hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: [...cards, card].join("\n\n") },
         })}\n`
         if (Buffer.byteLength(candidate, "utf8") > 4096) break
+        if (!(await claim(marker))) continue
         cards.push(card)
         serialized = candidate
       }

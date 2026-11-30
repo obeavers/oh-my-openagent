@@ -1,4 +1,4 @@
-import type { AtomicWorkspaceDescriptor, AtomicWorkspaceService } from "@oh-my-opencode/atomic-core"
+import { AtomicError, type AtomicWorkspaceDescriptor, type AtomicWorkspaceService } from "@oh-my-opencode/atomic-core"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import type { ExtensionFactory } from "@code-yeongyu/senpi"
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
@@ -68,6 +68,9 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
   function shouldUseAtomic(spec: ManagerStartSpec) {
     if (atomic?.settings.enabled !== true) return false
     if (spec.team_role === "member") return atomic.settings.teams && spec.atomicTeamWorkspace === true
+    if (spec.atomicRunId === undefined && spec.subagent_type && CURATED_READONLY_AGENT_NAMES.has(spec.subagent_type)) {
+      return false
+    }
     return (
       atomic.settings.tasks &&
       (spec.atomicRunId !== undefined || (spec.isolated ?? (atomic.settings.subagents || legacy.isolates(spec))))
@@ -104,7 +107,30 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
           warnedLegacyMerge = true
           log("Atomic workspaces ignore legacy task isolation merge and commits settings")
         }
-        const source = await atomic.resolveSource(cwd, spec.parent_session_id)
+        let source: { readonly cwd: string; readonly intent: string }
+        try {
+          source = await atomic.resolveSource(cwd, spec.parent_session_id)
+        } catch (error) {
+          const implicitSubagentFallback =
+            spec.team_role !== "member" &&
+            spec.atomicRunId === undefined &&
+            spec.isolated === undefined &&
+            !legacy.isolates(spec)
+          if (
+            implicitSubagentFallback &&
+            error instanceof Error &&
+            (error instanceof AtomicError || error.name === "AtomicError") &&
+            "code" in error &&
+            error.code === "invalid_input"
+          ) {
+            log("Atomic subagent isolation skipped; running unisolated without an assigned intent", {
+              parentSessionId: spec.parent_session_id,
+              reason: error.message,
+            })
+            return { ok: false as const, fallbackToUnisolated: true as const, reason: error.message }
+          }
+          throw error
+        }
         const { cwd: childCwd, descriptor } = await atomic.service.prepare({
           cwd: source.cwd,
           sessionId: atomicAllocationOwner(spec.parent_session_id),

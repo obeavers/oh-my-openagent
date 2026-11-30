@@ -13,7 +13,7 @@ import {
   type TeamAtomicWorkspaces,
 } from "./features/team-mode/team-runtime/atomic-member-workspace"
 import type { ActiveAtomicRuntime } from "./features/atomic/runtime"
-import { readOpenCodeCompletion } from "./features/atomic/completion"
+import { createOpenCodeSidebarStatus, readOpenCodeCompletion } from "./features/atomic/completion"
 import { getMainSessionID } from "./features/claude-code-session-state"
 import { createAtomicTaskAdmission } from "./features/atomic/task-workspace"
 import { lookupTeamSession } from "./features/team-mode/team-session-registry"
@@ -81,7 +81,7 @@ export function createManagers(args: {
     args
   const deps = { ...defaultCreateManagersDeps, ...args.deps }
   const atomicTeamWorkspaces =
-    args.atomicRuntime && pluginConfig.team_mode?.enabled
+    args.atomicRuntime && (pluginConfig.team_mode?.enabled || args.atomicRuntime.workspaceActive)
       ? createTeamAtomicWorkspaces(args.atomicRuntime, ctx)
       : undefined
   const unsubscribeSkillDiagnostics = subscribeSkillDiagnostics((diagnostic) =>
@@ -225,22 +225,16 @@ export function createManagers(args: {
 
   if (pluginConfig.tui?.sidebar?.enabled !== false) {
     const atomic = args.atomicRuntime
+    const sidebarStatus = atomic && createOpenCodeSidebarStatus((binding) => readOpenCodeCompletion(atomic, binding))
     tuiStateMirror = new deps.TuiStateMirrorClass({
       client: ctx.client,
       projectDir: ctx.directory,
       backgroundManager,
-      ...(atomic
+      ...(sidebarStatus
         ? {
             getAtomicStatus: async () => {
               const sessionId = getMainSessionID()
-              if (sessionId === undefined) return undefined
-              try {
-                return await readOpenCodeCompletion(atomic, { directory: ctx.directory, sessionId })
-              } catch (error) {
-                if (!(error instanceof Error)) throw error
-                log("[atomic] sidebar status unavailable", { sessionId, name: error.name })
-                return undefined
-              }
+              return sessionId === undefined ? undefined : sidebarStatus({ directory: ctx.directory, sessionId })
             },
           }
         : {}),

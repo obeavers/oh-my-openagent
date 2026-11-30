@@ -37,12 +37,14 @@ export function serializeAtomicPointer(input: {
   ]
     .filter(Boolean)
     .join("\n")
+  // The compaction packet is one-shot (its flag clears after this turn) while the pointer repeats every
+  // turn, so an oversized pair delivers the packet now and leaves the pointer to the next turn.
   return (
     serializeAtomicCompaction(
       "UserPromptSubmit",
       input.packet === undefined ? additionalContext : `${input.packet}\n${additionalContext}`,
     ) ||
-    serializeAtomicCompaction("UserPromptSubmit", additionalContext) ||
-    serializeAtomicCompaction("UserPromptSubmit", input.packet)
+    serializeAtomicCompaction("UserPromptSubmit", input.packet) ||
+    serializeAtomicCompaction("UserPromptSubmit", additionalContext)
   )
 }

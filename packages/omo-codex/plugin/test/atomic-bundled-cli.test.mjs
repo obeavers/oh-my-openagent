@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
+import { pathToFileURL } from "node:url"
 
 import { collectCommandHooks, readAggregateHookManifests, readJson, root } from "./aggregate-plugin-fixture.mjs"
 
@@ -77,6 +78,31 @@ test("#given only project authorization and a pending legacy migration #when Cod
   } finally {
     rmSync(sandbox, { recursive: true, force: true })
   }
+})
+
+test("#given the bundled CLI ran in this process #when node:sqlite opens and another warning fires #then only the SQLite ExperimentalWarning is dropped", () => {
+  // given
+  const cli = pathToFileURL(join(component, "dist", "cli.js")).href
+  const script = [
+    `const { main } = await import(${JSON.stringify(cli)})`,
+    'await main(["tool"])',
+    'const { DatabaseSync } = await import("node:sqlite")',
+    'new DatabaseSync(":memory:").close()',
+    'process.emitWarning("fixture warning", "DeprecationWarning")',
+  ].join("\n")
+
+  // when
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    env: { ...process.env, NODE_NO_WARNINGS: "" },
+    timeout: 5000,
+  })
+
+  // then
+  assert.equal(result.status, 1)
+  assert.equal(JSON.parse(result.stdout).error.code, "invalid_input")
+  assert.doesNotMatch(result.stderr, /ExperimentalWarning/)
+  assert.match(result.stderr, /DeprecationWarning: fixture warning/)
 })
 
 test("#given the packaged launcher #when the tool operation is not recognized #then it reports invalid input without probing", () => {
