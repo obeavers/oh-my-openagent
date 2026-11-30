@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { readFile, realpath, rm, stat } from "node:fs/promises"
 import { join, relative, resolve, sep } from "node:path"
 import { Type } from "@sinclair/typebox"
@@ -16,13 +17,35 @@ import { workspaceRecordingReceipt } from "./workspace-recording-receipt"
 import type { AtomicRecordingPort, AtomicRecordingSession } from "@oh-my-opencode/atomic-core"
 
 type WorkspaceOptions = Parameters<typeof createAtomicWorkspaceService>[0]
+const WORKSPACE_ID_PATTERN = /^atomic-[0-9a-f]{32}$/
+const RUN_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/
+const workspaceIdSchema = Type.String({ pattern: WORKSPACE_ID_PATTERN.source })
+const runIdSchema = Type.String({ pattern: RUN_ID_PATTERN.source })
+
 export const atomicWorkspaceParameters = Type.Object(
   {
-    operation: Type.Union([Type.Literal("inspect"), Type.Literal("promote"), Type.Literal("cleanup")]),
-    workspace_id: Type.String({ pattern: "^atomic-[0-9a-f]{32}$" }),
+    operation: Type.Union([
+      Type.Literal("inspect"),
+      Type.Literal("promote"),
+      Type.Literal("cleanup"),
+      Type.Literal("finish_run"),
+      Type.Literal("remediate"),
+    ]),
+    workspace_id: Type.Optional(workspaceIdSchema),
+    run_id: Type.Optional(runIdSchema),
+    workspace_ids: Type.Optional(Type.Array(workspaceIdSchema)),
+    remediates: Type.Optional(workspaceIdSchema),
   },
   { additionalProperties: false },
 )
+
+function readQueuedPhase(queued: unknown): string | undefined {
+  if (typeof queued !== "object" || queued === null || !("item" in queued)) return undefined
+  const item = (queued as { item?: unknown }).item
+  if (typeof item !== "object" || item === null || !("phase" in item)) return undefined
+  const phase = (item as { phase?: unknown }).phase
+  return typeof phase === "string" ? phase : undefined
+}
 
 export async function registerAtomicWorkspaces(
   pi: SenpiExtensionAPI,
@@ -48,7 +71,6 @@ export async function registerAtomicWorkspaces(
       repository: repositoryRoot,
       sandboxRoot: options.service.sandboxRoot,
     })
-  const RUN_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/
   const pathExists = async (target: string) => {
     try {
       await stat(target)
@@ -131,6 +153,80 @@ export async function registerAtomicWorkspaces(
           if (surface?.cwd !== options.cwd || !Value.Check(atomicWorkspaceParameters, input)) {
             throw new AtomicError("invalid_input", { operation: "workspace", sideEffectsPossible: false })
           }
+          if (input.operation === "finish_run") {
+            const runId = input.run_id
+            const workspaceIds = input.workspace_ids
+            if (!runId || !Array.isArray(workspaceIds) || workspaceIds.length === 0) {
+              throw new AtomicError("invalid_input", {
+                operation: "finish_run",
+                sideEffectsPossible: false,
+                message: "finish_run requires run_id and at least one workspace_id belonging to the run.",
+              })
+            }
+            for (const entry of workspaceIds) {
+              const child = await service.load(entry)
+              if (!ownsAtomicTaskWorkspace(surface.id, child.session_id) || child.run_id !== runId) {
+                throw new AtomicError("ownership_mismatch", {
+                  operation: "finish_run",
+                  sideEffectsPossible: false,
+                })
+              }
+            }
+            const outcome = await service.finishRun({ runId, sessionId: surface.id, workspaces: workspaceIds })
+            const details = { run_id: runId, workspaces: workspaceIds, outcome }
+            return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details }
+          }
+          if (input.operation === "remediate") {
+            const targetId = input.remediates ?? input.workspace_id
+            if (typeof targetId !== "string" || !WORKSPACE_ID_PATTERN.test(targetId)) {
+              throw new AtomicError("invalid_input", {
+                operation: "remediate",
+                sideEffectsPossible: false,
+                message: "remediate requires a valid workspace_id or remediates identifier.",
+              })
+            }
+            const original = await service.load(targetId)
+            if (!ownsAtomicTaskWorkspace(surface.id, original.session_id)) {
+              throw new AtomicError("ownership_mismatch", { operation: "remediate", sideEffectsPossible: false })
+            }
+            const targetRunId = input.run_id ?? original.run_id
+            if (!targetRunId || !RUN_ID_PATTERN.test(targetRunId) || original.run_id !== targetRunId) {
+              throw new AtomicError("invalid_input", {
+                operation: "remediate",
+                sideEffectsPossible: false,
+                message: "Remediation requires a workspace belonging to an Atomic run.",
+              })
+            }
+            const queued = options.inspectRunChild ? await options.inspectRunChild(targetId) : null
+            const queuedPhase = readQueuedPhase(queued)
+            if (queuedPhase !== undefined && queuedPhase !== "remediation") {
+              throw new AtomicError("invalid_input", {
+                operation: "remediate",
+                sideEffectsPossible: false,
+                message: "Workspace is not awaiting remediation.",
+              })
+            }
+            const prepared = await service.prepare({
+              cwd: options.cwd,
+              runId: targetRunId,
+              remediates: targetId,
+              sessionId: `${surface.id}:remediate:${randomUUID()}`,
+              recorderSessionId: surface.id,
+              executor: "pi",
+              workItem: original.work_item,
+              leaseSeconds: options.settings.lease_seconds,
+            })
+            const details = {
+              run_id: targetRunId,
+              remediates: targetId,
+              cwd: prepared.cwd,
+              descriptor: prepared.descriptor,
+            }
+            return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details }
+          }
+          if (typeof input.workspace_id !== "string" || !WORKSPACE_ID_PATTERN.test(input.workspace_id)) {
+            throw new AtomicError("invalid_input", { operation: input.operation, sideEffectsPossible: false })
+          }
           const item = await service.load(input.workspace_id)
           if (!ownsAtomicTaskWorkspace(surface.id, item.session_id)) {
             throw new AtomicError("ownership_mismatch", { operation: "workspace", sideEffectsPossible: false })
@@ -144,7 +240,9 @@ export async function registerAtomicWorkspaces(
                     : {}),
                 }
               : input.operation === "promote"
-                ? await service.promote(item.workspace_id)
+                ? item.run_id
+                  ? await service.integrate(item.workspace_id)
+                  : await service.promote(item.workspace_id)
                 : await service.cleanup(item.workspace_id)
           return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details }
         } catch (error) {

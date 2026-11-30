@@ -21,7 +21,7 @@ const recovery = shape({
 const tools = {
   atomic_vcs: {
     description:
-      "Inspect Atomic status, diff, log, a recorded change with its provenance, a view's review candidates, or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
+      "Inspect Atomic status, diff, log, a recorded change with its provenance, signed change provenance (provenance), a view's review candidates, or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
     parameters: shape({
       operation: operation(
         "status",
@@ -30,12 +30,15 @@ const tools = {
         "change",
         "candidates",
         "view_split",
+        "provenance",
         "evidence_manifest",
         "evidence_verify",
         "evidence_render",
       ),
       limit,
       change_hash: Type.Optional(text),
+      sign: Type.Optional(Type.Boolean()),
+      identity: Type.Optional(text),
       view: Type.Optional(text),
       into: Type.Optional(text),
       evidence_dir: Type.Optional(
@@ -62,9 +65,10 @@ const tools = {
     sequential: true,
   },
   atomic_query: {
-    description: "Search the Atomic graph, find code, inspect file entities or follow a node's neighbors.",
+    description:
+      "Search the Atomic graph, find code, inspect file entities, follow a node's neighbors, run SHACL validation (validate), or ask a grounded question (ask).",
     parameters: shape({
-      operation: operation("search", "code", "entities", "neighbors", "callers", "plan"),
+      operation: operation("search", "code", "entities", "neighbors", "callers", "plan", "validate", "ask"),
       query: Type.Optional(text),
       file_path: Type.Optional(text),
       node_id: Type.Optional(text),
@@ -75,6 +79,11 @@ const tools = {
       symbol: Type.Optional(text),
       depth: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2)])),
       predicate: Type.Optional(text),
+      profile: Type.Optional(operation("projection", "publication")),
+      shape: Type.Optional(text),
+      node: Type.Optional(text),
+      question: Type.Optional(text),
+      max_turns: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
       plan: Type.Optional(
         shape({
           schema_version: Type.Literal(1),
@@ -84,8 +93,13 @@ const tools = {
     }),
   },
   atomic_why: {
-    description: "Read recorded blame, change rationale and linked intent for a repository-relative path.",
-    parameters: shape({ path: text, line: Type.Optional(Type.Integer({ minimum: 1 })), symbol: Type.Optional(text) }),
+    description: "Read recorded blame, change rationale and linked intents for a repository-relative path.",
+    parameters: shape({
+      path: text,
+      line: Type.Optional(Type.Integer({ minimum: 1 })),
+      symbol: Type.Optional(text),
+      sign: Type.Optional(Type.Boolean()),
+    }),
   },
   atomic_session: {
     description: "Read a session ledger, recorder status, or pending attestation summary.",
@@ -116,13 +130,15 @@ const tools = {
     sequential: true,
   },
   atomic_intent: {
-    description: "Author or inspect Atomic intents, or prepare an independent human review. Never signs.",
+    description:
+      "Author or inspect Atomic intents, read intent dependency graphs, or prepare an independent human review. Never signs.",
     parameters: shape({
       operation: operation(
         "new",
         "author",
         "list",
         "show",
+        "graph",
         "validate",
         "attest",
         "start",
@@ -131,6 +147,7 @@ const tools = {
         "done",
       ),
       intent_id: Type.Optional(text),
+      max_nodes: Type.Optional(Type.Integer({ minimum: 1, maximum: 5000 })),
       title: Type.Optional(text),
       kind: Type.Optional(operation("feature", "review", "bug", "chore", "remediation")),
       why: Type.Optional(text),
@@ -202,14 +219,17 @@ export function registerAtomicTools(
       description:
         workspace === undefined
           ? "Discard an in-flight Atomic recording entry after verifying its session."
-          : "Inspect, promote, or clean up an owned Atomic workspace, or discard an in-flight recording entry.",
+          : "Inspect, promote, clean up, finalize a run view (finish_run), or open a remediation workspace (remediate) for an owned Atomic workspace, or discard an in-flight recording entry.",
       parameters:
         workspace === undefined
           ? recovery
           : shape({
               operation: Type.Union([recovery.properties.operation, atomicWorkspaceParameters.properties.operation]),
               recording_key: Type.Optional(recovery.properties.recording_key),
-              workspace_id: Type.Optional(atomicWorkspaceParameters.properties.workspace_id),
+              workspace_id: atomicWorkspaceParameters.properties.workspace_id,
+              run_id: atomicWorkspaceParameters.properties.run_id,
+              workspace_ids: atomicWorkspaceParameters.properties.workspace_ids,
+              remediates: atomicWorkspaceParameters.properties.remediates,
             }),
       sequential: true,
     },

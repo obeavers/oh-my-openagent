@@ -68,7 +68,7 @@ export function createAtomicToolsRecord(
           },
     atomic_vcs: define(
       "atomic_vcs",
-      "Read Atomic status, diff, log, one recorded change with its provenance, a view's review candidates, or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
+      "Read Atomic status, diff, log, one recorded change with its provenance, signed change provenance (provenance), a view's review candidates, or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
       {
         operation: schema.enum([
           "status",
@@ -77,12 +77,15 @@ export function createAtomicToolsRecord(
           "change",
           "candidates",
           "view_split",
+          "provenance",
           "evidence_manifest",
           "evidence_verify",
           "evidence_render",
         ]),
         limit,
         change_hash: text.optional(),
+        sign: schema.boolean().optional(),
+        identity: text.optional(),
         view: text.optional(),
         into: text.optional(),
         evidence_dir: text.describe("Repository-relative subdirectory under .omo/evidence/.").optional(),
@@ -105,38 +108,48 @@ export function createAtomicToolsRecord(
         limit,
       },
     ),
-    atomic_query: define("atomic_query", "Search or navigate the Atomic knowledge graph.", {
-      operation: schema.enum(["search", "code", "entities", "neighbors", "callers", "plan"]),
-      query: text.optional(),
-      file_path: text.optional(),
-      node_id: text.optional(),
-      limit,
-      path_filter: text.optional(),
-      file_type: text.optional(),
-      case_insensitive: schema.boolean().optional(),
-      symbol: text.optional(),
-      depth: schema.union([schema.literal(1), schema.literal(2)]).optional(),
-      predicate: text.optional(),
-      plan: schema
-        .object({
-          schema_version: schema.literal(1),
-          steps: schema.array(
-            schema
-              .object({
-                type: schema.enum(["kg_search", "kg_neighbors", "patch_evidence"]),
-              })
-              .passthrough(),
-          ),
-        })
-        .optional(),
-    }),
+    atomic_query: define(
+      "atomic_query",
+      "Search or navigate the Atomic knowledge graph, run SHACL validation (validate), or ask a grounded question (ask).",
+      {
+        operation: schema.enum(["search", "code", "entities", "neighbors", "callers", "plan", "validate", "ask"]),
+        query: text.optional(),
+        file_path: text.optional(),
+        node_id: text.optional(),
+        limit,
+        path_filter: text.optional(),
+        file_type: text.optional(),
+        case_insensitive: schema.boolean().optional(),
+        symbol: text.optional(),
+        depth: schema.union([schema.literal(1), schema.literal(2)]).optional(),
+        predicate: text.optional(),
+        profile: schema.enum(["projection", "publication"]).optional(),
+        shape: text.optional(),
+        node: text.optional(),
+        question: text.optional(),
+        max_turns: schema.number().int().min(1).max(20).optional(),
+        plan: schema
+          .object({
+            schema_version: schema.literal(1),
+            steps: schema.array(
+              schema
+                .object({
+                  type: schema.enum(["kg_search", "kg_neighbors", "patch_evidence"]),
+                })
+                .passthrough(),
+            ),
+          })
+          .optional(),
+      },
+    ),
     atomic_why: define(
       "atomic_why",
-      "Read recorded blame, change rationale and linked intent for a repository-relative path.",
+      "Read recorded blame, change rationale and linked intents for a repository-relative path.",
       {
         path: text,
         line: schema.number().int().positive().optional(),
         symbol: text.optional(),
+        sign: schema.boolean().optional(),
       },
     ),
     atomic_session: define(
@@ -167,13 +180,14 @@ export function createAtomicToolsRecord(
     atomic_sync: define("atomic_sync", "Synchronize the Atomic vault index.", {}),
     atomic_intent: define(
       "atomic_intent",
-      "Author or inspect Atomic intents, or prepare an independent human review. Never signs.",
+      "Author or inspect Atomic intents, read intent dependency graphs, or prepare an independent human review. Never signs.",
       {
         operation: schema.enum([
           "new",
           "author",
           "show",
           "list",
+          "graph",
           "validate",
           "attest",
           "start",
@@ -183,6 +197,7 @@ export function createAtomicToolsRecord(
         ]),
         title: text.optional(),
         intent_id: text.optional(),
+        max_nodes: schema.number().int().min(1).max(5000).optional(),
         kind: schema.enum(["feature", "review", "bug", "chore", "remediation"]).optional(),
         why: text.optional(),
         criteria: list.optional(),

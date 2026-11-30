@@ -50,9 +50,47 @@ function numeric(value: unknown): number | undefined {
 }
 
 const MUTATING_TOOLS = new Set(["edit", "write", "bash", "apply_patch", "patch", "multiedit", "notebook_edit"])
+const MAX_TOOL_IO_CHARS = 8192
 
 function isMutatingTool(toolName: string): boolean {
   return MUTATING_TOOLS.has(toolName.toLowerCase())
+}
+
+function truncateText(value: string, maxChars = MAX_TOOL_IO_CHARS): string {
+  return value.length <= maxChars ? value : `${value.slice(0, maxChars - 14)}...[truncated]`
+}
+
+function serializeBoundedToolInput(value: unknown): unknown {
+  if (value === undefined) return {}
+  try {
+    const serialized = JSON.stringify(value)
+    if (serialized === undefined) return {}
+    if (serialized.length <= MAX_TOOL_IO_CHARS) return value
+    return { truncated: true, preview: truncateText(serialized) }
+  } catch {
+    return { truncated: true }
+  }
+}
+
+function serializeBoundedToolOutput(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value === "string") return truncateText(value)
+  const record = fields(value)
+  if (Array.isArray(record["content"])) {
+    const parts = record["content"]
+      .map((entry) => {
+        const text = fields(entry)["text"]
+        return typeof text === "string" ? text : undefined
+      })
+      .filter((entry): entry is string => entry !== undefined)
+    if (parts.length > 0) return truncateText(parts.join("\n"))
+  }
+  try {
+    const serialized = JSON.stringify(value)
+    return serialized === undefined ? undefined : truncateText(serialized)
+  } catch {
+    return truncateText(String(value))
+  }
 }
 
 export function isQuittingShutdown(event: unknown): boolean {
@@ -84,7 +122,7 @@ type RecordedSessionState = {
   turnId: string | undefined
   turnNumber: number
   pendingPrompt: { readonly text: string; readonly previousId: string | undefined } | undefined
-  readonly toolStarts: Map<string, number>
+  readonly toolStarts: Map<string, { readonly startedAt: number; readonly toolInput: unknown }>
   readonly usage: ReturnType<typeof createAtomicUsageLedger>
   assistantMessages: number
 }
@@ -251,18 +289,22 @@ export function registerPiRecording(
     const state = sessions.get(surface.id)
     if (state === undefined) return
     const id = typeof toolCallId === "string" ? toolCallId : undefined
-    if (id !== undefined && !state.toolStarts.has(id)) state.toolStarts.set(id, performance.now())
-    enqueue("before-tool", surface, { tool_name: toolName, tool_call_id: id, tool_input: args ?? {} }, id)
+    const boundedInput = serializeBoundedToolInput(args)
+    if (id !== undefined && !state.toolStarts.has(id)) {
+      state.toolStarts.set(id, { startedAt: performance.now(), toolInput: boundedInput })
+    }
+    enqueue("before-tool", surface, { tool_name: toolName, tool_call_id: id, tool_input: boundedInput }, id)
   })
   pi.on("tool_execution_end", (event, ctx) => {
     const surface = readAtomicSession(ctx)
-    const { toolName, toolCallId, isError } = fields(event)
+    const { toolName, toolCallId, isError, result } = fields(event)
     if (surface === undefined || typeof toolName !== "string") return
     const state = sessions.get(surface.id)
     if (state === undefined) return
     const id = typeof toolCallId === "string" ? toolCallId : undefined
-    const start = id === undefined ? undefined : state.toolStarts.get(id)
+    const started = id === undefined ? undefined : state.toolStarts.get(id)
     if (id !== undefined) state.toolStarts.delete(id)
+    const toolOutput = serializeBoundedToolOutput(result)
     enqueue(
       "after-tool",
       surface,
@@ -270,8 +312,10 @@ export function registerPiRecording(
         tool_name: toolName,
         tool_call_id: id,
         status: isError === true ? "failed" : "completed",
-        duration: start === undefined ? undefined : Math.round(performance.now() - start),
+        duration: started === undefined ? undefined : Math.round(performance.now() - started.startedAt),
         modified_files: isMutatingTool(toolName),
+        ...(started === undefined ? {} : { tool_input: started.toolInput }),
+        ...(toolOutput === undefined ? {} : { tool_output: toolOutput }),
       },
       id,
     )

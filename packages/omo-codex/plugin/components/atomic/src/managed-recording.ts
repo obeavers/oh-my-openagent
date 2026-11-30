@@ -107,13 +107,45 @@ export async function recordManagedHook(
   invocation: CodexBackendInvocation,
   nonce = process.env["OMO_ATOMIC_MEMBER_LAUNCH"],
 ) {
-  if (
-    !nonce ||
-    !policy.authorized ||
-    !policy.settings.recording.enabled ||
-    policy.settings.recording.owner === "external"
-  )
-    return
+  if (!policy.authorized || !policy.settings.recording.enabled || policy.settings.recording.owner === "external") return
+  if (!nonce) {
+    if (policy.settings.recording.owner !== "omo") return
+    const key = eventKey(hook)
+    if (!key) return
+    const cwd = await realpath(hook.cwd)
+    const backend = await invocation.get(cwd, policy)
+    const probe = backend.probe
+    if (
+      backend.mode !== "broker" ||
+      !backend.recording ||
+      probe.kind !== "ready" ||
+      !probe.capabilities.recording ||
+      probe.identity !== "present" ||
+      probe.hookInstalledAgents.includes("codex")
+    )
+      return
+    const admission = await backend.recording.record(
+      {
+        agent: "codex",
+        owner: "omo",
+        sessionId: hook.session_id,
+        generation: 1,
+        cwd,
+        checkout: probe.repositoryRoot,
+        repository: probe.repositoryRoot,
+        timeoutMs: policy.settings.recording.timeout_ms,
+      },
+      {
+        agent: "codex",
+        verb: eventVerbs[hook.hook_event_name],
+        payload: hook,
+        turnId: hook.turn_id,
+        toolCallId: typeof hook["tool_use_id"] === "string" ? hook["tool_use_id"] : undefined,
+      },
+      JSON.stringify([hook.session_id, key]),
+    )
+    return admission === "queued" || admission === "incomplete"
+  }
   const receipt = await readLaunchReceipt(hook.session_id)
   if (
     !receipt ||
