@@ -6,7 +6,7 @@ import { ensurePrivateDirectory } from "./private-files.ts"
 
 const MAX_DAEMON_LOG_BYTES = 5 * 1024 * 1024
 
-export function rotateDaemonLogIfOversized(logPath: string, maxBytes: number = MAX_DAEMON_LOG_BYTES): void {
+function rotateDaemonLogIfOversized(logPath: string, maxBytes: number = MAX_DAEMON_LOG_BYTES): void {
   let size: number
   try {
     size = statSync(logPath).size
