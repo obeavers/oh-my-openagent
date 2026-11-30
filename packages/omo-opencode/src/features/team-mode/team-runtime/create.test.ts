@@ -146,6 +146,9 @@ function ownedWorkspace(baseDir: string) {
     async settleCompleted() {
       return descriptor
     },
+    async finishTeamRun() {
+      return "manual" as const
+    },
     async attach(item) {
       return item
     },
@@ -159,6 +162,15 @@ function ownedWorkspace(baseDir: string) {
         },
         async promote() {
           return { kind: "promoted", descriptor }
+        },
+        async integrate() {
+          return descriptor
+        },
+        async finishRun() {
+          return "manual" as const
+        },
+        async prepare() {
+          return { cwd: tree, descriptor }
         },
         cleanup,
       }

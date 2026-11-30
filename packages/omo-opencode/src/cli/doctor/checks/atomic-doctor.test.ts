@@ -147,6 +147,7 @@ describe("Atomic doctor", () => {
         { binary_path: undefined, broker: OmoAtomicSettingsSchema.parse({ enabled: true }).broker },
         offline,
         async () => ({ requested: "cli" as const, active: "cli" as const }),
+        "linux",
       )
 
       // then
@@ -156,5 +157,120 @@ describe("Atomic doctor", () => {
       if (previous === undefined) delete process.env.OMO_ATOMIC_BROKER_DIR
       else process.env.OMO_ATOMIC_BROKER_DIR = previous
     }
+  })
+
+  test("#given an offline broker #when atomicBrokerDetails inspects transport #then it passes sanitized atomicEnvironment instead of raw process.env", async () => {
+    // given
+    const directory = await workspace()
+    await Bun.write(join(directory, ".atomic", "config.toml"), "")
+    const previousSecret = process.env.OMO_TEST_SECRET_TOKEN
+    process.env.OMO_TEST_SECRET_TOKEN = "should-not-leak"
+    let capturedEnv: Readonly<Record<string, string | undefined>> | undefined
+    const offline = async () => ({
+      running: false as const,
+      corrupt: false,
+      queued: 0,
+      inFlight: 0,
+      parked: 0,
+      abandoned: 0,
+      uncertain: [],
+      retained: [],
+      queue: { items: [], leadUpdates: [] },
+    })
+
+    try {
+      // when
+      await atomicBrokerDetails(
+        directory,
+        { binary_path: undefined, broker: OmoAtomicSettingsSchema.parse({ enabled: true }).broker },
+        offline,
+        async (input) => {
+          capturedEnv = input.environment
+          return { requested: "cli" as const, active: "cli" as const }
+        },
+        "linux",
+      )
+
+      // then
+      expect(capturedEnv).toBeDefined()
+      expect(capturedEnv).not.toBe(process.env)
+      expect(capturedEnv?.OMO_TEST_SECRET_TOKEN).toBeUndefined()
+    } finally {
+      if (previousSecret === undefined) delete process.env.OMO_TEST_SECRET_TOKEN
+      else process.env.OMO_TEST_SECRET_TOKEN = previousSecret
+    }
+  })
+
+  test("#given non-recorder Codex Atomic warn conditions #when checkCodexAtomic runs #then every warn cause populates actionable issues", async () => {
+    // given
+    const directory = await workspace()
+    await Bun.write(join(directory, ".atomic", "config.toml"), "")
+    const client = createAtomicClient({
+      executable: join(directory, "atomic"),
+      version,
+      environment: {},
+      spawn: async ({ args }) => {
+        if (args[0] === "status") {
+          return {
+            kind: "exited",
+            exitCode: 0,
+            stdout: JSON.stringify({
+              schema_version: 1,
+              repository_root: directory,
+              view: "dev",
+              state: "A".repeat(52),
+              clean: true,
+              needs_reindex: true,
+              stale_index_count: 1,
+              entries: [],
+            }),
+            stderr: "",
+          }
+        }
+        return { kind: "exited", exitCode: 1, stdout: "", stderr: "" }
+      },
+    })
+    const staleMissingIdentity: Extract<AtomicProbe, { kind: "ready" }> = {
+      kind: "ready",
+      client,
+      executable: client.executable,
+      version,
+      compatibility: client.compatibility,
+      repositoryRoot: directory,
+      currentView: "dev",
+      identity: "missing",
+      capabilities: { mutations: true, recording: true },
+      hookInstalledAgents: [],
+    }
+    const unhealthyBroker = async () => ({
+      running: false as const,
+      corrupt: true,
+      queued: 0,
+      inFlight: 0,
+      parked: 0,
+      abandoned: 0,
+      uncertain: [],
+      retained: [],
+      queue: { items: [], leadUpdates: [] },
+    })
+
+    // when
+    const result = await checkCodexAtomic({
+      cwd: directory,
+      policy: policy({ recording: { enabled: false } }),
+      probe: async () => staleMissingIdentity,
+      inspectBroker: unhealthyBroker,
+      readReceipts: async () => [{ session: "codex-1", pending: "stop", path: join(directory, "receipt.json") }],
+      platform: "linux",
+    })
+
+    // then
+    expect(result.status).toBe("warn")
+    const titles = result.issues.map((issue) => issue.title)
+    expect(titles).toContain("broker_unhealthy")
+    expect(titles).toContain("identity_missing")
+    expect(titles).toContain("stale_index")
+    expect(titles).toContain("recording_pending")
+    expect(result.issues.every((issue) => issue.description.length > 0)).toBe(true)
   })
 })

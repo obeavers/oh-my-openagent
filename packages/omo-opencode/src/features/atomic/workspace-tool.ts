@@ -1,15 +1,16 @@
-import { join } from "node:path"
 import { AtomicError } from "@oh-my-opencode/atomic-core"
 import { tool, type ToolDefinition } from "@opencode-ai/plugin"
-import { withLock } from "@oh-my-opencode/team-core/team-state-store/locks"
 import type { TeamModeConfig } from "../../config/schema/team-mode"
 import type { BackgroundManager } from "../background-agent/manager"
 import { leadOwnsWorkspace, type TeamAtomicWorkspaces } from "../team-mode/team-runtime/atomic-member-workspace"
-import { getRuntimeStateDir, resolveBaseDir } from "../team-mode/team-registry/paths"
-import { listActiveTeams, loadRuntimeState } from "../team-mode/team-state-store/store"
 import type { ActiveAtomicRuntime } from "./runtime"
-
-const workspaceIdPattern = /^atomic-[0-9a-f]{32}$/
+import {
+  executeFinishRun,
+  executeRemediateWorkspace,
+  runIdPattern,
+  runWithTeamLock,
+  workspaceIdPattern,
+} from "./workspace-run-operations"
 
 export function createAtomicWorkspaceTool(options: {
   readonly runtime: ActiveAtomicRuntime
@@ -19,18 +20,31 @@ export function createAtomicWorkspaceTool(options: {
 }): ToolDefinition {
   const { runtime, atomic, config, background } = options
   return tool({
-    description: "Inspect, explicitly promote, or conservatively clean an owned Atomic team workspace.",
+    description:
+      "Inspect, promote, clean up, finalize a run view (finish_run), or open a remediation workspace (remediate) for an owned Atomic workspace.",
     args: {
-      operation: tool.schema.enum(["inspect", "promote", "cleanup"]),
-      workspace_id: tool.schema.string().regex(workspaceIdPattern),
+      operation: tool.schema.enum(["inspect", "promote", "cleanup", "finish_run", "remediate"]),
+      workspace_id: tool.schema.string().regex(workspaceIdPattern).optional(),
+      run_id: tool.schema.string().regex(runIdPattern).optional(),
+      workspace_ids: tool.schema.array(tool.schema.string().regex(workspaceIdPattern)).optional(),
+      remediates: tool.schema.string().regex(workspaceIdPattern).optional(),
     },
-    async execute({ operation, workspace_id: id }, ctx) {
+    async execute({ operation, workspace_id: id, run_id: runId, workspace_ids: workspaceIds, remediates }, ctx) {
       try {
+        const scope = await runtime.scope(ctx.directory, ctx.abort)
+        const service = await atomic.service()
+
+        if (operation === "finish_run") {
+          return await executeFinishRun({ runId, workspaceIds, scope, service, config, ctx })
+        }
+
+        if (operation === "remediate") {
+          return await executeRemediateWorkspace({ id, remediates, runId, runtime, scope, service, config, ctx })
+        }
+
         if (typeof id !== "string" || !workspaceIdPattern.test(id)) {
           throw new AtomicError("invalid_input", { operation, sideEffectsPossible: false })
         }
-        const scope = await runtime.scope(ctx.directory, ctx.abort)
-        const service = await atomic.service()
         const workspace = await service.load(id)
         if (operation === "inspect")
           return JSON.stringify({
@@ -61,20 +75,10 @@ export function createAtomicWorkspaceTool(options: {
                   .find((entry) => entry.sessionId === child.session_path)
               : undefined
           await atomic.stop(id, { taskId: task?.id, cancelTask: background.cancelTask.bind(background) })
-          return operation === "promote" ? service.promote(id) : service.cleanup(id)
+          if (operation === "promote") return workspace.run_id ? service.integrate(id) : service.promote(id)
+          return service.cleanup(id)
         }
-        if (config?.enabled === true) {
-          const teams = await listActiveTeams(config)
-          for (const team of teams) {
-            if (team.leadSessionId !== ctx.sessionID) continue
-            const state = await loadRuntimeState(team.teamRunId, config)
-            if (!state.members.some((member) => member.atomic_workspace?.workspace_id === id)) continue
-            const path = join(getRuntimeStateDir(resolveBaseDir(config), team.teamRunId), "state.lock")
-            const result = await withLock(path, apply, { ownerTag: "atomic-workspace-tool" })
-            return JSON.stringify(result)
-          }
-        }
-        return JSON.stringify(await apply())
+        return JSON.stringify(await runWithTeamLock(config, ctx.sessionID, { workspaceId: id }, apply))
       } catch (error) {
         if (error instanceof AtomicError) {
           return JSON.stringify({

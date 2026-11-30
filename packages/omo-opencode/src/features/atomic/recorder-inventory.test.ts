@@ -12,6 +12,18 @@ const cases = [
     files: ["/fixture/.config/opencode/plugins/atomic-hooks.ts"],
     owner: "external",
   },
+  {
+    registered: ["C:\\fixture\\atomic-opencode-adapter\\dist\\index.js"],
+    installed: [],
+    files: [],
+    owner: "omo",
+  },
+  {
+    registered: ["C:\\fixture\\.config\\opencode\\plugins\\atomic-hooks.ts"],
+    installed: ["opencode"],
+    files: ["C:\\fixture\\.config\\opencode\\plugins\\atomic-hooks.ts"],
+    owner: "external",
+  },
   { registered: ["unknown-atomic-opencode"], installed: ["opencode"], files: [], owner: "unavailable" },
 ] as const
 

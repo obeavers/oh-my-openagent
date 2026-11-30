@@ -5,7 +5,8 @@
 	"type": "module",
 	"private": true,
 	"scripts": {
-		"check": "tsgo --noEmit -p tsconfig.json"
+		"check": "tsgo --noEmit -p tsconfig.json",
+		"test": "bun test src/*.test.ts"
 	},
 	"engines": {
 		"node": ">=22.13.0"

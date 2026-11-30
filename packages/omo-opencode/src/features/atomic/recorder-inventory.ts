@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { basename, dirname, join } from "node:path"
+import { join, posix } from "node:path"
 import { fileURLToPath } from "node:url"
 import { resolveAtomicRecordingOwner, type AtomicRecorderInventory } from "@oh-my-opencode/atomic-core"
 import type { OmoAtomicRecordingSettings } from "@oh-my-opencode/omo-config-core"
@@ -9,17 +9,33 @@ const PACKAGE = /^(?:npm:)?(?:@atomic(?:dotdev)?\/)?(?:atomic-opencode|opencode-
 const INSTALL_FILE = /(?:^|[/\\])plugins[/\\]atomic-hooks\.ts$/i
 const CANDIDATE = /(?:atomic[-_/]opencode|opencode[-_/]atomic|atomic-hooks)/i
 
-function candidate(entry: string): string | undefined {
-  if (entry.startsWith("file:")) {
+function pathMatchesCandidate(path: string): boolean {
+  const normalized = path.replace(/\\/g, "/")
+  return CANDIDATE.test(posix.basename(normalized)) || CANDIDATE.test(posix.basename(posix.dirname(normalized)))
+}
+
+function fileUrlPath(entry: string): string | undefined {
+  try {
+    return fileURLToPath(entry)
+  } catch {
     try {
-      const path = fileURLToPath(entry)
-      return CANDIDATE.test(basename(path)) || CANDIDATE.test(basename(dirname(path))) ? path : undefined
+      const parsed = new URL(entry)
+      if (parsed.protocol !== "file:") return undefined
+      return decodeURIComponent(parsed.pathname)
     } catch {
-      return CANDIDATE.test(entry) ? entry : undefined
+      return undefined
     }
   }
-  if (entry.includes("/") && !/^(@|npm:@)/.test(entry)) {
-    return CANDIDATE.test(basename(entry)) || CANDIDATE.test(basename(dirname(entry))) ? entry : undefined
+}
+
+function candidate(entry: string): string | undefined {
+  if (entry.startsWith("file:")) {
+    const path = fileUrlPath(entry)
+    if (path !== undefined) return pathMatchesCandidate(path) ? path : undefined
+    return CANDIDATE.test(entry) ? entry : undefined
+  }
+  if ((entry.includes("/") || entry.includes("\\")) && !/^(@|npm:@)/.test(entry)) {
+    return pathMatchesCandidate(entry) ? entry : undefined
   }
   return CANDIDATE.test(entry) ? entry : undefined
 }

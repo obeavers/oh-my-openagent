@@ -56,8 +56,11 @@ export function createAtomicToolsRecord(
         : {
             description: `${workspace.description} ${recovery.description}`,
             args: {
-              operation: schema.enum(["inspect", "promote", "cleanup", "discard_recording"]),
+              operation: schema.enum(["inspect", "promote", "cleanup", "finish_run", "remediate", "discard_recording"]),
               workspace_id: text.optional(),
+              run_id: text.optional(),
+              workspace_ids: list.optional(),
+              remediates: text.optional(),
               recording_key: recordingKey.optional(),
             },
             execute: (input, ctx) =>

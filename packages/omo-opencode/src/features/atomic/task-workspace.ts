@@ -1,8 +1,5 @@
 import { randomUUID } from "node:crypto"
 import { AtomicError } from "@oh-my-opencode/atomic-core"
-import type { TeamModeConfig } from "../../config/schema/team-mode"
-import { lookupTeamSession } from "../team-mode/team-session-registry"
-import { loadRuntimeState } from "../team-mode/team-state-store/store"
 import type { PluginContext } from "../../plugin/types"
 import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { getAgentToolRestrictions } from "../../shared/agent-tool-restrictions"
@@ -10,7 +7,7 @@ import { log } from "../../shared/logger"
 import type { ActiveAtomicRuntime } from "./runtime"
 import { closeWorkspaceRecording, registerWorkspaceBootstrap } from "./workspace-recording"
 
-export function createAtomicTaskAdmission(runtime: ActiveAtomicRuntime, ctx: PluginContext, team?: TeamModeConfig) {
+export function createAtomicTaskAdmission(runtime: ActiveAtomicRuntime, ctx: PluginContext) {
   return async (request: { cwd: string; parent: string; agent: string; isolated?: boolean }) => {
     const key = getAgentConfigKey(request.agent)
     const permissions = getAgentToolRestrictions(key)
@@ -32,15 +29,26 @@ export function createAtomicTaskAdmission(runtime: ActiveAtomicRuntime, ctx: Plu
         message: "Start an Atomic intent before launching a writing child.",
         sideEffectsPossible: false,
       })
+    const intents = await runtime.ready.client
+      .intentList({ cwd: request.cwd, signal: AbortSignal.timeout(runtime.settings.isolation.timeout_ms) })
+      .catch((error: unknown) => {
+        log("[atomic] Task workspace intent verification failed", {
+          parent: request.parent,
+          workItem,
+          code: error instanceof AtomicError ? error.code : "unexpected_error",
+        })
+        return undefined
+      })
+    if (!intents?.some((intent) => intent.id === workItem && intent.status === "in_progress"))
+      throw new AtomicError("invalid_input", {
+        operation: "task workspace",
+        message: "Start the assigned Atomic intent before launching a writing child.",
+        sideEffectsPossible: false,
+      })
     const service = await runtime.workspaceService()
-    const participant = team?.enabled && lookupTeamSession(request.parent)
-    const run =
-      team && participant && participant.role === "lead"
-        ? await loadRuntimeState(participant.teamRunId, team)
-        : undefined
+    // Ad-hoc :task: delegations stay standalone so they never inflate a team run's fixed expectedChildren.
     const { cwd, descriptor } = await service.prepare({
       cwd: request.cwd,
-      ...(run?.atomic_run_view && { runId: run.teamRunId }),
       workItem,
       sessionId: `${request.parent}:task:${randomUUID()}`,
       recorderSessionId: request.parent,

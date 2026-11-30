@@ -97,10 +97,18 @@ export async function runWorkspace(
     return input.members.map((entry) => entry.descriptor)
   }
   const policy = readCodexAtomicPolicy()
-  if (input.operation === "policy") return { enabled: policy.authorized && supportsAtomicSqlite() }
+  const teamIsolationEnabled = policy.settings.isolation.enabled && policy.settings.isolation.teams
+  if (input.operation === "policy") {
+    return { enabled: policy.authorized && teamIsolationEnabled && supportsAtomicSqlite() }
+  }
   if (!supportsAtomicSqlite()) throw unsupportedNodeError()
   if (input.operation === "run" && input.transport !== "codex_app") {
     throw capability("MultiAgentV2 cannot launch members with an explicit sandbox cwd; select Git explicitly.")
+  }
+  if (input.operation === "run" && !teamIsolationEnabled) {
+    throw capability(
+      "Atomic team isolation is disabled by atomic.isolation.enabled or atomic.isolation.teams; select Git explicitly.",
+    )
   }
   if (!(await holdsTeamLock(input))) {
     throw new AtomicError("ownership_mismatch", { operation: "Codex team lock", sideEffectsPossible: false })

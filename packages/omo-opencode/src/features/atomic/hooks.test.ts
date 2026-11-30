@@ -360,3 +360,189 @@ test("#given an unisolated child session #when it runs a turn and deletes #then 
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test("#given multi-step assistant usage snapshots #when a turn stops and a second turn runs #then stop records deduplicated usage and clears per turn", async () => {
+  // given
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "omo-atomic-usage-hooks-")))
+  await mkdir(join(directory, ".atomic"))
+  const stopPayloads: Array<Record<string, unknown>> = []
+  const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
+  const client = createAtomicClient({
+    executable: join(directory, "atomic"),
+    version,
+    environment: {},
+    spawn: async ({ args, stdin }) => {
+      if (args[3] === "stop" && stdin !== undefined) {
+        stopPayloads.push(JSON.parse(stdin))
+      }
+      return { kind: "exited", exitCode: 0, stdout: "", stderr: "" }
+    },
+  })
+  const settings = OmoAtomicSettingsSchema.parse({ enabled: true })
+  const recording = createLocalRecordingPort({
+    client,
+    repository: directory,
+    acquireLock: async () => () => {},
+    invalidateContext: () => {},
+    warn: () => {},
+  })
+  const context = createAtomicContextService({ client, policy: settings.context, warn: () => undefined })
+  const hooks = createOpenCodeAtomicHooks({
+    recordingEnabled: true,
+    contextEnabled: false,
+    ctx: { directory, client: createOpencodeClient() },
+    runtime: {
+      kind: "active",
+      ready: {
+        kind: "ready",
+        client,
+        executable: client.executable,
+        version,
+        compatibility: client.compatibility,
+        repositoryRoot: directory,
+        currentView: "dev",
+        identity: "present",
+        capabilities: { mutations: true, recording: true },
+        hookInstalledAgents: [],
+      },
+      settings,
+      context,
+      checkoutRoot: directory,
+      isSandbox: false,
+      workspaceActive: false,
+      teamIsolation: false,
+      leaseSeconds: 1,
+      mutationRefusal: undefined,
+      displaceGit: false,
+      scope: async (cwd) => ({ cwd, repository: directory, view: "dev", needsReindex: false }),
+      workspaceService: async () => {
+        throw new Error("unused")
+      },
+      recordingOwner: async () => "omo",
+      backend: { mode: "direct", recording, close: (budget) => recording.close(budget) },
+      sessionOperations: async (sessionId) => createAtomicOperations({ client, context, sessionId }),
+      saveIntent: async () => {},
+      forgetSession: () => {},
+    },
+  })
+
+  try {
+    const model = { modelID: "claude-sonnet", providerID: "anthropic" }
+    hooks.onEvent({
+      type: "session.created",
+      properties: {
+        info: { id: "ses_u", directory, projectID: "p", title: "", version: "1", time: { created: 1, updated: 1 } },
+      },
+    })
+
+    // when: turn 1 emits repeated snapshots for assistant step 1, plus step 2
+    await hooks.onPrompt(
+      { sessionID: "ses_u" },
+      {
+        message: { id: "msg_1", sessionID: "ses_u", role: "user", time: { created: 1 }, agent: "build", model },
+        parts: [{ type: "text", id: "p1", sessionID: "ses_u", messageID: "msg_1", text: "first turn" }],
+      },
+    )
+    hooks.onEvent({
+      type: "message.updated",
+      properties: {
+        info: {
+          id: "asst_1",
+          role: "assistant",
+          sessionID: "ses_u",
+          parentID: "msg_1",
+          ...model,
+          mode: "build",
+          path: { cwd: directory, root: directory },
+          time: { created: 1 },
+          cost: 0.005,
+          tokens: { input: 20, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+      },
+    })
+    hooks.onEvent({
+      type: "message.updated",
+      properties: {
+        info: {
+          id: "asst_1",
+          role: "assistant",
+          sessionID: "ses_u",
+          parentID: "msg_1",
+          ...model,
+          mode: "build",
+          path: { cwd: directory, root: directory },
+          time: { created: 1, completed: 2 },
+          cost: 0.01,
+          finish: "tool-calls",
+          tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 10, write: 2 } },
+        },
+      },
+    })
+    hooks.onEvent({
+      type: "message.updated",
+      properties: {
+        info: {
+          id: "asst_2",
+          role: "assistant",
+          sessionID: "ses_u",
+          parentID: "msg_1",
+          ...model,
+          mode: "build",
+          path: { cwd: directory, root: directory },
+          time: { created: 3, completed: 4 },
+          cost: 0.02,
+          finish: "stop",
+          tokens: { input: 50, output: 30, reasoning: 0, cache: { read: 4, write: 0 } },
+        },
+      },
+    })
+    hooks.onEvent({ type: "session.idle", properties: { sessionID: "ses_u" } })
+
+    // turn 2 has zero tokens reported -> should not inherit turn 1 usage
+    await hooks.onPrompt(
+      { sessionID: "ses_u" },
+      {
+        message: { id: "msg_2", sessionID: "ses_u", role: "user", time: { created: 5 }, agent: "build", model },
+        parts: [{ type: "text", id: "p2", sessionID: "ses_u", messageID: "msg_2", text: "second turn" }],
+      },
+    )
+    hooks.onEvent({
+      type: "message.updated",
+      properties: {
+        info: {
+          id: "asst_3",
+          role: "assistant",
+          sessionID: "ses_u",
+          parentID: "msg_2",
+          ...model,
+          mode: "build",
+          path: { cwd: directory, root: directory },
+          time: { created: 5 },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+      },
+    })
+    hooks.onEvent({ type: "session.idle", properties: { sessionID: "ses_u" } })
+    await hooks.dispose()
+
+    // then
+    expect(stopPayloads).toHaveLength(2)
+    expect(stopPayloads[0]).toMatchObject({
+      turn_number: 1,
+      input_tokens: 150,
+      output_tokens: 50,
+      reasoning_tokens: 5,
+      cache_read_tokens: 14,
+      cache_write_tokens: 2,
+      step_count: 2,
+      cost_usd: 0.03,
+      finish_reason: "stop",
+    })
+    expect(stopPayloads[1]).not.toHaveProperty("input_tokens")
+    expect(stopPayloads[1]).not.toHaveProperty("step_count")
+  } finally {
+    await hooks.dispose()
+    await rm(directory, { recursive: true, force: true })
+  }
+})

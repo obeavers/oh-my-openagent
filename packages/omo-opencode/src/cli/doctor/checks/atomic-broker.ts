@@ -30,6 +30,7 @@ export async function atomicBrokerDetails(
   settings: Pick<OmoAtomicSettings, "binary_path" | "broker">,
   inspect = inspectAtomicBroker,
   inspectTransport = inspectAtomicTransport,
+  platform: NodeJS.Platform = process.platform,
 ) {
   const requested = settings.broker.transport
   const direct = (why: string) => ({
@@ -41,7 +42,7 @@ export async function atomicBrokerDetails(
         : `Atomic transport: cli (requested ${requested}; it applies to the broker, which is not in use)`,
     ],
   })
-  if (process.platform === "win32") return direct("Windows")
+  if (platform === "win32") return direct("Windows")
   const location = await locateAtomicRepository(cwd)
   if (!location) return direct("no repository")
   const environment = atomicEnvironment(process.env)
@@ -51,7 +52,12 @@ export async function atomicBrokerDetails(
   const counts = result.running ? result.health.journal : result
   const selection = result.running
     ? result.transport
-    : await inspectTransport({ requested, repository: location.repository, binaryPath, environment: process.env })
+    : await inspectTransport({
+        requested,
+        repository: location.repository,
+        binaryPath,
+        environment: atomicEnvironment(process.env),
+      })
   return {
     healthy: result.running
       ? result.health.healthy
