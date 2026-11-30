@@ -86,13 +86,9 @@ export async function createRecordingHost(
     transitions: {
       ...transitions,
       async queued(entry) {
-        const pending = [...state.live.values()].filter((w) => w.session.sessionId === entry.session.sessionId)
-        if (
-          pending.length >= 2000 ||
-          pending.reduce((sum, w) => sum + Buffer.byteLength(JSON.stringify(w.event)), 0) +
-            Buffer.byteLength(JSON.stringify(entry.event)) >
-            32 * 1024 * 1024
-        ) {
+        const backlog = state.sessionBacklog.get(entry.session.sessionId) ?? { count: 0, bytes: 0 }
+        const nextBytes = Buffer.byteLength(JSON.stringify(entry.event))
+        if (backlog.count >= 2000 || backlog.bytes + nextBytes > 32 * 1024 * 1024) {
           journal.refuse()
           throw new BacklogFull()
         }
@@ -109,47 +105,107 @@ export async function createRecordingHost(
     },
   })
   const timers = new Set<ReturnType<typeof setTimeout>>()
+  const activeRecoveries = new Set<Promise<unknown>>()
+  const laneRecoveryInFlight = new Map<string, Promise<unknown>>()
+  let inboxIngest: Promise<void> | undefined
   let closing = false
-  async function recover(sessionId: string, step = 0) {
-    const lane = [...state.lanes.values()]
-      .filter((v) => v.session.sessionId === sessionId)
-      .sort((a, b) => b.session.generation - a.session.generation)[0]
-    if (!lane || closing) return
-    let live = [...state.live.values()].filter((w) => w.session.sessionId === sessionId)
-    const head = live[0]
-    if (head && !head.manual && head.state !== "queued") {
-      await reconcile(
-        head,
-        {
-          client,
-          journal,
-          acquire: () =>
-            acquireLock({
-              checkout: head.session.checkout,
-              recordingVerb: head.event.verb,
-              session: head.session,
-              signal: AbortSignal.timeout(head.session.timeoutMs),
-              timeoutMs: head.session.timeoutMs,
-            }),
-          diagnostic: (w) => health.fail(w.session.sessionId, w.event.verb, "operation_indeterminate"),
-        },
-        step >= PARK_RECHECK_MS.length,
-      )
-      live = [...state.live.values()].filter((w) => w.session.sessionId === sessionId)
+  function hasNewerGeneration(sessionId: string, generation: number): boolean {
+    for (const lane of state.lanes.values()) {
+      if (lane.session.sessionId === sessionId && lane.session.generation > generation) return true
     }
-    const blocked = !!live[0] && live[0].state !== "queued"
-    const restore = () =>
-      engine.restoreDurable({ ...lane, seen: [...lane.seen], ackedVerbs: [...lane.ackedVerbs] }, live, blocked)
-    if (blocked && !live[0]?.manual && step < PARK_RECHECK_MS.length) {
-      const timer = setTimeout(() => {
-        timers.delete(timer)
-        void recover(sessionId, step + 1)
-          .then((resume) => resume?.())
-          .catch(() => health.fail(lane.session.sessionId, "stop", "operation_indeterminate"))
-      }, PARK_RECHECK_MS[step])
-      timers.add(timer)
+    return false
+  }
+  function liveForLane(key: string) {
+    return [...state.live.values()].filter((w) => laneKey(w.session) === key)
+  }
+  function trackRecovery<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const previous = laneRecoveryInFlight.get(key) ?? Promise.resolve()
+    const run = previous.then(work, work)
+    activeRecoveries.add(run)
+    laneRecoveryInFlight.set(key, run)
+    const done = () => {
+      activeRecoveries.delete(run)
+      if (laneRecoveryInFlight.get(key) === run) laneRecoveryInFlight.delete(key)
     }
-    return restore
+    run.then(done, done)
+    return run
+  }
+  function recover(key: string, step = 0): Promise<(() => void) | undefined> {
+    return trackRecovery(key, async () => {
+      const lane = state.lanes.get(key)
+      if (!lane || closing) return undefined
+      if (hasNewerGeneration(lane.session.sessionId, lane.session.generation)) return undefined
+      let live = liveForLane(key)
+      const head = live[0]
+      if (step > 0 && (!head || head.manual || head.state !== "parked")) return undefined
+      if (head && !head.manual && head.state !== "queued") {
+        await reconcile(
+          head,
+          {
+            client,
+            journal,
+            acquire: () =>
+              acquireLock({
+                checkout: head.session.checkout,
+                recordingVerb: head.event.verb,
+                session: head.session,
+                signal: AbortSignal.timeout(head.session.timeoutMs),
+                timeoutMs: head.session.timeoutMs,
+              }),
+            diagnostic: (w) => health.fail(w.session.sessionId, w.event.verb, "operation_indeterminate"),
+          },
+          step >= PARK_RECHECK_MS.length,
+        )
+        if (closing) return undefined
+        live = liveForLane(key)
+      }
+      if (closing || hasNewerGeneration(lane.session.sessionId, lane.session.generation)) return undefined
+      if (step > 0) {
+        await engine.accepted()
+        if (closing || hasNewerGeneration(lane.session.sessionId, lane.session.generation)) return undefined
+        live = liveForLane(key)
+      }
+      const currentLane = state.lanes.get(key)
+      if (!currentLane) return undefined
+      const blocked = !!live[0] && live[0].state !== "queued"
+      const restore = () => {
+        if (closing || hasNewerGeneration(currentLane.session.sessionId, currentLane.session.generation)) return
+        const latestLive = liveForLane(key)
+        const latestBlocked = !!latestLive[0] && latestLive[0].state !== "queued"
+        engine.restoreDurable(
+          { ...currentLane, seen: [...currentLane.seen], ackedVerbs: [...currentLane.ackedVerbs] },
+          latestLive,
+          latestBlocked,
+        )
+      }
+      if (blocked && !live[0]?.manual && step < PARK_RECHECK_MS.length) {
+        const timer = setTimeout(() => {
+          timers.delete(timer)
+          if (closing) return
+          void recover(key, step + 1)
+            .then((resume) => resume?.())
+            .catch(() => health.fail(currentLane.session.sessionId, "stop", "operation_indeterminate"))
+        }, PARK_RECHECK_MS[step])
+        timers.add(timer)
+      }
+      return restore
+    })
+  }
+  async function drainInboxLive() {
+    if (closing || state.corrupt || journal.status() !== "ok") return
+    if (inboxIngest) return inboxIngest
+    const run = ingestInbox(paths.inbox, async (p) => {
+      const location = await checkoutLocation(paths, p.session.cwd)
+      if (p.session.repository !== paths.repository || p.session.checkout !== location.checkout)
+        throw new AtomicError("ownership_mismatch", { operation: "recording inbox", sideEffectsPossible: false })
+      const key = laneKey(p.session)
+      if (state.lanes.get(key)?.accepted.has(p.eventId)) return
+      await engine.record({ ...p.session, cwd: location.cwd }, p.event, p.eventId)
+    }).finally(() => {
+      if (inboxIngest === run) inboxIngest = undefined
+    })
+    inboxIngest = run
+    return run
   }
   async function startup() {
     if (state.corrupt) return
@@ -165,8 +221,15 @@ export async function createRecordingHost(
       const admission = admitRecordingEvent(preview, p.event)
       if (admission === "queued" || admission === "incomplete") await transitions.queued({ ...p, admission })
     })
+    const latestKeys = new Map<string, { key: string; generation: number }>()
+    for (const [key, lane] of state.lanes) {
+      const existing = latestKeys.get(lane.session.sessionId)
+      if (!existing || lane.session.generation > existing.generation) {
+        latestKeys.set(lane.session.sessionId, { key, generation: lane.session.generation })
+      }
+    }
     const resumes = []
-    for (const id of new Set([...state.lanes.values()].map((l) => l.session.sessionId))) resumes.push(await recover(id))
+    for (const { key } of latestKeys.values()) resumes.push(await recover(key))
     for (const resume of resumes) resume?.()
   }
   const ready = startup()
@@ -182,7 +245,7 @@ export async function createRecordingHost(
       const result = await health.read(sessionId)
       return startupFailed ? { ...result, healthy: false, broker: "journal_unavailable" as const } : result
     },
-    rechecking: () => timers.size > 0,
+    rechecking: () => timers.size > 0 || activeRecoveries.size > 0,
     async record(
       session: AtomicRecordingSession,
       event: AtomicRecordingEvent,
@@ -190,8 +253,11 @@ export async function createRecordingHost(
     ): Promise<AtomicRecordingAdmission> {
       await ready
       if (closing || journal.status() !== "ok") throw unavailable("record")
-      const key = laneKey(session),
-        known = state.lanes.get(key)?.accepted.get(eventId)
+      const key = laneKey(session)
+      const inFlightRecovery = laneRecoveryInFlight.get(key)
+      if (inFlightRecovery) await inFlightRecovery.catch(() => undefined)
+      if (closing || journal.status() !== "ok") throw unavailable("record")
+      const known = state.lanes.get(key)?.accepted.get(eventId)
       if (known) return known
       try {
         return await engine.record(session, event, eventId)
@@ -203,15 +269,19 @@ export async function createRecordingHost(
     async settleParent(key: { sessionId: string; cwd: string; untracked: string[] }) {
       await ready
       if (closing || journal.status() !== "ok") throw unavailable("parent settle")
+      await drainInboxLive()
       return engine.settleParent({ ...key, repository: paths.repository })
     },
     async flush(key: { sessionId: string; generation: number; timeoutMs: number }, signal?: AbortSignal) {
       await ready
+      await drainInboxLive()
       return engine.flushReceipt({ ...key, repository: paths.repository }, key.timeoutMs, signal)
     },
     async close() {
       closing = true
       for (const t of timers) clearTimeout(t)
+      timers.clear()
+      await Promise.allSettled([...activeRecoveries, ...(inboxIngest ? [inboxIngest] : [])])
       await engine.accepted()
       await engine.drain(ATOMIC_LANE_DRAIN_MS)
     },

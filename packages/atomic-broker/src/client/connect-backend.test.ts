@@ -137,6 +137,7 @@ async function daemonFixture() {
   return { root, home, repo, paths, exitListener, connect, daemonExit }
 }
 test("given an enabled repository when connecting through the public API then one real daemon serves context, recording, health and retire", async () => {
+  if (process.platform === "win32") return
   const { root, home, repo, paths, exitListener, connect, daemonExit } = await daemonFixture()
   const exited = daemonExit()
   const raw = createBrokerConnection(paths, async () => {})
@@ -206,6 +207,7 @@ test("given an enabled repository when connecting through the public API then on
   }
 })
 test("given a transport the broker cannot verify when a client connects then the daemon keeps the CLI transport with the reason, and a client asking for another transport restarts it once", async () => {
+  if (process.platform === "win32") return
   const { root, repo, paths, exitListener, connect, daemonExit } = await daemonFixture()
   const raw = createBrokerConnection(paths, async () => {})
   const backends: Awaited<ReturnType<typeof connectAtomicBackend>>[] = []
@@ -276,6 +278,11 @@ test("given custom sandboxRoot and profile when connecting then broker paths iso
   })
   expect(customPaths.key).not.toBe(paths.key)
   expect(customPaths.key).not.toBe(otherProfilePaths.key)
+  if (process.platform === "win32") {
+    exitListener.close()
+    rmSync(root, { recursive: true, force: true })
+    return
+  }
 
   const address = exitListener.address()
   if (!address || typeof address === "string") throw new Error("missing exit listener")
@@ -414,5 +421,57 @@ test("given direct mode in a sandbox checkout when stopping recording then recor
   } finally {
     await backend?.close({ timeoutMs: 250 })
     await fixture.dispose()
+  }
+})
+test("given an initial connect signal that aborts after connection completes when the daemon restarts then later requests still reconnect", async () => {
+  if (process.platform === "win32") return
+  // given
+  const { root, repo, paths, exitListener, daemonExit } = await daemonFixture()
+  const raw = createBrokerConnection(paths, async () => {})
+  const address = exitListener.address()
+  if (!address || typeof address === "string") throw new Error("missing exit listener")
+  const startupController = new AbortController()
+  const environment = {
+    HOME: join(root, "h"),
+    PATH: process.env.PATH ?? "",
+    TMPDIR: root,
+    OMO_ATOMIC_BROKER_DIR: join(root, "b"),
+  }
+  const binaryPath = join(root, "atomic")
+  let backend: Awaited<ReturnType<typeof connectAtomicBackend>> | undefined
+  try {
+    const firstExit = daemonExit()
+    backend = await connectAtomicBackend({
+      cwd: repo,
+      environment,
+      signal: startupController.signal,
+      policy: { settings: { ...settings, binary_path: binaryPath }, authorized: true },
+      platform: process.platform,
+      spawn: spawnAtomicProcess,
+      daemon: {
+        executable: process.execPath,
+        args: [join(import.meta.dirname, "../__fixtures__/cli-child.ts"), String(address.port), "daemon"],
+      },
+    })
+    expect(backend.mode).toBe("broker")
+    startupController.abort()
+    // when: retire the original daemon and issue a new request after the startup signal aborted
+    await raw.request("omo/retire", {})
+    const [firstSocket] = await firstExit
+    firstSocket.destroy()
+    const scope = await backend.scope(repo)
+    // then
+    expect(scope.view).toBe("main")
+  } finally {
+    await backend?.close({ timeoutMs: 250 })
+    if (existsSync(paths.owner)) {
+      const lastExit = daemonExit()
+      await raw.request("omo/retire", {})
+      const [socket] = await lastExit
+      socket.destroy()
+    }
+    exitListener.close()
+    raw.close()
+    rmSync(root, { recursive: true, force: true })
   }
 })

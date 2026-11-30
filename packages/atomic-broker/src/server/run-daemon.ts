@@ -1,4 +1,5 @@
 import { createMergeQueue } from "./merge-queue"
+import { getProcessStartIdentity } from "@oh-my-opencode/isolation-core/process-identity"
 import {
   writePrivateFile,
   setPrivateFileMode,
@@ -44,8 +45,11 @@ export async function runBrokerDaemon(input: {
   environment: Readonly<Record<string, string>>
 }) {
   const paths = await brokerPaths(input),
-    lease = await acquireStartupLease(paths, (token) => pingDaemon(paths, VERSION, token))
-  let serviceReady = false
+    lease = await acquireStartupLease(paths, (token) => pingDaemon(paths, VERSION, token), {
+      readStartIdentity: getProcessStartIdentity,
+    })
+  let serviceReady = false,
+    startupFailed = false
   let owner = lease.owner,
     closing = false
   let finish: () => void = () => {},
@@ -69,9 +73,9 @@ export async function runBrokerDaemon(input: {
     process.off("SIGTERM", retire)
     process.off("SIGINT", retire)
     try {
+      await server?.close()
       await merge?.close()
       await recording?.close()
-      await server?.close()
       await journal?.compact()
       removeDaemonMetadataForOwner(paths, owner)
       finish()
@@ -128,8 +132,11 @@ export async function runBrokerDaemon(input: {
       socket: paths.socket,
       token: lease.token,
       ping: () => {
-        if (!serviceReady)
-          throw new AtomicError("broker_unavailable", { operation: "starting", sideEffectsPossible: false })
+        if (closing || !serviceReady || startupFailed)
+          throw new AtomicError("broker_unavailable", {
+            operation: closing ? "retire" : "starting",
+            sideEffectsPossible: false,
+          })
         return {
           ...owner,
           broker: {
@@ -189,9 +196,16 @@ export async function runBrokerDaemon(input: {
         context.invalidate()
       },
     })
-    void merge.ready.catch((error: unknown) => process.emitWarning("Run queue recovery failed: " + String(error)))
+    const onRecoveryFailure = (label: string) => (error: unknown) => {
+      startupFailed = true
+      serviceReady = false
+      process.emitWarning(`${label} recovery failed: ${String(error)}`)
+      retire()
+    }
+    void recording.ready.catch(onRecoveryFailure("Recording"))
+    void merge.ready.catch(onRecoveryFailure("Run queue"))
     route = createRequestRouter(paths, { scope, context, probe, exec, recording, merge })
-    serviceReady = true
+    serviceReady = !startupFailed
     const self = await pingDaemon(paths, VERSION, lease.token)
     if (!self || self.nonce !== owner.nonce || !sameEndpoint(self.endpoint, owner.endpoint))
       throw new Error("Broker self-probe failed")
@@ -208,7 +222,16 @@ export async function runBrokerDaemon(input: {
     timer.unref()
     return { close, stopped: stopped }
   } catch (e) {
-    await server?.close()
+    closing = true
+    clearInterval(timer)
+    process.off("SIGTERM", retire)
+    process.off("SIGINT", retire)
+    const warnCleanup = (label: string) => (cleanupError: unknown) => {
+      process.emitWarning(`Broker startup cleanup (${label}) failed: ${String(cleanupError)}`)
+    }
+    await server?.close().catch(warnCleanup("server"))
+    await merge?.close().catch(warnCleanup("merge"))
+    await recording?.close().catch(warnCleanup("recording"))
     removeDaemonMetadataForOwner(paths, owner)
     throw e
   } finally {

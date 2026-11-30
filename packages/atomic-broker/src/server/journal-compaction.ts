@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { open, rename, unlink } from "node:fs/promises"
 import { dirname } from "node:path"
 import { absent, type Line, type State, laneKey } from "./journal-replay"
+const MAX_TERMINAL_LEAD_UPDATES = 256
 export async function compactJournal(
   path: string,
   state: State,
@@ -12,10 +13,39 @@ export async function compactJournal(
   const at = Date.now(),
     v = 1
   const lines: Line[] = []
-  for (const item of state.merges.values()) lines.push({ v, at, kind: "merge", item })
-  for (const update of state.leadUpdates.values()) lines.push({ v, at, kind: "lead_update", update })
-  for (const lane of state.lanes.values()) {
-    if (lane.retired && ![...state.live.values()].some((w) => laneKey(w.session) === laneKey(lane.session))) continue
+  const liveLaneKeys = new Set([...state.live.values()].map((w) => laneKey(w.session)))
+  const prunedMerges: string[] = []
+  const prunedLanes: string[] = []
+  const prunedLeadUpdates: string[] = []
+  const terminalLeadRunIds = [...state.leadUpdates.values()]
+    .filter((u) => u.phase === "updated" || u.phase === "blocked")
+    .map((u) => u.runId)
+  const droppedLeadRuns = new Set(
+    terminalLeadRunIds.length > MAX_TERMINAL_LEAD_UPDATES
+      ? terminalLeadRunIds.slice(0, terminalLeadRunIds.length - MAX_TERMINAL_LEAD_UPDATES)
+      : [],
+  )
+  for (const [workspace, item] of state.merges) {
+    const leadPhase = state.leadUpdates.get(item.runId)?.phase
+    const runFinalized = leadPhase === "updated" || leadPhase === "blocked"
+    if (runFinalized && (item.phase === "integrated" || item.phase === "abandoned")) {
+      prunedMerges.push(workspace)
+      continue
+    }
+    lines.push({ v, at, kind: "merge", item })
+  }
+  for (const [runId, update] of state.leadUpdates) {
+    if (droppedLeadRuns.has(runId)) {
+      prunedLeadUpdates.push(runId)
+      continue
+    }
+    lines.push({ v, at, kind: "lead_update", update })
+  }
+  for (const [key, lane] of state.lanes) {
+    if (lane.retired && !liveLaneKeys.has(key)) {
+      prunedLanes.push(key)
+      continue
+    }
     lines.push({
       v,
       at,
@@ -55,8 +85,13 @@ export async function compactJournal(
       fence()
       await rename(temp, path)
     }
-    await using parent = await open(dirname(path), "r")
-    await parent.sync()
+    if (process.platform !== "win32") {
+      await using parent = await open(dirname(path), "r")
+      await parent.sync()
+    }
+    for (const workspace of prunedMerges) state.merges.delete(workspace)
+    for (const runId of prunedLeadUpdates) state.leadUpdates.delete(runId)
+    for (const key of prunedLanes) state.lanes.delete(key)
     state.settledBytes = 0
   } finally {
     await unlink(temp).catch((e: unknown) => {

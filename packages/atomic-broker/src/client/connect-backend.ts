@@ -12,6 +12,7 @@ import {
   createLocalRecordingPort,
   locateAtomicRepository,
   locateRegisteredAtomicWorkspace,
+  ownsRunCheckout,
   probeAtomic,
   resolveAtomicExecutable,
   type AtomicProbeOptions,
@@ -40,7 +41,7 @@ import { brokerContext, type ContextWarn } from "./broker-context"
 import { brokerProbe } from "./broker-probe"
 import { createBrokerRecordingPort } from "./broker-recording"
 import { createBrokerTransport } from "./broker-transport"
-import { createReactorTransport } from "../transport/reactor-transport"
+import { createReactorCircuitBreaker, createReactorTransport } from "../transport/reactor-transport"
 export type AtomicBackend = {
   inspectRunChild?: (workspace: string) => Promise<unknown>
   integrateRunChild?: (id: string) => Promise<AtomicWorkspaceDescriptor>
@@ -150,7 +151,15 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
   const loc = await locateAtomicRepository(o.cwd)
   if (!loc) return direct(o)
   const sandboxRoot = o.policy.settings.isolation.sandbox_root
-  if (loc.checkout !== loc.repository) {
+  if (
+    loc.checkout !== loc.repository &&
+    !(await ownsRunCheckout({
+      home: atomicHome(o.environment),
+      repository: loc.repository,
+      checkout: loc.checkout,
+      sandboxRoot,
+    }))
+  ) {
     const registration = await locateRegisteredAtomicWorkspace({
       home: atomicHome(o.environment),
       cwd: o.cwd,
@@ -177,11 +186,13 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
   const brokerDirectory = o.brokerDirectory ?? o.environment.OMO_ATOMIC_BROKER_DIR
   if (brokerDirectory) environment.OMO_ATOMIC_BROKER_DIR = brokerDirectory
   const daemonEnv = mergeDaemonEnvironment(environment, o.daemonEnvironment)
+  let connectSignal: AbortSignal | undefined = o.signal
   const ensure = () =>
     ensureDaemonRunning(
       paths,
       {
-        probe: (p, s) => probeDaemon(p, VERSION, Math.min(500, o.readyTimeoutMs ?? 5000), s),
+        probe: (p, s, remainingMs) =>
+          probeDaemon(p, VERSION, Math.max(1, Math.min(500, remainingMs ?? o.readyTimeoutMs ?? 5000)), s),
         now: Date.now,
         sleep: (ms, s) => delay(ms, undefined, { signal: s }),
         spawnDaemon() {
@@ -203,7 +214,7 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
           })
         },
       },
-      { readyTimeoutMs: o.readyTimeoutMs, signal: o.signal },
+      { readyTimeoutMs: o.readyTimeoutMs, signal: connectSignal },
     )
   let connection = createBrokerConnection(paths, ensure)
   try {
@@ -245,11 +256,15 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
     }
     const binding = { executable, environment, spawn: o.spawn }
     const service = ping.broker.transport?.active === "reactor" ? ping.broker.transport.environment : undefined
-    const transport = createBrokerTransport(
-      connection,
-      service === undefined ? createCliTransport(binding) : createReactorTransport(binding, service),
-    )
+    const cliTransport = createCliTransport(binding)
+    const fallbackTransport =
+      service === undefined
+        ? cliTransport
+        : createReactorCircuitBreaker({ reactor: createReactorTransport(binding, service), cli: cliTransport })
+            .transport
+    const transport = createBrokerTransport(connection, fallbackTransport)
     const probe = await brokerProbe(connection, o.cwd, { transport, environment, spawn: o.spawn }, o.signal)
+    connectSignal = undefined
     const recording =
       probe.kind === "ready" && probe.capabilities.recording && o.policy.settings.recording.enabled
         ? createBrokerRecordingPort(connection, paths.inbox)

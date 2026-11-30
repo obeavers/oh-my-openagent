@@ -4,6 +4,7 @@ import { createServer } from "node:net"
 import { once } from "node:events"
 import { join } from "node:path"
 import {
+  AtomicError,
   atomicEnvironment,
   createAtomicClient,
   createCliTransport,
@@ -12,7 +13,12 @@ import {
   type AtomicTransport,
 } from "@oh-my-opencode/atomic-core"
 import { cliCapture, exited, replayCli, temporaryRoot } from "../__fixtures__/transport-replay"
-import { createReactorTransport, locateReactorService, reactorEnvironment } from "./reactor-transport"
+import {
+  createReactorCircuitBreaker,
+  createReactorTransport,
+  locateReactorService,
+  reactorEnvironment,
+} from "./reactor-transport"
 
 const CALL = { cwd: "/tmp/atomic-fixture/shared-opencode" }
 const SERVICE = { ATOMIC_SERVICE: "reactor", ATOMIC_DAEMON_BIN: "/opt/atomic/bin/atomicd" }
@@ -226,5 +232,41 @@ describe("reactor service location", () => {
       ATOMIC_DAEMON_BIN: "/opt/atomicd",
     })
     expect(service).toEqual({ XDG_RUNTIME_DIR: "/run/user/1000", ATOMIC_DAEMON_BIN: "/opt/atomicd" })
+  })
+
+  test("#given an active reactor circuit breaker #when atomicd fails with connection refused #then it falls back to cli and demotes subsequent calls", async () => {
+    // given
+    let reactorCalls = 0
+    let cliCalls = 0
+    const reactor: AtomicTransport = {
+      kind: "reactor",
+      async execute() {
+        reactorCalls += 1
+        throw new AtomicError("command_failed", {
+          operation: "status",
+          sideEffectsPossible: false,
+          diagnostic: "failed to connect to atomicd.sock: Connection refused",
+        })
+      },
+    }
+    const cli: AtomicTransport = {
+      kind: "cli",
+      async execute() {
+        cliCalls += 1
+        return "ok"
+      },
+    }
+    const guarded = createReactorCircuitBreaker({ reactor, cli })
+    const cmd = { operation: "status", args: ["status", "--json"], mutation: false } as const
+    const call = { cwd: "/repo" }
+    // when
+    const first = await guarded.transport.execute(cmd, call)
+    const second = await guarded.transport.execute(cmd, call)
+    // then
+    expect(first).toBe("ok")
+    expect(second).toBe("ok")
+    expect(reactorCalls).toBe(1)
+    expect(cliCalls).toBe(2)
+    expect(guarded.demotion()).toContain("atomicd became unreachable")
   })
 })

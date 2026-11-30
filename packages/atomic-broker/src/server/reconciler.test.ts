@@ -1,9 +1,12 @@
 import { test, expect } from "bun:test"
-import { mkdtempSync, rmSync, readFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { AtomicError, createAtomicClient } from "@oh-my-opencode/atomic-core"
+import { brokerPaths } from "../protocol/broker-paths"
+import { createCheckoutGate } from "./checkout-gate"
 import { openJournal } from "./journal"
+import { createRecordingHost } from "./recording-host"
 import { reconcile } from "./reconciler"
 const fixture = (name: string) =>
   JSON.parse(readFileSync(join(import.meta.dirname, "../__fixtures__", `lifecycle-${name}.json`), "utf8"))
@@ -98,3 +101,130 @@ for (const scenario of ["completed", "ledger", "foreign", "manual", "parked", "a
       rmSync(root, { recursive: true, force: true })
     }
   })
+test("given lifecycleAbandon failing with AtomicError during recovery when reconciling then the entry parks instead of crashing", async () => {
+  // given
+  const root = mkdtempSync(join(tmpdir(), "decision-abandon-fail-"))
+  const life = fixture("killed")
+  const run = life.lifecycles[0]
+  const session = {
+    agent: "opencode",
+    owner: "omo",
+    sessionId: run.owner_session_id,
+    repository: root,
+    cwd: root,
+    checkout: root,
+    generation: 1,
+    lifecycleRunId: run.run_id,
+    timeoutMs: 5000,
+  } as const
+  const client = createAtomicClient({
+    executable: "atomic",
+    version: { text: "0.22.1", major: 0, minor: 22, patch: 1 },
+    transport: {
+      kind: "cli",
+      async execute(c) {
+        if (c.operation === "agent status")
+          return JSON.stringify({ agents: [], sessions: [], totals: { sessions: 0, turns: 0, files_touched: 0 } })
+        if (c.operation === "agent lifecycle status") return JSON.stringify(life)
+        throw new AtomicError("command_failed", { operation: c.operation, sideEffectsPossible: c.mutation })
+      },
+    },
+  })
+  try {
+    const j = await openJournal(join(root, "wal"), { nonce: "a", pid: process.pid, startedAt: "now" }, () => {})
+    await j.transitions.queued({
+      session,
+      eventId: "stop",
+      admission: "queued",
+      event: {
+        agent: "opencode",
+        verb: "stop",
+        payload: { session_id: session.sessionId, turn_number: 1 },
+        turnId: "a",
+      },
+    })
+    await j.append({ kind: "in_flight", id: "stop", attempt: 3 })
+    await j.append({ kind: "spawned", id: "stop", pid: 2000000000, startIdentity: null })
+    const head = j.state.live.get("stop")
+    if (!head) throw new Error("Expected journal head")
+    // when
+    await reconcile(head, { client, journal: j, acquire: async () => () => {}, diagnostic: () => {} })
+    // then
+    expect(j.state.live.get("stop")?.state).toBe("parked")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+test("given a recording host with active recovery when closing then close awaits recovery completion", async () => {
+  // given
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "host-recover-close-")))
+  const home = join(root, "h")
+  const repo = join(root, "r")
+  mkdirSync(home)
+  mkdirSync(join(repo, ".atomic"), { recursive: true })
+  const env = { HOME: home, OMO_ATOMIC_BROKER_DIR: join(root, "b") }
+  const paths = await brokerPaths({ repository: repo, environment: env })
+  mkdirSync(paths.dir, { recursive: true })
+  const recoveryStarted = Promise.withResolvers<void>()
+  const releaseRecovery = Promise.withResolvers<void>()
+  let recoveryFinished = false
+  const client = createAtomicClient({
+    executable: "atomic",
+    version: { text: "0.22.1", major: 0, minor: 22, patch: 1 },
+    transport: {
+      kind: "cli",
+      async execute(c) {
+        if (c.operation === "agent status") {
+          recoveryStarted.resolve()
+          await releaseRecovery.promise
+          recoveryFinished = true
+          return JSON.stringify({ agents: [], sessions: [], totals: { sessions: 0, turns: 0, files_touched: 0 } })
+        }
+        if (c.operation === "session show") return JSON.stringify([])
+        return JSON.stringify({})
+      },
+    },
+  })
+  try {
+    const j = await openJournal(paths.journal, { nonce: "a", pid: process.pid, startedAt: "now" }, () => {})
+    const session = {
+      agent: "opencode",
+      owner: "omo",
+      sessionId: "sess-close",
+      repository: repo,
+      cwd: repo,
+      checkout: repo,
+      generation: 1,
+      timeoutMs: 5000,
+    } as const
+    await j.transitions.queued({
+      session,
+      eventId: "ev-1",
+      admission: "queued",
+      event: {
+        agent: "opencode",
+        verb: "stop",
+        payload: { session_id: session.sessionId, turn_number: 1 },
+        turnId: "t1",
+      },
+    })
+    await j.append({ kind: "in_flight", id: "ev-1", attempt: 1 })
+    await j.append({ kind: "spawned", id: "ev-1", pid: 2000000000, startIdentity: null })
+    const host = await createRecordingHost(paths, client, j, createCheckoutGate(), () => {}, env)
+    await recoveryStarted.promise
+    // when
+    let closeDone = false
+    const closing = host.close().then(() => {
+      closeDone = true
+    })
+    await Promise.resolve()
+    expect(closeDone).toBe(false)
+    releaseRecovery.resolve()
+    await closing
+    // then
+    expect(recoveryFinished).toBe(true)
+    expect(closeDone).toBe(true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

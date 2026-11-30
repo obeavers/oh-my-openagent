@@ -8,7 +8,7 @@ import {
 import type { AtomicTransportSelection } from "../protocol/wire-schema"
 import { loadLibatomic, type LibatomicDlopen } from "./libatomic-loader"
 import { createLibatomicTransport, createNapiTransport } from "./napi-transport"
-import { createReactorTransport } from "./reactor-transport"
+import { createReactorCircuitBreaker, createReactorTransport } from "./reactor-transport"
 import {
   boundedText,
   describeFailure,
@@ -95,8 +95,16 @@ export async function selectAtomicTransport(
     })
     if (reason !== undefined) return fallback(reason)
     const detail = boundedText(found.service.detail)
-    const selection = { requested: "reactor" as const, active: "reactor" as const, detail, environment }
-    return { transport, selection: () => selection }
+    const guarded = createReactorCircuitBreaker({ reactor: transport, cli })
+    return {
+      transport: guarded.transport,
+      selection: () => {
+        const demotion = guarded.demotion()
+        return demotion === undefined
+          ? { requested: "reactor" as const, active: "reactor" as const, detail, environment }
+          : { requested: "reactor" as const, active: "cli" as const, reason: boundedText(demotion) }
+      },
+    }
   }
 
   if (found.library.kind === "unavailable") return fallback(found.library.reason)

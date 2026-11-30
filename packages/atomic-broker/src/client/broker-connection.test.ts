@@ -9,7 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import { tmpdir } from "node:os"
 import { AtomicError } from "@oh-my-opencode/atomic-core"
 import { readOrCreateAuthToken } from "@oh-my-opencode/daemon-core"
@@ -37,7 +37,7 @@ test("given broker identity inputs when resolving paths then home, binary and id
     expect(
       (await brokerPaths({ ...input, environment: { ...input.environment, XDG_CONFIG_HOME: "/other" } })).key,
     ).not.toBe(p.key)
-    expect(p.dir.startsWith(input.environment.OMO_ATOMIC_BROKER_DIR + "/")).toBe(true)
+    expect(p.dir.startsWith(input.environment.OMO_ATOMIC_BROKER_DIR + sep)).toBe(true)
     await expect(brokerPaths({ ...input, repository: input.environment.HOME })).rejects.toMatchObject({
       code: "unsafe_path",
     })
@@ -66,20 +66,21 @@ test("given broker identity inputs when resolving paths then home, binary and id
 test("given a broker directory reached through a symlinked ancestor or a trailing slash when resolving paths then it is accepted under its physical path", async () => {
   // given
   const { root, input } = fixture()
+  const linkType = process.platform === "win32" ? "junction" : undefined
   mkdirSync(join(root, "real"))
-  symlinkSync(join(root, "real"), join(root, "link"))
+  symlinkSync(join(root, "real"), join(root, "link"), linkType)
   const physical = join(root, "real", "b")
   const through = (dir: string) =>
     brokerPaths({ ...input, environment: { ...input.environment, OMO_ATOMIC_BROKER_DIR: dir } })
   try {
     // when
     const linked = await through(join(root, "link", "b"))
-    const slashed = await through(join(root, "link", "b") + "/")
+    const slashed = await through(join(root, "link", "b") + sep)
     // then
-    expect(linked.dir.startsWith(physical + "/")).toBe(true)
+    expect(linked.dir.startsWith(physical + sep)).toBe(true)
     expect(slashed.key).toBe(linked.key)
     expect(slashed.dir).toBe(linked.dir)
-    symlinkSync(physical, join(root, "leaf"))
+    symlinkSync(physical, join(root, "leaf"), linkType)
     await expect(through(join(root, "leaf"))).rejects.toMatchObject({ code: "unsafe_path" })
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -298,6 +299,101 @@ test("given an unreachable recorder when closing then it spools every unacknowle
     ])
     expect(new Set(ids)).toEqual(new Set(["first"]))
   } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+test("given a closed broker connection when request is called then it rejects without invoking ensure", async () => {
+  // given
+  const { root, input } = fixture()
+  const paths = await brokerPaths(input)
+  let ensures = 0
+  const conn = createBrokerConnection(paths, async () => {
+    ensures += 1
+  })
+  try {
+    // when
+    conn.close()
+    // then
+    await expect(conn.request("atomic/scope", { cwd: input.repository })).rejects.toBeInstanceOf(ConnectionLost)
+    expect(ensures).toBe(0)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+test("given a permanent ownership_mismatch on a queued record when draining then the failed head is evicted so later events still deliver", async () => {
+  // given
+  const { root } = fixture(),
+    inbox = join(root, "inbox")
+  const delivered: string[] = []
+  const port = createBrokerRecordingPort(
+    {
+      async request(method, p) {
+        if (method === "atomic/record") {
+          const eventId = String(Reflect.get(p, "eventId"))
+          if (eventId === "bad") {
+            throw new AtomicError("ownership_mismatch", { operation: "record", sideEffectsPossible: false })
+          }
+          delivered.push(eventId)
+          return { admission: "queued", eventId }
+        }
+        return { lane: "s", pending: 0, blocked: false, abandoned: 0 }
+      },
+      close() {},
+    },
+    inbox,
+  )
+  const session = recordingSession(root)
+  try {
+    // when
+    await expect(
+      port.record(session, { agent: "pi", verb: "session-start", payload: { session_id: "s" } }, "bad"),
+    ).rejects.toMatchObject({ code: "ownership_mismatch" })
+    const second = await port.record(
+      session,
+      { agent: "pi", verb: "user-prompt", turnId: "t1", payload: { session_id: "s" } },
+      "good",
+    )
+    // then
+    expect(second).toBe("queued")
+    expect(delivered).toEqual(["good"])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+test("given a broker server with a maxInFlightRequests cap when saturated then excess calls fail cleanly while ping still responds", async () => {
+  // given
+  const { root, input } = fixture()
+  const paths = await brokerPaths(input),
+    token = readOrCreateAuthToken(paths)
+  const gate = Promise.withResolvers<void>()
+  const began = Promise.withResolvers<void>()
+  const server = await listenBroker({
+    socket: paths.socket,
+    token,
+    ping: () => ({ ok: true }),
+    retire: () => {},
+    maxInFlightRequests: 1,
+    async route() {
+      began.resolve()
+      await gate.promise
+      return { ok: true }
+    },
+  })
+  const conn = createBrokerConnection(paths, async () => {})
+  try {
+    // when
+    const first = conn.request("atomic/scope", { cwd: input.repository })
+    await began.promise
+    const excess = conn.request("atomic/scope", { cwd: input.repository })
+    const ping = conn.request("omo/ping", {})
+    // then
+    await expect(excess).rejects.toMatchObject({ code: "broker_unavailable" })
+    await expect(ping).resolves.toEqual({ ok: true })
+    gate.resolve()
+    await expect(first).resolves.toEqual({ ok: true })
+  } finally {
+    conn.close()
+    await server.close()
     rmSync(root, { recursive: true, force: true })
   }
 })

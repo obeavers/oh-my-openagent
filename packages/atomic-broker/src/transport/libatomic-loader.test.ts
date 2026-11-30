@@ -75,6 +75,23 @@ describe("libatomic location", () => {
     })
   })
 
+  test("#given a symlinked library inside the runtime directory #when located #then it is rejected as unavailable", async () => {
+    // given
+    const root = runtime({}, undefined)
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "libatomic-outside-")))
+    roots.push(outside)
+    const target = join(outside, "libatomic.dylib")
+    writeFileSync(target, LIBRARY)
+    symlinkSync(target, join(root, "libatomic.dylib"))
+
+    // when
+    const located = await locate(root)
+
+    // then
+    expect(located.kind).toBe("unavailable")
+    expect(located).toMatchObject({ reason: expect.stringContaining("must be a regular file") })
+  })
+
   test.each([
     ["no manifest", undefined, LIBRARY, "libatomic-runtime.json not found"],
     ["a manifest that is not JSON", "{", LIBRARY, "not valid JSON"],
@@ -132,6 +149,16 @@ describe("libatomic load", () => {
   test.each([
     ["no exports", {}, "without the call and descriptor exports"],
     ["another descriptor", { ...addon, descriptor: () => Buffer.from("other") }, "descriptor does not match"],
+    [
+      "a throwing descriptor",
+      {
+        ...addon,
+        descriptor: () => {
+          throw new Error("native panic")
+        },
+      },
+      "descriptor failed: native panic",
+    ],
   ])("#given an addon with %s #when loaded #then it is unavailable", (_name, exports, reason) => {
     // when
     const loaded = loadLibatomic(found, (module) => {
@@ -140,5 +167,21 @@ describe("libatomic load", () => {
 
     // then
     expect(loaded).toMatchObject({ kind: "unavailable", reason: expect.stringContaining(reason) })
+  })
+
+  test("#given a failing preflight probe #when loaded #then dlopen is skipped and unavailable is returned", () => {
+    // given
+    let dlopenCalls = 0
+    // when
+    const loaded = loadLibatomic(
+      found,
+      () => {
+        dlopenCalls += 1
+      },
+      () => ({ ok: false, reason: "libatomic failed to load: preflight terminated by signal SIGSEGV" }),
+    )
+    // then
+    expect(dlopenCalls).toBe(0)
+    expect(loaded).toMatchObject({ kind: "unavailable", reason: expect.stringContaining("SIGSEGV") })
   })
 })
