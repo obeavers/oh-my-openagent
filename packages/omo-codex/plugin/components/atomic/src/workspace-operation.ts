@@ -13,6 +13,7 @@ import {
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
 import { capability, startManagedCodex } from "./managed-codex"
+import { supportsAtomicSqlite, unsupportedNodeError } from "./node-runtime"
 import {
   codexManagedRecordingReceipts,
   createLaunchReceipt,
@@ -94,7 +95,8 @@ export async function runWorkspace(
     return input.descriptor
   }
   const policy = readCodexAtomicPolicy()
-  if (input.operation === "policy") return { enabled: policy.authorized }
+  if (input.operation === "policy") return { enabled: policy.authorized && supportsAtomicSqlite() }
+  if (!supportsAtomicSqlite()) throw unsupportedNodeError()
   if (input.operation === "run" && input.transport !== "codex_app") {
     throw capability("MultiAgentV2 cannot launch members with an explicit sandbox cwd; select Git explicitly.")
   }

@@ -10,6 +10,7 @@ import { runAtomicBrokerCli } from "../../../../../atomic-broker/src/index"
 import { codexBackendInvocation } from "./runtime-probe"
 import { recordManagedHook } from "./managed-recording"
 import { runWorkspace } from "./workspace-operation"
+import { filterSqliteExperimentalWarning, supportsAtomicSqlite, unsupportedNodeError } from "./node-runtime"
 
 const hookEvents = {
   "session-start": "SessionStart",
@@ -74,6 +75,7 @@ async function readJson(inline?: string): Promise<unknown> {
 /** @public Entry used by the packaged skill launcher through dist/cli.js. */
 export async function main(args: readonly string[]): Promise<void> {
   const [command, name, scope, sessionId, inputFlag, inline, ...extra] = args
+  filterSqliteExperimentalWarning()
   const backend = codexBackendInvocation()
   try {
     if (command === "broker") {
@@ -81,7 +83,7 @@ export async function main(args: readonly string[]): Promise<void> {
       if (!repository || !isAbsolute(repository)) throw invalidInput()
       const profile = args.find((arg) => arg.startsWith("--profile="))?.slice(10)
       const policy = readCodexAtomicPolicy({ cwd: repository, profile })
-      if (!policy.authorized || !policy.settings.enabled) return
+      if (!policy.authorized || !policy.settings.enabled || !supportsAtomicSqlite()) return
       const binaryPath = args.find((arg) => arg.startsWith("--binary-path="))?.slice(14)
       if (binaryPath !== policy.settings.binary_path) throw invalidInput()
       await runAtomicBrokerCli(args.slice(1), process.env)
@@ -94,6 +96,10 @@ export async function main(args: readonly string[]): Promise<void> {
       if (!parsed.success || parsed.data.hook_event_name !== event) return
       const policy = readCodexAtomicPolicy({ cwd: parsed.data.cwd })
       if (!policy.authorized || !policy.settings.enabled) return
+      if (!supportsAtomicSqlite()) {
+        process.stderr.write(`[atomic] ${unsupportedNodeError().message}\n`)
+        return
+      }
       const recording =
         parsed.data.hook_event_name === "PostCompact"
           ? undefined
@@ -118,6 +124,7 @@ export async function main(args: readonly string[]): Promise<void> {
     const session = id.safeParse(sessionId)
     const entry = Object.entries(atomicOperationInputs).find(([key]) => key === name)
     if (!session.success || !entry) throw invalidInput()
+    if (!supportsAtomicSqlite()) throw unsupportedNodeError()
     const [tool, schema] = entry
     const parsed = schema.safeParse(await readJson(inline))
     if (!parsed.success) throw invalidInput()
@@ -145,7 +152,10 @@ export async function main(args: readonly string[]): Promise<void> {
           ? invalidInput()
           : new AtomicError("command_failed", { operation: "Codex component", sideEffectsPossible: true })
     const evidence = failure.code === "evidence_view_drift" || failure.code === "evidence_artifact_drift"
-    const details = command === "workspace" || evidence ? { message: failure.message } : {}
+    const details =
+      command === "workspace" || evidence || failure.code === "unsupported_capability"
+        ? { message: failure.message }
+        : {}
     process.stdout.write(`${JSON.stringify({ ok: false, error: { ...publicError(failure), ...details } })}\n`)
     process.exitCode = 1
   } finally {
