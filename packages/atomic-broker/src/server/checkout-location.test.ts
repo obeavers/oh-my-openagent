@@ -69,7 +69,10 @@ test("given a remediation checkout with mismatched view or canonical repository 
 
   const wrongViewDir = join(sandboxesRoot, "omo-remediate-wrong-view", "tree")
   mkdirSync(wrongViewDir, { recursive: true })
-  writeFileSync(join(wrongViewDir, ".atomic-sandbox"), JSON.stringify({ canonical: repository, view: "omo-remediate-other" }))
+  writeFileSync(
+    join(wrongViewDir, ".atomic-sandbox"),
+    JSON.stringify({ canonical: repository, view: "omo-remediate-other" }),
+  )
 
   const wrongRepoDir = join(sandboxesRoot, "omo-remediate-wrong-repo", "tree")
   mkdirSync(wrongRepoDir, { recursive: true })

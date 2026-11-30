@@ -229,6 +229,10 @@ test("#given win32 platform #when creating distillationLedger without XDG_STATE_
   expect(await viaProfile.read()).toHaveLength(1)
   const expectedLocal = distillationLedger("/repo-a", { XDG_STATE_HOME: localAppData }, "linux")
   expect(await expectedLocal.read()).toHaveLength(1)
-  const expectedProfile = distillationLedger("/repo-b", { XDG_STATE_HOME: join(userProfile, "AppData", "Local") }, "linux")
+  const expectedProfile = distillationLedger(
+    "/repo-b",
+    { XDG_STATE_HOME: join(userProfile, "AppData", "Local") },
+    "linux",
+  )
   expect(await expectedProfile.read()).toHaveLength(1)
 })

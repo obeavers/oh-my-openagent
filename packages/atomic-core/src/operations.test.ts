@@ -230,7 +230,7 @@ test("#given win32 platform #when formatting human review commands #then cmd-saf
   const attest = await prepareAtomicIntentAttestation(client, { cwd: "C:\\my repo", id: intentId }, "win32")
   const complete = reviewCompletionCommand(
     client,
-    { cwd: "C:\\my repo", id: intentId, reviewer: "QA Reviewer's \"id\"" },
+    { cwd: "C:\\my repo", id: intentId, reviewer: 'QA Reviewer\'s "id"' },
     "win32",
   )
 

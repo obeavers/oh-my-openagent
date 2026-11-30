@@ -82,9 +82,7 @@ async function ownsRemediationCheckout(paths: BrokerPaths, checkout: string): Pr
   } catch {
     return false
   }
-  const marker = z
-    .object({ canonical: z.literal(paths.repository), view: z.literal(view) })
-    .safeParse(parsed)
+  const marker = z.object({ canonical: z.literal(paths.repository), view: z.literal(view) }).safeParse(parsed)
   return marker.success
 }
 

@@ -202,7 +202,8 @@ describe("runAtomicGitBridge", () => {
     const { spawn, requests } = createReplaySpawn((request: AtomicSpawnRequest) => {
       const argv = request.args.join(" ")
       if (argv === "--version") return exited("atomic 0.23.0\n")
-      if (argv === "git import --help") return exited("usage: atomic git import [OPTIONS]\n  --branch <B>\n  --dry-run\n")
+      if (argv === "git import --help")
+        return exited("usage: atomic git import [OPTIONS]\n  --branch <B>\n  --dry-run\n")
       if (argv.endsWith("--dry-run")) return exited(readFixture("git-import-preview.txt"))
       if (argv.startsWith("git import")) return exited(readFixture("git-import.txt"))
       return exited("", 2)
