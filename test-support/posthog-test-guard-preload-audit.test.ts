@@ -18,6 +18,7 @@ const NON_WORKSPACE_TEST_RUNNERS = [
   "packages/web",
   "packages/get-worker",
   // Codex plugin bundle: installed by the plugin's own npm install and shipped to users
+  "packages/omo-codex/plugin/components/atomic",
   "packages/omo-codex/plugin/components/bootstrap",
   "packages/omo-codex/plugin/components/git-bash",
   "packages/omo-codex/plugin/components/teammode",
