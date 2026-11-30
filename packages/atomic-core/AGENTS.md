@@ -51,8 +51,15 @@ user-scoped `omo.json` (see `omo-config-core` `resolveOmoAtomicPolicy`).
   the exit code. Exit 3 is Atomic's general refusal code: it is `not_repository` only when the
   diagnostic says so, and `command_failed` otherwise.
 - Text mutations are verified by a typed read: `intent new` and `intent update` confirm through
-  `intent list`, and a mismatch is `operation_indeterminate`. `intent validate` exits 0 for both
-  verdicts, so its `conforms:` line is parsed into a typed result.
+  `intent list`, and a mismatch is `operation_indeterminate`. `intent validate --json --evidence-context`
+  and `memory validate --json` parse structured JSON reports (accepting exit codes 0 and 2) with
+  fallback to legacy text parsers when older fixtures return plain text.
+- Built-in PurRDF SHACL publication shapes (`queryValidate` / `queryValidatePublication`) always
+  run during promotion and doctor checks on Atomic 0.22.1+ regardless of whether `.atomic/shapes/`
+  contains custom shapes; `hasCustomAtomicShapes` reports whether custom shapes are also present.
+- Ontology and provenance helpers include `queryAsk` (`query ask --json`), `intentGraph`
+  (`intent graph --json`), multi-edge `atomicIntentRelations`, multi-intent `why` cards, and signed
+  `provenanceShow` / `provenanceTrace` envelopes (`sign: true`).
 - Hook dispatch sends the payload on stdin; every OpenCode verb and the Codex `stop` verb add
   `--foreground`, as Atomic's own integrations do.
 - Adapters latch recording ownership against the session's cwd, and identify native hook

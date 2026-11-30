@@ -147,7 +147,7 @@ Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may 
 | `context.cache_ttl_ms` | integer 0 to 60000 | `15000` | `0` disables the cache |
 | `why_timeout_ms` | integer 1 to 1500 | `1500` | User layer only; time budget of the "why" card lookup that explains an edited file's history (OpenCode, Senpi and Codex). A slower lookup is skipped for that turn |
 | `recording.enabled` | boolean | `true` | Record agent turns into the Atomic graph |
-| `recording.owner` | `auto`, `omo`, `external` | `auto` | `auto` defers to an Atomic-installed recorder, `omo` always records, `external` never does |
+| `recording.owner` | `auto`, `omo`, `external` | `auto` | `auto` defers to an Atomic-installed recorder (and stays off as `recording_owner_unknown` on Codex when native hooks can't be verified), `omo` records directly (including explicit interactive Codex opt-in when no native hooks are installed), `external` never does |
 | `recording.timeout_ms` | integer 1000 to 120000 | `30000` | Per recording call |
 | `isolation.enabled` | boolean | `true` | Atomic sandboxes for isolated work. Never falls back to git worktrees under this flag |
 | `isolation.teams` | boolean | `true` | Team members that request isolation get a sandbox |
@@ -162,7 +162,7 @@ Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may 
 | `isolation.remote.capabilities` | array of strings | `[]` | Capabilities the grant carries, such as `view.read` |
 | `isolation.oci.enabled` | boolean | `false` | Stage a child sandbox as an OCI layout |
 | `isolation.oci.out_dir` | absolute path | unset | Where OCI layouts are written, one subdirectory per workspace. Required when `oci.enabled` is `true` |
-| `git_bridge.enabled` | boolean | `false` | User layer only; turns on the `atomic_git_bridge` tool (preview, import, verify, publish). Publishing sandbox drafts is blocked on Atomic 0.22.1 |
+| `git_bridge.enabled` | boolean | `false` | User layer only; turns on the `atomic_git_bridge` tool (preview, import, verify, publish) across OpenCode, Senpi, and Codex CLI. Publishing sandbox drafts is blocked on Atomic 0.22.1 |
 | `displacement.memory_recall` | boolean | `true` | Suppress legacy memory recall while active, within `memory_scope` |
 | `displacement.memory_tool` | boolean | `true` | Omit the legacy `memory` tool while active, within `memory_scope` |
 | `displacement.git_master` | boolean | `false` | Suppress git skill guidance and attribution while active |
