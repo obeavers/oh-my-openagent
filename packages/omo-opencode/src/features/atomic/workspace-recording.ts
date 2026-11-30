@@ -30,6 +30,7 @@ export function takeWorkspaceBootstrap(sessionId: string, text: readonly string[
 function createLane(port: AtomicRecordingPort, session: AtomicRecordingSession, workspaceId: string) {
   return {
     workspaceId,
+    session,
     enqueue: (event: AtomicRecordingEvent) => port.record(session, event),
     async drain({ timeoutMs }: { readonly timeoutMs: number }): Promise<DrainReceipt> {
       const end = performance.now() + timeoutMs

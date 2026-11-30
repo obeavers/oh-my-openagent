@@ -9,8 +9,9 @@ import {
   type AtomicRecordingSession,
 } from "@oh-my-opencode/atomic-core"
 import type { Hooks } from "@opencode-ai/plugin"
+import { realpath } from "node:fs/promises"
 import type { PluginContext } from "../../plugin/types"
-import { isRealUserTextPart } from "../../shared"
+import { hasInternalNoReplyMarker, isRealUserTextPart, stripInternalInitiatorMarkers } from "../../shared"
 import { log } from "../../shared/logger"
 import { createOpenCodeBatchTransactions } from "./batch-transaction"
 import { createAtomicCompactionReader } from "./compaction"
@@ -60,15 +61,22 @@ export function createOpenCodeAtomicHooks(options: {
   const deleted = new Set<string>()
   const initializing = new Set<Promise<unknown>>()
   let closed = false
-  const enrich =
-    runtime.settings.enrich.enabled && runtime.mutationRefusal === undefined
-      ? createAtomicEnrichScheduler({
-          client: runtime.ready.client,
-          cwd: runtime.checkoutRoot,
-          debounceMs: runtime.settings.enrich.debounce_ms,
-          warn: (code) => log("[atomic] query enrich skipped", { code }),
-        })
-      : undefined
+  const enrichEnabled = runtime.settings.enrich.enabled && runtime.mutationRefusal === undefined
+  // A sandbox session records into its own checkout, so enrichment reads that checkout too.
+  const enrichers = new Map<string, ReturnType<typeof createAtomicEnrichScheduler>>()
+  function enrichFor(checkout: string) {
+    let scheduler = enrichers.get(checkout)
+    if (scheduler === undefined) {
+      scheduler = createAtomicEnrichScheduler({
+        client: runtime.ready.client,
+        cwd: checkout,
+        debounceMs: runtime.settings.enrich.debounce_ms,
+        warn: (code) => log("[atomic] query enrich skipped", { code }),
+      })
+      enrichers.set(checkout, scheduler)
+    }
+    return scheduler
+  }
   const recording =
     options.recordingEnabled && runtime.ready.identity === "present" ? runtime.backend.recording : undefined
   const context =
@@ -101,9 +109,11 @@ export function createOpenCodeAtomicHooks(options: {
       recording === undefined
         ? undefined
         : directory
-            .then(async (cwd) => {
-              if (cwd === undefined) return undefined
-              const scope = await runtime.scope(cwd, AbortSignal.timeout(2000))
+            .then(async (observed) => {
+              if (observed === undefined) return undefined
+              // The recorder keys turns by the physical path, the same form the parent settle compares.
+              const cwd = await realpath(observed).catch(() => observed)
+              const scope = await runtime.scope(cwd, AbortSignal.timeout(runtime.settings.recording.timeout_ms))
               const owner = await runtime.recordingOwner(ctx.client, cwd)
               if (owner === "conflict" || owner === "unavailable")
                 log("[atomic] OpenCode recording unavailable", {
@@ -141,7 +151,7 @@ export function createOpenCodeAtomicHooks(options: {
                 return lane === undefined
                   ? undefined
                   : {
-                      session,
+                      session: lane.session,
                       enqueue: lane.enqueue,
                       explicitFiles: false,
                       settleDeletedTask: () => lane.settleDeletedTask(),
@@ -168,6 +178,7 @@ export function createOpenCodeAtomicHooks(options: {
                 sessionId,
                 code: error instanceof AtomicError ? error.code : "unexpected_error",
               })
+              if (!(error instanceof AtomicError) || error.retryable) forget()
               return undefined
             })
     const session: Session = {
@@ -179,6 +190,13 @@ export function createOpenCodeAtomicHooks(options: {
       queue: Promise.resolve(),
     }
     sessions.set(sessionId, session)
+    // A slow or failed lookup is not cached: the next hook for this session binds again.
+    function forget() {
+      if (sessions.get(sessionId) === session) sessions.delete(sessionId)
+    }
+    void directory.then((cwd) => {
+      if (cwd === undefined) forget()
+    })
     enqueue(session, "session-start", { source: "startup" })
     return session
   }
@@ -218,12 +236,12 @@ export function createOpenCodeAtomicHooks(options: {
             code: error instanceof AtomicError ? error.code : "unexpected_error",
           }),
         )
-      if (verb === "stop" && enrich !== undefined && recording !== undefined) {
+      if (verb === "stop" && enrichEnabled && recording !== undefined) {
         // Enrichment reads the changes a stop recorded, so it is scheduled once the port acknowledged that stop.
         settleEnrich = admitted
           .then(() => atomicRecordingSettled(recording, bound.session, bound.session.timeoutMs))
           .then((settled) => {
-            if (settled) enrich.recorded(bound.session.sessionId)
+            if (settled) enrichFor(bound.session.checkout).recorded(bound.session.sessionId)
           })
       }
       return admitted
@@ -243,13 +261,13 @@ export function createOpenCodeAtomicHooks(options: {
     if (recording === undefined) return
     const session = getSession(input.sessionID)
     if (session === undefined) return
-    const real = output.parts.filter(isRealUserTextPart)
-    const delegated = takeWorkspaceBootstrap(
-      input.sessionID,
-      output.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
-    )
+    const texts = output.parts.flatMap((part) => (part.type === "text" ? [part.text] : []))
+    const real = output.parts.filter(isRealUserTextPart).flatMap((part) => (part.type === "text" ? [part.text] : []))
+    const delegated = takeWorkspaceBootstrap(input.sessionID, texts)
     const messageId = output.message.id
-    if ((real.length === 0 && delegated === undefined) || !messageId || session.seen.has(messageId)) return
+    // A no-reply injection starts no turn; synthetic and command turns still run tools that need an open turn.
+    if (texts.some(hasInternalNoReplyMarker) || !messageId || session.seen.has(messageId)) return
+    const prompt = delegated ?? (real.length > 0 ? real : texts.map(stripInternalInitiatorMarkers)).join("\n")
     session.seen.add(messageId)
     const model = output.message.model ?? input.model
     const turn: Turn = {
@@ -267,7 +285,7 @@ export function createOpenCodeAtomicHooks(options: {
       {
         model: turn.model,
         provider: turn.provider,
-        prompt: delegated ?? real.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
+        prompt,
       },
       { turnId: turn.id },
     )
@@ -414,7 +432,7 @@ export function createOpenCodeAtomicHooks(options: {
     disposing ??= (async () => {
       await Promise.allSettled(initializing)
       for (const id of sessions.keys()) closeWorkspaceRecording(id)
-      await enrich?.flush()
+      await Promise.all([...enrichers.values()].map((scheduler) => scheduler.flush()))
       await runtime.backend.close({ timeoutMs: 5000 })
     })().catch((error: unknown) =>
       log("[atomic] OpenCode recording shutdown failed", {
@@ -424,7 +442,8 @@ export function createOpenCodeAtomicHooks(options: {
     return disposing
   }
 
-  const compactionPacket = context && createAtomicCompactionReader(runtime, (id) => getSession(id)?.directory)
+  // Recovery packets follow the Atomic context policy, not the atomic-context transform hook.
+  const compactionPacket = createAtomicCompactionReader(runtime, (id) => getSession(id)?.directory)
 
   async function rewind(sessionID: string) {
     const session = getSession(sessionID)

@@ -73,11 +73,7 @@ Use this to pause, resume, complete, or change the objective of the current goal
         }
       }
       if (args.objective !== undefined) {
-        deps.controller.setGoal(
-          sessionID,
-          args.objective,
-          deps.kickoffIntent ? deps.controller.getGoal(sessionID)?.intent_id : undefined,
-        )
+        deps.controller.setGoal(sessionID, args.objective, deps.controller.getGoal(sessionID)?.intent_id)
       }
       if (args.status === "paused") {
         deps.controller.pauseGoal(sessionID)
