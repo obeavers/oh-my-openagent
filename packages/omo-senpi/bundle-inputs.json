@@ -2329,6 +2329,7 @@
     "packages/senpi-task/src/isolation/settle.ts",
     "packages/senpi-task/src/isolation/workspace-lifecycle-owner.ts",
     "packages/senpi-task/src/isolation/workspace-runtime.ts",
+    "packages/senpi-task/src/isolation/workspace-spec.ts",
     "packages/senpi-task/src/kernel-tools/bindings.ts",
     "packages/senpi-task/src/kernel-tools/contract.ts",
     "packages/senpi-task/src/kernel-tools/names.ts",
