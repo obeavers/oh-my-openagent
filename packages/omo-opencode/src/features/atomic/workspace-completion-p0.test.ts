@@ -4,7 +4,10 @@ import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 import { createManagers } from "../../create-managers"
 import { OhMyOpenCodeConfigSchema } from "../../config"
-import { createTeamAtomicWorkspaces, type TeamAtomicWorkspaces } from "../team-mode/team-runtime/atomic-member-workspace"
+import {
+  createTeamAtomicWorkspaces,
+  type TeamAtomicWorkspaces,
+} from "../team-mode/team-runtime/atomic-member-workspace"
 import type { ActiveAtomicRuntime } from "./runtime"
 import { bindWorkspaceRecording, closeWorkspaceRecording } from "./workspace-recording"
 import { createAtomicWorkspaceTool } from "./workspace-tool"

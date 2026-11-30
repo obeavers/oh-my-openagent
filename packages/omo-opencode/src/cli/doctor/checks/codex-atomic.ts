@@ -73,7 +73,9 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
   const status = await probe.client.status({ cwd }).catch(() => undefined)
   const owner = codexRecordingState(policy)
   const adoption = status && (await inspectCodexAtomicAdoption(probe.repositoryRoot, status))
-  const receipts = await (deps.readReceipts ?? codexManagedRecordingReceipts)(probe.repositoryRoot).catch(() => undefined)
+  const receipts = await (deps.readReceipts ?? codexManagedRecordingReceipts)(probe.repositoryRoot).catch(
+    () => undefined,
+  )
   const pending = receipts?.filter((receipt) => receipt.pending !== undefined)
   const issues: CheckResult["issues"] = []
   if (!broker.healthy) {
