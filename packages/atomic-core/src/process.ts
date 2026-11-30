@@ -49,10 +49,12 @@ export const spawnAtomicProcess: AtomicSpawn = (request) => {
   if (request.signal?.aborted === true) return Promise.resolve({ kind: "cancelled" })
 
   return new Promise((resolve) => {
+    const detached = process.platform !== "win32"
     const child = spawn(request.executable, [...request.args], {
       cwd: request.cwd,
       env: { ...request.environment },
       shell: false,
+      detached,
       windowsHide: true,
       stdio: [request.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     })
@@ -63,11 +65,24 @@ export const spawnAtomicProcess: AtomicSpawn = (request) => {
     let spawnError: Error | undefined
     let forceKillTimer: ReturnType<typeof setTimeout> | undefined
 
+    const killTree = (signal: NodeJS.Signals): void => {
+      if (detached && child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, signal)
+          return
+        } catch (error) {
+          const code = error instanceof Error ? errorCodeOf(error) : undefined
+          if (code !== "ESRCH" && code !== "EPERM") throw error
+        }
+      }
+      child.kill(signal)
+    }
+
     const terminate = (reason: Termination): void => {
       if (termination !== undefined) return
       termination = reason
-      child.kill("SIGTERM")
-      forceKillTimer = setTimeout(() => child.kill("SIGKILL"), ATOMIC_FORCE_KILL_GRACE_MS)
+      killTree("SIGTERM")
+      forceKillTimer = setTimeout(() => killTree("SIGKILL"), ATOMIC_FORCE_KILL_GRACE_MS)
     }
 
     const collect = (stream: AtomicOutputStream, collector: StreamCollector) => (chunk: Buffer) => {

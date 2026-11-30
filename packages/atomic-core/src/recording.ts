@@ -90,9 +90,9 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
   let closing = false
   let draining: Promise<readonly AtomicPendingRecording[]> | undefined
 
-  async function dispatch(lane: Lane, work: Work, deadline: number) {
+  async function dispatch(lane: Lane, work: Work, lockDeadline: number) {
     const { session, event } = work
-    const remaining = () => Math.floor(deadline - performance.now())
+    const remaining = () => Math.floor(lockDeadline - performance.now())
     const lockTimeout = () =>
       new AtomicError("lock_timeout", { operation: "recording lock", sideEffectsPossible: false })
     const timeoutMs = remaining()
@@ -106,8 +106,6 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     })
     try {
       if (shutdown.signal.aborted) return false
-      const dispatchBudget = remaining()
-      if (dispatchBudget <= 0) throw lockTimeout()
       if (journal !== undefined && work.id !== undefined) {
         switch (journal.claim(work.id)) {
           case "acknowledged":
@@ -130,12 +128,13 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
           signal: shutdown.signal,
         })
       }
+      // Lock wait and hook execution have separate budgets so lock contention cannot starve a spawned hook.
       await options.client.dispatchHook({
         agent: event.agent,
         verb: event.verb,
         payload: event.payload,
         cwd: session.cwd,
-        timeoutMs: dispatchBudget,
+        timeoutMs: session.timeoutMs,
         onSpawn: work.eventId
           ? (pid) => {
               if (work.eventId) options.transitions?.spawned(work.eventId, pid)
@@ -239,9 +238,20 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
 
   function start(lane: Lane) {
     if (lane.inFlight?.id !== undefined && !lane.worker && journal?.state(lane.inFlight.id) === undefined) {
-      lane.queue.shift()
+      const index = lane.queue.indexOf(lane.inFlight)
+      if (index !== -1) lane.queue.splice(index, 1)
       delete lane.inFlight
       delete lane.failure
+      const nextInFlight = lane.queue.find((item) => item.id !== undefined && journal?.state(item.id) === "in_flight")
+      if (nextInFlight !== undefined) {
+        lane.inFlight = nextInFlight
+        lane.failure = {
+          error: new AtomicError("operation_indeterminate", {
+            operation: "retained recording",
+            sideEffectsPossible: true,
+          }),
+        }
+      }
     }
     if (lane.failure?.retryable === true && lane.inFlight === undefined && !lane.worker) delete lane.failure
     if (lane.failure === undefined && lane.inFlight === undefined && lane.queue.length > 0) {
@@ -260,12 +270,14 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       }
       if (lane === undefined || lane.queue.some(({ id }) => id === entry.id)) continue
       lane.queue.push(entry)
-      if (entry.state === "in_flight" && lane.queue[0] === entry) {
+      if (entry.state === "in_flight" && lane.inFlight === undefined) {
+        const isHead = lane.queue[0] === entry
         lane.inFlight = entry
         lane.failure = {
           error: new AtomicError("operation_indeterminate", {
             operation: "retained recording",
             sideEffectsPossible: true,
+            ...(isHead ? {} : { message: "Retained journal contains a non-head in-flight recording entry." }),
           }),
         }
         options.warn({ session: entry.session, error: lane.failure.error })
@@ -298,26 +310,32 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
   function enqueue(key: RecordingKey, event: AtomicRecordingEvent): AtomicRecordingAdmission {
     const lane = lanes.get(keyOf(key))
     if (closing || lane === undefined || lane.current.session.generation !== key.generation) return "ignored"
-    const admitted = admitRecordingEvent(lane.current, event)
-    if (admitted === "degraded" || (admitted === "incomplete" && lane.current.correlation === "complete")) {
-      lane.current.correlation = admitted
+    const current: RecordingSessionState = { ...lane.current, seen: new Set(lane.current.seen) }
+    const admitted = admitRecordingEvent(current, event)
+    if (admitted === "degraded" || (admitted === "incomplete" && current.correlation === "complete")) {
+      current.correlation = admitted
     }
     if (admitted === "queued" || admitted === "incomplete") {
-      if (event.verb === "user-prompt") lane.prompt = event
-      const work = { session: lane.current.session, event }
-      lane.queue.push(work)
+      const work: Work = { session: current.session, event }
+      let persisted: Work = work
       if (journal !== undefined) {
         try {
           for (const [index, item] of lane.queue.entries()) {
             if (item.id === undefined) lane.queue[index] = { ...item, id: journal.append({ ...item, state: "queued" }) }
           }
+          persisted = { ...work, id: journal.append({ ...work, state: "queued" }) }
         } catch (error) {
           lane.failure = { error }
           options.warn({ session: work.session, error })
           return admitted
         }
       }
+      lane.current = current
+      if (event.verb === "user-prompt") lane.prompt = event
+      lane.queue.push(persisted)
       start(lane)
+    } else {
+      lane.current = current
     }
     return admitted
   }
@@ -403,10 +421,32 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
       await lane.worker
       return lane.queue.length === 0 && lane.failure === undefined
     },
-    async flush(session: RecordingKey) {
+    async flush(session: RecordingKey, flushOptions?: { readonly timeoutMs?: number; readonly signal?: AbortSignal }) {
       const lane = lanes.get(keyOf(session))
       if (lane === undefined || lane.current.session.generation !== session.generation) return false
-      await lane.worker
+      const timeoutMs = flushOptions?.timeoutMs
+      const signal = flushOptions?.signal
+      if (!closing && !signal?.aborted && (timeoutMs === undefined || timeoutMs > 0)) start(lane)
+      if (timeoutMs !== undefined || signal !== undefined) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        let finish: (() => void) | undefined
+        try {
+          await Promise.race([
+            lane.worker ?? Promise.resolve(),
+            new Promise<void>((resolve) => {
+              finish = resolve
+              if (timeoutMs !== undefined) timer = setTimeout(resolve, Math.max(0, timeoutMs))
+              if (signal?.aborted) resolve()
+              else signal?.addEventListener("abort", finish, { once: true })
+            }),
+          ])
+        } finally {
+          clearTimeout(timer)
+          if (finish) signal?.removeEventListener("abort", finish)
+        }
+      } else {
+        await lane.worker
+      }
       return (
         lane.current.session.generation === session.generation && lane.queue.length === 0 && lane.failure === undefined
       )

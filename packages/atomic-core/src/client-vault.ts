@@ -101,6 +101,7 @@ export function createVaultOperations(run: AtomicRunner, contracts: AtomicContra
         {
           operation,
           args: contextArgs({ ...call, candidatesOnly: true }),
+          capability: "vault_candidates_only",
           mutation: false,
           timeoutMs: call.timeoutMs ?? ATOMIC_CONTEXT_TIMEOUT_MS,
           outputLimitBytes: ATOMIC_CONTEXT_OUTPUT_LIMIT_BYTES,

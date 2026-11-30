@@ -1,4 +1,4 @@
-import { lstat } from "node:fs/promises"
+import { chmod, lstat } from "node:fs/promises"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { absent, directory, workspaceError, workspaceRoots } from "./workspace-paths"
@@ -17,8 +17,11 @@ function busy(error: unknown): boolean {
 export async function createAtomicMutationLock(input: { readonly home: string; readonly repository: string }) {
   const { lock } = await workspaceRoots(input)
   const path = join(lock, "mutation.sqlite")
+  const cancelled = () =>
+    workspaceError("cancelled", "repository lock", "Repository mutation lock acquisition was cancelled.")
 
   return async function acquire(request: LockRequest): Promise<() => void> {
+    if (request.signal?.aborted) throw cancelled()
     await directory(lock)
     // Let SQLite own all file handles to its inode. Closing an unrelated fd
     // can drop this process's POSIX record locks while its transaction is live.
@@ -32,14 +35,26 @@ export async function createAtomicMutationLock(input: { readonly home: string; r
     }
     const db = await openAtomicDatabase(path)
     try {
+      if (process.platform !== "win32") {
+        try {
+          await chmod(path, 0o600)
+        } catch (error) {
+          if (!absent(error)) throw error
+        }
+      }
       db.exec("PRAGMA busy_timeout = 0")
       const deadline = performance.now() + request.timeoutMs
       for (;;) {
-        request.signal?.throwIfAborted()
+        if (request.signal?.aborted) throw cancelled()
         try {
           // No row needs writing. Both runtimes hold the same SQLite RESERVED lock.
           db.exec("BEGIN IMMEDIATE")
-          return () => db.close()
+          let released = false
+          return () => {
+            if (released) return
+            released = true
+            db.close()
+          }
         } catch (error) {
           if (!busy(error)) throw error
           const remaining = deadline - performance.now()
@@ -50,7 +65,12 @@ export async function createAtomicMutationLock(input: { readonly home: string; r
               "Another writer holds the repository mutation lock.",
             )
           }
-          await delay(Math.min(25, remaining), undefined, { signal: request.signal })
+          try {
+            await delay(Math.min(25, remaining), undefined, { signal: request.signal })
+          } catch (delayError) {
+            if (request.signal?.aborted) throw cancelled()
+            throw delayError
+          }
         }
       }
     } catch (error) {

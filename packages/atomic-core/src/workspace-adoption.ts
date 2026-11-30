@@ -1,6 +1,6 @@
 import { OWNER_FILE, type OwnerProbe } from "@oh-my-opencode/isolation-core/owner"
 import { randomUUID } from "node:crypto"
-import { mkdir, open, rename, rmdir } from "node:fs/promises"
+import { mkdir, rename, rmdir } from "node:fs/promises"
 import { join } from "node:path"
 import type { AtomicClient } from "./client"
 import { LifecycleRunSchema, workspaceCommands } from "./client-workspace"
@@ -8,7 +8,7 @@ import type { AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 import { lifecycleMatches, workspaceLifecycle } from "./workspace-lifecycle"
 import { markWorkspace, verifiedSandbox, workspaceMarkerHash, workspaceOwner } from "./workspace-owner"
 import { directory, sandboxCwd, workspaceError } from "./workspace-paths"
-import type { WorkspaceStore } from "./workspace-store"
+import { syncDirectory, type WorkspaceStore } from "./workspace-store"
 
 export type AtomicWorkspaceAdoption = {
   readonly owner: { readonly host: { readonly pid: number } }
@@ -80,8 +80,7 @@ export async function adoptWorkspace(
     { kind: "adopting", previous_owner: marked.owner },
   )
   await rename(join(stage, OWNER_FILE), join(item.base_dir, OWNER_FILE))
-  await using markerDirectory = await open(item.base_dir, "r")
-  await markerDirectory.sync()
+  await syncDirectory(item.base_dir)
   await rmdir(stage)
 
   const { pending_adoption: _pending, ...rest } = prepared

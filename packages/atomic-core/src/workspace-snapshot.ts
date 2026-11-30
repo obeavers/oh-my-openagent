@@ -164,7 +164,11 @@ export async function fileProjection(root: string, paths: readonly string[]) {
       } else if (info.isDirectory()) {
         result.set(name, `directory:${mode}`)
       } else if (info.isFile()) {
-        await using file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+        await using file = await open(
+          path,
+          constants.O_RDONLY |
+            (process.platform === "win32" ? 0 : (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)),
+        )
         const hash = createHash("sha256")
         for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk)
         result.set(name, `file:${mode}:${hash.digest("hex")}`)
