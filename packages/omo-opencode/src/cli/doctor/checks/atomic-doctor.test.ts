@@ -272,5 +272,25 @@ describe("Atomic doctor", () => {
     expect(titles).toContain("stale_index")
     expect(titles).toContain("recording_pending")
     expect(result.issues.every((issue) => issue.description.length > 0)).toBe(true)
+    expect(result.issues.find((issue) => issue.title === "identity_missing")?.description).toContain(
+      "atomic identity new",
+    )
+    expect(result.issues.find((issue) => issue.title === "stale_index")?.description).toContain("atomic query reindex")
+  })
+
+  test("#given Codex recording owner explicitly set to omo without native hooks #when checkCodexAtomic runs #then recording_owner_unknown is not raised", async () => {
+    // given
+    const directory = await workspace()
+
+    // when
+    const result = await checkCodexAtomic({
+      cwd: directory,
+      policy: policy({ recording: { enabled: true, owner: "omo" } }),
+      probe: async () => ready(directory, 0),
+    })
+
+    // then
+    expect(result.issues.map((issue) => issue.title)).not.toContain("recording_owner_unknown")
+    expect(result.details).toContain("Recording owner: omo (explicit opt-in)")
   })
 })

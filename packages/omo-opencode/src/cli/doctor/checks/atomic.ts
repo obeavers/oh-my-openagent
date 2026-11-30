@@ -92,9 +92,11 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
         authorization,
         ...broker.details,
         bridge,
-        ...(bridgeEnabled && error.code === "not_repository"
+        ...(error.code === "not_repository"
           ? [
-              "Git bridge onboarding: call atomic_git_bridge with operation preview, then import with confirm: true only after approval.",
+              bridgeEnabled
+                ? "Onboarding hint: run `atomic init`, or call `atomic_git_bridge` with operation `preview`, then `import` with `confirm: true` after approval."
+                : "Onboarding hint: run `atomic init` in this directory to initialize an Atomic repository.",
             ]
           : []),
         gitDisplacementDetail({ active: false, reason: error.code }),
@@ -104,8 +106,10 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
           title: error.code,
           description:
             bridgeEnabled && error.code === "not_repository"
-              ? "Git history has not been adopted into Atomic."
-              : error.recovery,
+              ? "Git history has not been adopted into Atomic. Run `atomic init` or `atomic_git_bridge` (`preview` -> `import`)."
+              : error.code === "not_repository"
+                ? "Not an Atomic repository. Run `atomic init` to initialize Atomic here."
+                : error.recovery,
           severity: "warning",
         },
       ],
@@ -124,10 +128,22 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
       : "disabled"
   const issues: CheckResult["issues"] = []
   for (const [condition, title, description] of [
-    [ready.identity === "missing", "identity_missing", "Signed operations require an Atomic identity."],
+    [
+      ready.identity === "missing",
+      "identity_missing",
+      "Signed operations require an Atomic identity. Run `atomic identity new`.",
+    ],
     [!ready.capabilities.mutations, "read_only", "This platform or CLI version supports reads only."],
-    [owner === "conflict", "recording_owner_conflict", "More than one configuration claims recording."],
-    [owner === "unavailable", "recording_owner_unknown", "The recorder inventory is ambiguous."],
+    [
+      owner === "conflict",
+      "recording_owner_conflict",
+      "More than one configuration claims recording. Set `atomic.recording.owner` or run `atomic agent enable`.",
+    ],
+    [
+      owner === "unavailable",
+      "recording_owner_unknown",
+      "The recorder inventory is ambiguous. Set `atomic.recording.owner` or run `atomic agent enable`.",
+    ],
   ] as const)
     if (condition) issues.push({ title, description, severity: "warning" })
   const status = await ready.client.status({ cwd, signal: budget() }).catch((error: unknown) => {
@@ -138,7 +154,7 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
   if (status?.needs_reindex)
     issues.push({
       title: "stale_index",
-      description: "Vault context injection is paused until the index is current.",
+      description: "Vault context injection is paused until the index is current. Run `atomic query reindex`.",
       severity: "warning",
     })
   if (!broker.healthy)

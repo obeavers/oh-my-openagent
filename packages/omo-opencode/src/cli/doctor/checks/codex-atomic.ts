@@ -9,10 +9,11 @@ import {
 import { atomicBrokerDetails } from "./atomic-broker"
 import type { CheckResult } from "../framework/types"
 import { atomicCapabilityDetails } from "./atomic-capability-details"
+import { atomicPublicationDetails } from "./atomic-publication-details"
 
 export const CODEX_ATOMIC_CHECK_NAME = "Codex Atomic"
 const RECORDER_UNVERIFIED =
-  "Effective recorder collisions cannot be verified. OmO does not record. Attribution from external recorders in a shared checkout may be approximate."
+  "Effective recorder collisions cannot be verified in auto mode. Set `atomic.recording.owner` to `omo` for OmO broker recording, or run `atomic agent enable codex` for native Atomic hooks."
 
 export type CodexAtomicDoctorDeps = {
   readonly cwd?: string
@@ -49,6 +50,7 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
   const probe = await (deps.probe ?? probeCodexAtomic)(cwd, policy)
   if (probe.kind !== "ready") {
     const error = probe.kind === "unavailable" ? probe.error : undefined
+    const bridgeEnabled = policy.settings.git_bridge.enabled
     return {
       name,
       status: "warn",
@@ -57,11 +59,27 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
         authorization,
         ...broker.details,
         ...diagnostics,
+        ...(error?.code === "not_repository"
+          ? [
+              bridgeEnabled
+                ? "Onboarding hint: run `atomic init`, or call `atomic_git_bridge` (`preview`, then `import` with `confirm: true`) after approval."
+                : "Onboarding hint: run `atomic init` in this directory to initialize an Atomic repository.",
+            ]
+          : []),
         ...(error ? [`${error.code}: ${error.recovery}`] : []),
       ],
       issues: [
         error
-          ? { title: error.code, description: error.recovery, severity: "warning" }
+          ? {
+              title: error.code,
+              description:
+                error.code === "not_repository"
+                  ? bridgeEnabled
+                    ? "Git history has not been adopted into Atomic. Run `atomic init` or `atomic_git_bridge` (`preview` -> `import`)."
+                    : "Not an Atomic repository. Run `atomic init` to initialize Atomic here."
+                  : error.recovery,
+              severity: "warning",
+            }
           : {
               title: "atomic_unavailable",
               description: "Atomic is configured for Codex but could not be initialized.",
@@ -71,7 +89,7 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
     }
   }
   const status = await probe.client.status({ cwd }).catch(() => undefined)
-  const owner = codexRecordingState(policy)
+  const owner = codexRecordingState(policy, probe.hookInstalledAgents)
   const adoption = status && (await inspectCodexAtomicAdoption(probe.repositoryRoot, status))
   const receipts = await (deps.readReceipts ?? codexManagedRecordingReceipts)(probe.repositoryRoot).catch(
     () => undefined,
@@ -88,7 +106,7 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
   if (probe.identity !== "present") {
     issues.push({
       title: "identity_missing",
-      description: "Signed operations require an Atomic identity.",
+      description: "Signed operations require an Atomic identity. Run `atomic identity new`.",
       severity: "warning",
     })
   }
@@ -101,11 +119,11 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
   } else if (status.needs_reindex) {
     issues.push({
       title: "stale_index",
-      description: "Vault context injection is paused until the index is current.",
+      description: "Vault context injection is paused until the index is current. Run `atomic query reindex`.",
       severity: "warning",
     })
   }
-  if (owner !== "disabled") {
+  if (owner === "recording_owner_unknown") {
     issues.push({
       title: "recording_owner_unknown",
       description: RECORDER_UNVERIFIED,
@@ -125,6 +143,11 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
       severity: "warning",
     })
   }
+  const publication = await atomicPublicationDetails(probe.client, {
+    cwd: probe.repositoryRoot,
+    signal: AbortSignal.timeout(5000),
+  })
+  if (publication.issue !== undefined) issues.push(publication.issue)
   return {
     name,
     status: issues.length === 0 ? "pass" : "warn",
@@ -140,8 +163,9 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
       `Index: ${status ? (status.needs_reindex ? "needs reindex" : "current") : "unknown"}`,
       `Platform capability: ${probe.capabilities.mutations ? "reads and semantic writes" : "read-only"}`,
       ...(await atomicCapabilityDetails(probe.client, AbortSignal.timeout(5000))),
-      `Recording owner: ${owner === "disabled" ? "disabled" : "unavailable (recording_owner_unknown)"}`,
-      ...(owner === "disabled" ? [] : [RECORDER_UNVERIFIED]),
+      ...publication.details,
+      `Recording owner: ${owner === "disabled" ? "disabled" : owner === "omo" ? "omo (explicit opt-in)" : "unavailable (recording_owner_unknown)"}`,
+      ...(owner === "recording_owner_unknown" ? [RECORDER_UNVERIFIED] : []),
       ...(pending === undefined
         ? ["Codex managed recording receipts unavailable."]
         : [

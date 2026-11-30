@@ -102,7 +102,7 @@ export {
 } from "./recording-session"
 export { OMO_ATOMIC_SKILL_PATH } from "./skill"
 export type { AtomicPromotionResult } from "./promotion"
-export { hasAtomicPublicationShapes, hasCustomAtomicShapes } from "./publication-policy"
+export { hasCustomAtomicShapes } from "./publication-policy"
 export { createAtomicWorkspaceService, type AtomicWorkspaceOptions, type AtomicWorkspaceService } from "./workspace"
 export type { AtomicWorkspaceHandoffRequest } from "./workspace-sandbox-handoff"
 export type { AtomicSandboxPointer } from "./contracts/sandbox"
