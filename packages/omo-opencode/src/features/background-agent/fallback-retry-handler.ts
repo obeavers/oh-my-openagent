@@ -263,6 +263,9 @@ export async function tryFallbackRetry(args: {
   if (previousSessionID) {
     await abortWithTimeout(client, previousSessionID).catch(() => {})
   }
+  const discardWorkspace = task.atomicDiscard
+  task.atomicDiscard = undefined
+  await discardWorkspace?.()
 
   queue.push({ task, input: retryInput, attemptID: nextAttempt.attemptId, rawConcurrencyKey: rawKey })
   queuesByKey.set(key, queue)

@@ -818,76 +818,87 @@ export class BackgroundManager {
     const childDirectory = admission?.kind === "workspace" ? admission.cwd : (input.cwd ?? parentDirectory)
     log(`[background-agent] Parent dir: ${parentSession?.data?.directory}, using: ${childDirectory}`)
 
-    const createResult = await this.client.session.create({
-      body: {
-        parentID: input.parentSessionId,
-        title: `${input.category ? `[${input.category}] ` : ""}${input.description} (@${input.agent} subagent)`,
-        ...(input.sessionPermission ? { permission: input.sessionPermission } : {}),
-        ...(input.model
-          ? {
-              model: {
-                id: input.model.modelID,
-                providerID: input.model.providerID,
-                ...(input.model.variant ? { variant: input.model.variant } : {}),
-              },
-            }
-          : {}),
-      } as Record<string, unknown>,
-      query: {
-        directory: childDirectory,
-      },
-    })
+    const workspace = admission?.kind === "workspace" ? admission : undefined
+    let sessionID: string
+    let boundAttempt: NonNullable<ReturnType<typeof bindAttemptSession>>
+    let launched = false
+    try {
+      const createResult = await this.client.session.create({
+        body: {
+          parentID: input.parentSessionId,
+          title: `${input.category ? `[${input.category}] ` : ""}${input.description} (@${input.agent} subagent)`,
+          ...(input.sessionPermission ? { permission: input.sessionPermission } : {}),
+          ...(input.model
+            ? {
+                model: {
+                  id: input.model.modelID,
+                  providerID: input.model.providerID,
+                  ...(input.model.variant ? { variant: input.model.variant } : {}),
+                },
+              }
+            : {}),
+        } as Record<string, unknown>,
+        query: {
+          directory: childDirectory,
+        },
+      })
 
-    if (createResult.error) {
-      throw new Error(`Failed to create background session: ${createResult.error}`)
-    }
-
-    if (!createResult.data?.id) {
-      throw new Error("Failed to create background session: API returned no session ID")
-    }
-
-    const sessionID = createResult.data.id
-
-    if (task.status === "cancelled") {
-      clearDelegatedChildSessionBootstrap(sessionID)
-      await this.abortSessionWithLogging(sessionID, "cancelled pre-start cleanup")
-      this.concurrencyManager.release(concurrencyKey)
-      return
-    }
-
-    if (admission?.kind === "workspace") {
-      await admission.attach(sessionID, input.prompt)
-      task.atomicSourceCwd = input.cwd ?? parentDirectory
-      task.cwd = childDirectory
-    }
-    await input.onSessionCreated?.(sessionID)
-    this.settlePreStartDescendantReservation(task)
-    subagentSessions.add(sessionID)
-    setSessionAgent(sessionID, input.agent)
-
-    if (this.tasks.get(task.id)?.status === "cancelled") {
-      clearDelegatedChildSessionBootstrap(sessionID)
-      clearSessionAgent(sessionID)
-      await this.abortSessionWithLogging(sessionID, "cancelled during launch setup")
-      subagentSessions.delete(sessionID)
-      if (task.rootSessionId) {
-        this.unregisterRootDescendant(task.rootSessionId)
+      if (createResult.error) {
+        throw new Error(`Failed to create background session: ${createResult.error}`)
       }
-      this.concurrencyManager.release(concurrencyKey)
-      return
-    }
 
-    const boundAttempt = bindAttemptSession(task, attemptID, sessionID, input.model)
-    if (!boundAttempt) {
-      clearDelegatedChildSessionBootstrap(sessionID)
-      clearSessionAgent(sessionID)
-      await this.abortSessionWithLogging(sessionID, "stale attempt binding cleanup")
-      subagentSessions.delete(sessionID)
-      if (task.rootSessionId) {
-        this.unregisterRootDescendant(task.rootSessionId)
+      if (!createResult.data?.id) {
+        throw new Error("Failed to create background session: API returned no session ID")
       }
-      this.concurrencyManager.release(concurrencyKey)
-      return
+
+      sessionID = createResult.data.id
+
+      if (task.status === "cancelled") {
+        clearDelegatedChildSessionBootstrap(sessionID)
+        await this.abortSessionWithLogging(sessionID, "cancelled pre-start cleanup")
+        this.concurrencyManager.release(concurrencyKey)
+        return
+      }
+
+      if (admission?.kind === "workspace") {
+        await admission.attach(sessionID, input.prompt)
+        task.atomicSourceCwd = input.cwd ?? parentDirectory
+        task.atomicDiscard = admission.discard
+        task.cwd = childDirectory
+      }
+      await input.onSessionCreated?.(sessionID)
+      this.settlePreStartDescendantReservation(task)
+      subagentSessions.add(sessionID)
+      setSessionAgent(sessionID, input.agent)
+
+      if (this.tasks.get(task.id)?.status === "cancelled") {
+        clearDelegatedChildSessionBootstrap(sessionID)
+        clearSessionAgent(sessionID)
+        await this.abortSessionWithLogging(sessionID, "cancelled during launch setup")
+        subagentSessions.delete(sessionID)
+        if (task.rootSessionId) {
+          this.unregisterRootDescendant(task.rootSessionId)
+        }
+        this.concurrencyManager.release(concurrencyKey)
+        return
+      }
+
+      const bound = bindAttemptSession(task, attemptID, sessionID, input.model)
+      if (!bound) {
+        clearDelegatedChildSessionBootstrap(sessionID)
+        clearSessionAgent(sessionID)
+        await this.abortSessionWithLogging(sessionID, "stale attempt binding cleanup")
+        subagentSessions.delete(sessionID)
+        if (task.rootSessionId) {
+          this.unregisterRootDescendant(task.rootSessionId)
+        }
+        this.concurrencyManager.release(concurrencyKey)
+        return
+      }
+      boundAttempt = bound
+      launched = true
+    } finally {
+      if (!launched) await workspace?.discard()
     }
 
     task.progress = {

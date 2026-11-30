@@ -136,6 +136,8 @@ export async function executeSyncTask(
     try {
       return await runSyncTaskLoop({
         atomic,
+        defaultDirectory: directory,
+        ...(createSessionResult.discard && { discardWorkspace: createSessionResult.discard }),
         args,
         ctx,
         executorCtx: {

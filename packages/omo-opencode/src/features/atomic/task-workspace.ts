@@ -8,7 +8,7 @@ import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { getAgentToolRestrictions } from "../../shared/agent-tool-restrictions"
 import { log } from "../../shared/logger"
 import type { ActiveAtomicRuntime } from "./runtime"
-import { registerWorkspaceBootstrap } from "./workspace-recording"
+import { closeWorkspaceRecording, registerWorkspaceBootstrap } from "./workspace-recording"
 
 export function createAtomicTaskAdmission(runtime: ActiveAtomicRuntime, ctx: PluginContext, team?: TeamModeConfig) {
   return async (request: { cwd: string; parent: string; agent: string; isolated?: boolean }) => {
@@ -47,16 +47,34 @@ export function createAtomicTaskAdmission(runtime: ActiveAtomicRuntime, ctx: Plu
       executor: "opencode",
       leaseSeconds: runtime.leaseSeconds,
     })
+    const workspaceId = descriptor.workspace_id
+    let child: string | undefined
     return {
       kind: "workspace" as const,
       cwd,
       async attach(sessionId: string, prompt: string) {
-        await service.setChild(descriptor.workspace_id, {
+        await service.setChild(workspaceId, {
           kind: "host-session",
           socket: ctx.serverUrl?.origin ?? "opencode",
           session_path: sessionId,
         })
+        child = sessionId
         registerWorkspaceBootstrap(sessionId, prompt)
+      },
+      /** Ends a workspace whose child never ran: a failed launch, a pre-start cancel, or a superseded retry. */
+      async discard() {
+        if (child !== undefined) closeWorkspaceRecording(child)
+        try {
+          await service.stop(workspaceId, async () => {})
+          const result = await service.cleanup(workspaceId)
+          if (result.kind === "retained")
+            log("[atomic] Discarded task workspace retained", { workspaceId, reason: result.reason })
+        } catch (error) {
+          log("[atomic] Task workspace discard failed", {
+            workspaceId,
+            code: error instanceof AtomicError ? error.code : "unexpected_error",
+          })
+        }
       },
     }
   }

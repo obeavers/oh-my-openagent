@@ -61,4 +61,46 @@ describe("createSyncSession", () => {
     const body = createCalls[0]?.body as Record<string, unknown> | undefined
     expect(body?.title).toBe("[quick] test task (@explore subagent)")
   })
+
+  test.each([
+    ["returns an error", async () => ({ error: "boom" })],
+    [
+      "throws",
+      async () => {
+        throw new Error("network down")
+      },
+    ],
+  ])(
+    "#given an isolated child #when session creation %s #then the prepared workspace is discarded",
+    async (_label, create) => {
+      // given
+      const discarded: string[] = []
+      const attached: string[] = []
+      const client = { session: { get: async () => ({ data: { directory: "/repo" } }), create } }
+      const admit = async () => ({
+        kind: "workspace" as const,
+        cwd: "/sandbox/child",
+        attach: async (sessionId: string) => {
+          attached.push(sessionId)
+        },
+        discard: async () => {
+          discarded.push("/sandbox/child")
+        },
+      })
+
+      // when
+      const outcome = await createSyncSession(client as never, {
+        parentSessionID: "ses_parent",
+        agentToUse: "sisyphus-junior",
+        description: "isolated task",
+        defaultDirectory: "/repo",
+        atomic: { admit: admit as never, prompt: "do it" },
+      }).catch((error: unknown) => ({ ok: false as const, error: String(error) }))
+
+      // then
+      expect(outcome.ok).toBe(false)
+      expect(discarded).toEqual(["/sandbox/child"])
+      expect(attached).toEqual([])
+    },
+  )
 })

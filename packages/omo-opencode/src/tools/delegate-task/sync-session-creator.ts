@@ -14,7 +14,9 @@ export async function createSyncSession(
     category?: string
     categoryModel?: DelegatedModelConfig
   },
-): Promise<{ ok: true; sessionID: string; parentDirectory: string } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; sessionID: string; parentDirectory: string; discard?: () => Promise<void> } | { ok: false; error: string }
+> {
   const parentSession = await client.session.get({ path: { id: input.parentSessionID } }).catch(() => null)
   const parentCwd = parentSession?.data?.directory ?? input.defaultDirectory
   const child = await input.atomic?.admit({
@@ -23,8 +25,27 @@ export async function createSyncSession(
     agent: input.agentToUse,
     isolated: input.atomic.isolated,
   })
-  const parentDirectory = child?.kind === "workspace" ? child.cwd : parentCwd
+  const workspace = child?.kind === "workspace" ? child : undefined
+  const parentDirectory = workspace?.cwd ?? parentCwd
+  try {
+    const created = await createChildSession(client, input, parentDirectory)
+    if (!created.ok) {
+      await workspace?.discard()
+      return created
+    }
+    if (workspace && input.atomic) await workspace.attach(created.sessionID, input.atomic.prompt)
+    return { ...created, parentDirectory, ...(workspace && { discard: workspace.discard }) }
+  } catch (error) {
+    await workspace?.discard()
+    throw error
+  }
+}
 
+async function createChildSession(
+  client: OpencodeClient,
+  input: Parameters<typeof createSyncSession>[1],
+  parentDirectory: string,
+): Promise<{ ok: true; sessionID: string } | { ok: false; error: string }> {
   const createResult = await client.session.create({
     body: {
       parentID: input.parentSessionID,
@@ -51,7 +72,5 @@ export async function createSyncSession(
   if (createResult.data === undefined) {
     return { ok: false, error: "Failed to create session: missing session data" }
   }
-
-  if (child?.kind === "workspace" && input.atomic) await child.attach(createResult.data.id, input.atomic.prompt)
-  return { ok: true, sessionID: createResult.data.id, parentDirectory }
+  return { ok: true, sessionID: createResult.data.id }
 }

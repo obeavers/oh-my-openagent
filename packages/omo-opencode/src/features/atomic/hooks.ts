@@ -312,7 +312,7 @@ export function createOpenCodeAtomicHooks(options: {
           tool_name: input.tool,
           tool_call_id: input.callID,
           tool_input: input.args ?? {},
-          tool_output: output.output.slice(0, 8192),
+          tool_output: typeof output.output === "string" ? output.output.slice(0, 8192) : "",
           title: output.title,
           status: "completed",
         },
@@ -448,6 +448,7 @@ export function createOpenCodeAtomicHooks(options: {
     compactionPacket,
     dispose,
     rewind,
+    directoryFor: async (sessionId: string) => getSession(sessionId)?.directory,
   }
 }
 

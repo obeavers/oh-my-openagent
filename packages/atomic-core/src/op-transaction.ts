@@ -68,7 +68,8 @@ type TransactionOptions = {
  */
 export function createAtomicBatchTransactions({ client, ledger }: TransactionOptions) {
   const open = new Map<string, Marker>()
-  let pending: { readonly marker: Marker; readonly touched: readonly Touched[] } | undefined
+  // Applied, unrecorded batches keyed by call id in settle order; undo reverts the latest one first.
+  const pending = new Map<string, { readonly marker: Marker; readonly touched: readonly Touched[] }>()
 
   async function touchedSince(call: AtomicCallOptions, marker: Marker): Promise<Touched[]> {
     const status = await client.status(call)
@@ -131,20 +132,19 @@ export function createAtomicBatchTransactions({ client, ledger }: TransactionOpt
       open.delete(id)
       const touched = await touchedSince(call, marker)
       if (outcome === "applied") {
-        pending = { marker, touched }
+        pending.set(id, { marker, touched })
         return { kind: "applied" as const, tool: marker.tool, paths: touched.map((item) => item.path) }
       }
       return { kind: "restored" as const, tool: marker.tool, ...(await revert(call, marker, touched)) }
     },
 
     async undoPending(call: AtomicCallOptions) {
-      if (pending === undefined) return undefined
-      const { marker, touched } = pending
+      if (pending.size === 0) return undefined
       const { head_state } = await client.opLog({ ...call, limit: 1 })
-      if (head_state.head !== marker.head) {
-        pending = undefined
-        return undefined
-      }
+      for (const [id, entry] of pending) if (entry.marker.head !== head_state.head) pending.delete(id)
+      const latest = [...pending].at(-1)
+      if (latest === undefined) return undefined
+      const [id, { marker, touched }] = latest
       const modified: string[] = []
       for (const item of touched) {
         if ((await load(marker.root, item.path)).digest !== item.digest) modified.push(item.path)
@@ -158,7 +158,7 @@ export function createAtomicBatchTransactions({ client, ledger }: TransactionOpt
         }
         return refusal
       }
-      pending = undefined
+      pending.delete(id)
       const reverted = await revert(call, marker, touched)
       return { kind: "undone" as const, source: "pending_batch" as const, tool: marker.tool, ...reverted }
     },

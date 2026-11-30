@@ -322,9 +322,12 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
             teamIsolationEnabled: pluginConfig.team_mode?.enabled,
           })
     const atomicWhy =
-      activeAtomic === undefined
+      activeAtomic === undefined || atomicHooks === undefined || !isHookEnabled("atomic-context")
         ? undefined
-        : (await import("../features/atomic/why-injector")).createOpenCodeWhyInjector(activeAtomic, input.directory)
+        : (await import("../features/atomic/why-injector")).createOpenCodeWhyInjector(
+            activeAtomic,
+            atomicHooks.directoryFor,
+          )
     const safeHookEnabled = pluginConfig.experimental?.safe_hook_creation ?? true
 
     const firstMessageVariantGate = deps.createFirstMessageVariantGate()
