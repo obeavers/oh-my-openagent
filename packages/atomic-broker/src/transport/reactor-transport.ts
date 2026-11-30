@@ -84,25 +84,36 @@ export function createReactorTransport(
   return { kind: "reactor", execute: (command, call) => cli.execute(command, call) }
 }
 
-const REACTOR_DISCONNECT_PATTERNS = [
+const PRE_EXECUTION_REACTOR_PATTERNS = [
   /reactor service routing failed/i,
   /connection refused/i,
   /\beconnrefused\b/i,
   /failed to connect to (?:atomicd|daemon|service)/i,
+]
+
+const MID_FLIGHT_REACTOR_PATTERNS = [
   /atomicd\.sock/i,
   /no such file or directory.*atomicd/i,
   /atomicd.*no such file or directory/i,
   /atomicd.*(?:unavailable|not running|exited|died)/i,
 ]
 
-function isReactorConnectionFailure(stderr: string): boolean {
-  return REACTOR_DISCONNECT_PATTERNS.some((pattern) => pattern.test(stderr))
+type ReactorFailureKind = "pre_execution" | "mid_flight" | "none"
+
+function classifyReactorFailure(error: unknown, detail: string): ReactorFailureKind {
+  if (error instanceof AtomicError && error.code !== "command_failed" && error.code !== "spawn_failed") {
+    return "none"
+  }
+  if (PRE_EXECUTION_REACTOR_PATTERNS.some((pattern) => pattern.test(detail))) return "pre_execution"
+  if (MID_FLIGHT_REACTOR_PATTERNS.some((pattern) => pattern.test(detail))) return "mid_flight"
+  return "none"
 }
 
 /**
  * Wraps an active reactor transport with a circuit breaker that demotes to the CLI transport if `atomicd`
- * becomes unreachable mid-run. Only unambiguous connection failures (before execution) trip the breaker and
- * retry on the CLI; real command errors from Atomic propagate unchanged.
+ * becomes unreachable mid-run. Reads and unambiguous pre-execution connection failures (with no side effects)
+ * fall back to the CLI immediately; mid-flight mutation disconnects demote subsequent calls without replaying
+ * the potentially applied mutation.
  */
 export function createReactorCircuitBreaker(input: {
   readonly reactor: AtomicTransport
@@ -127,14 +138,17 @@ export function createReactorCircuitBreaker(input: {
             : error instanceof Error
               ? error.message
               : String(error)
-        const isTransportDisconnect =
-          (error instanceof AtomicError ? error.code === "command_failed" : true) && isReactorConnectionFailure(detail)
-        if (isTransportDisconnect) {
+        const failureKind = classifyReactorFailure(error, detail)
+        if (failureKind !== "none") {
           consecutiveFailures += 1
           if (consecutiveFailures >= threshold) {
             demotedReason = `atomicd became unreachable: ${detail}`
           }
-          return input.cli.execute(command, call)
+          const sideEffectsPossible = error instanceof AtomicError ? error.sideEffectsPossible : command.mutation
+          const safeToRetryOnCli = !command.mutation || (failureKind === "pre_execution" && !sideEffectsPossible)
+          if (safeToRetryOnCli) {
+            return input.cli.execute(command, call)
+          }
         }
         throw error
       }

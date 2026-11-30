@@ -269,4 +269,40 @@ describe("reactor service location", () => {
     expect(cliCalls).toBe(2)
     expect(guarded.demotion()).toContain("atomicd became unreachable")
   })
+
+  test("#given an active reactor circuit breaker #when a mutation disconnects mid-flight #then it demotes without replaying the mutation", async () => {
+    // given
+    let reactorCalls = 0
+    let cliCalls = 0
+    const reactor: AtomicTransport = {
+      kind: "reactor",
+      async execute() {
+        reactorCalls += 1
+        throw new AtomicError("command_failed", {
+          operation: "record",
+          sideEffectsPossible: true,
+          diagnostic: "atomicd exited unexpectedly while processing request",
+        })
+      },
+    }
+    const cli: AtomicTransport = {
+      kind: "cli",
+      async execute() {
+        cliCalls += 1
+        return "ok"
+      },
+    }
+    const guarded = createReactorCircuitBreaker({ reactor, cli })
+    const mutationCmd = { operation: "record", args: ["record"], mutation: true } as const
+    const readCmd = { operation: "status", args: ["status", "--json"], mutation: false } as const
+    const call = { cwd: "/repo" }
+
+    // when / then
+    await expect(guarded.transport.execute(mutationCmd, call)).rejects.toMatchObject({ code: "command_failed" })
+    expect(reactorCalls).toBe(1)
+    expect(cliCalls).toBe(0)
+    expect(guarded.demotion()).toContain("atomicd became unreachable")
+    expect(await guarded.transport.execute(readCmd, call)).toBe("ok")
+    expect(cliCalls).toBe(1)
+  })
 })
