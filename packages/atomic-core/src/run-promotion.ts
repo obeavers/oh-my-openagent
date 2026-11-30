@@ -117,11 +117,3 @@ export async function finishRunViewDetailed(
   }
   return { status: "indeterminate" }
 }
-
-export async function finishRunView(
-  client: AtomicClient,
-  store: WorkspaceStore,
-  input: RunCompletion,
-): Promise<RunPromotionStatus> {
-  return (await finishRunViewDetailed(client, store, input)).status
-}
