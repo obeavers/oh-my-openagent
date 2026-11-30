@@ -450,29 +450,36 @@ test("#given a durable lane halted by retryable lock_timeout #when flushReceipt 
 test("#given acquireLock consumes nearly the full timeout budget #when dispatchHook runs #then dispatchHook gets a fresh session.timeoutMs budget", async () => {
   // given
   const dispatchTimeouts: number[] = []
-  const engine = createAtomicRecordingCoordinator({
-    client: {
-      async dispatchHook(call) {
-        dispatchTimeouts.push(call.timeoutMs ?? -1)
+  let now = 1000
+  const originalNow = performance.now
+  performance.now = () => now
+  try {
+    const engine = createAtomicRecordingCoordinator({
+      client: {
+        async dispatchHook(call) {
+          dispatchTimeouts.push(call.timeoutMs ?? -1)
+        },
       },
-    },
-    async acquireLock() {
-      await Bun.sleep(45)
-      return () => undefined
-    },
-    invalidateContext: () => undefined,
-    warn: () => undefined,
-  })
-  const limited = { ...session, timeoutMs: 50 }
-  engine.open(limited)
+      async acquireLock() {
+        now += 45
+        return () => undefined
+      },
+      invalidateContext: () => undefined,
+      warn: () => undefined,
+    })
+    const limited = { ...session, timeoutMs: 50 }
+    engine.open(limited)
 
-  // when
-  engine.enqueue(limited, { ...base, verb: "session-start" })
-  const flushed = await engine.flush(limited)
+    // when
+    engine.enqueue(limited, { ...base, verb: "session-start" })
+    const flushed = await engine.flush(limited)
 
-  // then
-  expect(flushed).toBe(true)
-  expect(dispatchTimeouts).toEqual([50])
+    // then
+    expect(flushed).toBe(true)
+    expect(dispatchTimeouts).toEqual([50])
+  } finally {
+    performance.now = originalNow
+  }
 })
 
 test("#given journal.append throws #when enqueue runs #then lane.queue does not keep a phantom unpersisted entry", async () => {
@@ -558,7 +565,7 @@ test("#given a journal with a non-head in_flight entry #when restore runs #then 
 
   // when
   engine.restore(session.repository, session.checkout)
-  await Bun.sleep(15)
+  await Promise.resolve()
 
   // then: non-head in_flight halts the lane before dispatching anything
   expect(dispatched).toEqual([])
