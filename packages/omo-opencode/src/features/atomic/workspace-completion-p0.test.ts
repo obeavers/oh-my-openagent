@@ -4,7 +4,7 @@ import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 import { createManagers } from "../../create-managers"
 import { OhMyOpenCodeConfigSchema } from "../../config"
-import type { TeamAtomicWorkspaces } from "../team-mode/team-runtime/atomic-member-workspace"
+import { createTeamAtomicWorkspaces, type TeamAtomicWorkspaces } from "../team-mode/team-runtime/atomic-member-workspace"
 import type { ActiveAtomicRuntime } from "./runtime"
 import { bindWorkspaceRecording, closeWorkspaceRecording } from "./workspace-recording"
 import { createAtomicWorkspaceTool } from "./workspace-tool"
@@ -189,5 +189,260 @@ describe("P0-3 workspace completion with team_mode disabled", () => {
     } finally {
       closeWorkspaceRecording(sessionId)
     }
+  })
+})
+
+describe("OpenCode run-view promotion and remediation", () => {
+  test("#given isolation.promotion is on_success #when startTeam creates a run #then promotion is forwarded to service.createRun", async () => {
+    // given
+    const createRunCalls: Array<Record<string, unknown>> = []
+    const finishRunCalls: Array<Record<string, unknown>> = []
+    const runtime = unsafeTestValue<ActiveAtomicRuntime>({
+      teamIsolation: true,
+      workspaceActive: true,
+      leaseSeconds: 600,
+      settings: OmoAtomicSettingsSchema.parse({ enabled: true, isolation: { promotion: "on_success" } }),
+      scope: async (cwd: string) =>
+        unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["scope"]>>>({
+          cwd,
+          repository: "/repo",
+          view: "dev",
+          clean: true,
+          needsReindex: false,
+        }),
+      recordingOwner: async () => "omo",
+      sessionOperations: async () =>
+        unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["sessionOperations"]>>>({
+          assignedIntent: () => "INTENT-1",
+        }),
+      ready: {
+        client: {
+          intentList: async () => [{ id: "INTENT-1", status: "in_progress" }],
+        },
+      },
+      workspaceService: async () =>
+        unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["workspaceService"]>>>({
+          createRun: async (request: Record<string, unknown>) => {
+            createRunCalls.push(request)
+            return `omo-run-${String(request.runId)}`
+          },
+          finishRun: async (request: Record<string, unknown>) => {
+            finishRunCalls.push(request)
+            return "promoted" as const
+          },
+        }),
+    })
+    const workspaces = createTeamAtomicWorkspaces(
+      runtime,
+      unsafeTestValue<Parameters<typeof createTeamAtomicWorkspaces>[1]>({ client: {}, directory: "/repo" }),
+    )
+
+    // when
+    const started = await workspaces.startTeam("/repo", "ses_lead")
+    if (started.kind !== "atomic") throw new Error("Expected atomic isolation")
+    const view = await started.createRun("run_promo_1", 2)
+    const outcome = await workspaces.finishTeamRun("run_promo_1", "ses_lead", [
+      "atomic-0123456789abcdef0123456789abcdef",
+    ])
+
+    // then
+    expect(view).toBe("omo-run-run_promo_1")
+    expect(createRunCalls).toEqual([
+      {
+        cwd: "/repo",
+        sessionId: "ses_lead",
+        runId: "run_promo_1",
+        workItem: "INTENT-1",
+        expectedChildren: 2,
+        promotion: "on_success",
+      },
+    ])
+    expect(outcome).toBe("promoted")
+    expect(finishRunCalls).toEqual([
+      {
+        runId: "run_promo_1",
+        sessionId: "ses_lead",
+        workspaces: ["atomic-0123456789abcdef0123456789abcdef"],
+      },
+    ])
+  })
+
+  test("#given an owned run child awaiting remediation #when remediate, promote, and finish_run execute #then remediation prepares, integrates, and finalizes the run", async () => {
+    // given
+    const originalId = "atomic-0123456789abcdef0123456789abcdef"
+    const replacementId = "atomic-fedcba9876543210fedcba9876543210"
+    const original = makeDescriptor({
+      workspace_id: originalId,
+      view: originalId,
+      run_id: "run-42",
+      target_view: "omo-run-run-42",
+      session_id: "ses_lead:team:11111111-1111-4111-8111-111111111111",
+    })
+    const replacement = makeDescriptor({
+      workspace_id: replacementId,
+      view: replacementId,
+      run_id: "run-42",
+      target_view: "omo-run-run-42",
+      remediates: originalId,
+      session_id: "ses_lead:team:22222222-2222-4222-8222-222222222222",
+    })
+    const descriptors = new Map<string, AtomicWorkspaceDescriptor>([[originalId, original]])
+    const prepareCalls: Array<Record<string, unknown>> = []
+    const integrateCalls: string[] = []
+    const finishCalls: Array<Record<string, unknown>> = []
+    const service = {
+      load: async (id: string) => {
+        const found = descriptors.get(id)
+        if (!found) throw Object.assign(new Error("missing"), { code: "ENOENT" })
+        return found
+      },
+      prepare: async (request: Record<string, unknown>) => {
+        prepareCalls.push(request)
+        descriptors.set(replacementId, replacement)
+        return { cwd: replacement.sandbox_dir, descriptor: replacement }
+      },
+      integrate: async (id: string) => {
+        integrateCalls.push(id)
+        const integrated = { ...replacement, phase: "integrated" as const }
+        descriptors.set(id, integrated)
+        return integrated
+      },
+      promote: async () => {
+        throw new Error("run children should integrate rather than direct-promote")
+      },
+      cleanup: async () => original,
+      finishRun: async (request: Record<string, unknown>) => {
+        finishCalls.push(request)
+        return "promoted" as const
+      },
+    }
+    const toolDef = createAtomicWorkspaceTool({
+      runtime: unsafeTestValue<ActiveAtomicRuntime>({
+        leaseSeconds: 900,
+        scope: async (cwd: string) =>
+          unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["scope"]>>>({
+            cwd,
+            repository: "/repo",
+            view: "dev",
+            clean: true,
+            needsReindex: false,
+          }),
+        backend: {
+          inspectRunChild: async (id: string) =>
+            id === originalId
+              ? unsafeTestValue<
+                  NonNullable<Awaited<ReturnType<NonNullable<ActiveAtomicRuntime["backend"]["inspectRunChild"]>>>>
+                >({ item: { workspace: originalId, runId: "run-42", phase: "remediation" } })
+              : null,
+        },
+      }),
+      atomic: unsafeTestValue<TeamAtomicWorkspaces>({
+        service: async () => unsafeTestValue<Awaited<ReturnType<TeamAtomicWorkspaces["service"]>>>(service),
+        stop: async () => {},
+      }),
+      background: unsafeTestValue<Parameters<typeof createAtomicWorkspaceTool>[0]["background"]>({
+        getTasksByParentSession: () => [],
+        cancelTask: async () => false,
+      }),
+    })
+    const toolCtx = unsafeTestValue<Parameters<typeof toolDef.execute>[1]>({
+      sessionID: "ses_lead",
+      directory: "/repo",
+      abort: new AbortController().signal,
+      ask: async () => {},
+    })
+
+    // when
+    const remediated = JSON.parse(await toolDef.execute({ operation: "remediate", remediates: originalId }, toolCtx))
+    const integrated = JSON.parse(await toolDef.execute({ operation: "promote", workspace_id: replacementId }, toolCtx))
+    const finished = JSON.parse(
+      await toolDef.execute({ operation: "finish_run", run_id: "run-42", workspace_ids: [replacementId] }, toolCtx),
+    )
+
+    // then
+    expect(remediated).toMatchObject({
+      run_id: "run-42",
+      remediates: originalId,
+      cwd: replacement.sandbox_dir,
+      descriptor: { workspace_id: replacementId },
+    })
+    expect(prepareCalls).toHaveLength(1)
+    expect(prepareCalls[0]).toMatchObject({
+      cwd: "/repo",
+      runId: "run-42",
+      remediates: originalId,
+      recorderSessionId: "ses_lead",
+      executor: "opencode",
+      workItem: original.work_item,
+      leaseSeconds: 900,
+    })
+    expect(integrateCalls).toEqual([replacementId])
+    expect(integrated).toMatchObject({ workspace_id: replacementId, phase: "integrated" })
+    expect(finished).toEqual({ run_id: "run-42", workspaces: [replacementId], outcome: "promoted" })
+    expect(finishCalls).toEqual([{ runId: "run-42", sessionId: "ses_lead", workspaces: [replacementId] }])
+  })
+
+  test("#given a non-owner session #when calling finish_run or remediate #then unauthorized is returned without mutating", async () => {
+    // given
+    const originalId = "atomic-0123456789abcdef0123456789abcdef"
+    const original = makeDescriptor({
+      workspace_id: originalId,
+      run_id: "run-42",
+      session_id: "ses_lead:team:11111111-1111-4111-8111-111111111111",
+    })
+    let mutated = false
+    const service = {
+      load: async () => original,
+      prepare: async () => {
+        mutated = true
+        return { cwd: original.sandbox_dir, descriptor: original }
+      },
+      finishRun: async () => {
+        mutated = true
+        return "promoted" as const
+      },
+      integrate: async () => original,
+      promote: async () => ({ kind: "promoted" as const, descriptor: original }),
+      cleanup: async () => original,
+    }
+    const toolDef = createAtomicWorkspaceTool({
+      runtime: unsafeTestValue<ActiveAtomicRuntime>({
+        leaseSeconds: 600,
+        scope: async (cwd: string) =>
+          unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["scope"]>>>({
+            cwd,
+            repository: "/repo",
+            view: "dev",
+            clean: true,
+            needsReindex: false,
+          }),
+        backend: {},
+      }),
+      atomic: unsafeTestValue<TeamAtomicWorkspaces>({
+        service: async () => unsafeTestValue<Awaited<ReturnType<TeamAtomicWorkspaces["service"]>>>(service),
+        stop: async () => {},
+      }),
+      background: unsafeTestValue<Parameters<typeof createAtomicWorkspaceTool>[0]["background"]>({
+        getTasksByParentSession: () => [],
+        cancelTask: async () => false,
+      }),
+    })
+    const intruderCtx = unsafeTestValue<Parameters<typeof toolDef.execute>[1]>({
+      sessionID: "ses_other",
+      directory: "/repo",
+      abort: new AbortController().signal,
+      ask: async () => {},
+    })
+
+    // when
+    const finishRes = JSON.parse(
+      await toolDef.execute({ operation: "finish_run", run_id: "run-42", workspace_ids: [originalId] }, intruderCtx),
+    )
+    const remRes = JSON.parse(await toolDef.execute({ operation: "remediate", workspace_id: originalId }, intruderCtx))
+
+    // then
+    expect(finishRes.error?.code).toBe("unauthorized")
+    expect(remRes.error?.code).toBe("unauthorized")
+    expect(mutated).toBe(false)
   })
 })

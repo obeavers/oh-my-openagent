@@ -157,7 +157,7 @@ export function createManagers(args: {
   backgroundManager = new deps.BackgroundManagerClass({
     pluginContext: ctx,
     ...(args.atomicRuntime?.settings.isolation.enabled && args.atomicRuntime.settings.isolation.tasks
-      ? { atomicTaskAdmission: createAtomicTaskAdmission(args.atomicRuntime, ctx, pluginConfig.team_mode) }
+      ? { atomicTaskAdmission: createAtomicTaskAdmission(args.atomicRuntime, ctx) }
       : {}),
     config: pluginConfig.background_task,
     tmuxConfig,

@@ -11,6 +11,7 @@ import type { TeamModeConfig } from "../../config/schema/team-mode"
 import { clearTeamSessionRegistry, registerTeamSession } from "../../features/team-mode/team-session-registry"
 import type { RuntimeState, RuntimeStateMember } from "../../features/team-mode/types"
 import { loadRuntimeState, saveRuntimeState } from "../../features/team-mode/team-state-store/store"
+import type { TeamAtomicWorkspaces } from "../../features/team-mode/team-runtime/atomic-member-workspace"
 import { createTeamMemberStatusHandler } from "./team-member-status-handler"
 
 const temporaryDirectories: string[] = []
@@ -219,5 +220,73 @@ describe("createTeamMemberStatusHandler", () => {
     // then
     const runtimeState = await loadRuntimeState(teamRunId, config)
     expect(runtimeState.members[0]?.status).toBe("idle")
+  })
+
+  test("invokes finishTeamRun once all atomic run-view members integrate on completion", async () => {
+    // given
+    const baseDir = await createTemporaryBaseDir()
+    const config = createConfig(baseDir)
+    const teamRunId = randomUUID()
+    const wsA = "atomic-0123456789abcdef0123456789abcdef"
+    const wsB = "atomic-fedcba9876543210fedcba9876543210"
+    const makeWorkspace = (workspaceId: string, sandboxDir: string, phase: "running" | "integrated") => ({
+      schema_version: 1 as const,
+      provider: "atomic" as const,
+      workspace_id: workspaceId,
+      repository_root: baseDir,
+      source_view: "dev",
+      target_view: `omo-run-${teamRunId}`,
+      view: workspaceId,
+      run_id: teamRunId,
+      base_dir: baseDir,
+      sandbox_dir: sandboxDir,
+      relative_cwd: ".",
+      owner: { host: { pid: process.pid } },
+      session_id: `lead-session:team:${workspaceId}`,
+      executor: "opencode" as const,
+      work_item: "INTENT-1",
+      lease_seconds: 600,
+      lifecycle_ended: phase === "integrated",
+      base_state: "A".repeat(52),
+      phase,
+      operation_id: randomUUID(),
+    })
+    const state: RuntimeState = {
+      ...createRuntimeState(teamRunId),
+      atomic_run_view: `omo-run-${teamRunId}`,
+      members: [
+        buildMember({
+          name: "worker-a",
+          sessionId: "member-a",
+          status: "running",
+          atomic_workspace: makeWorkspace(wsA, "/tmp/a", "integrated"),
+        }),
+        buildMember({
+          name: "worker-b",
+          sessionId: "member-b",
+          status: "running",
+          atomic_workspace: makeWorkspace(wsB, "/tmp/b", "running"),
+        }),
+      ],
+    }
+    await seedRuntimeState(state, config)
+    registerTeamSession("member-b", { teamRunId, memberName: "worker-b", role: "member" })
+    const finishCalls: Array<{ runId: string; leadSessionId: string; workspaces: string[] }> = []
+    const atomic = {
+      async settleCompleted() {
+        return makeWorkspace(wsB, "/tmp/b", "integrated")
+      },
+      async finishTeamRun(runId: string, leadSessionId: string, workspaces: readonly string[]) {
+        finishCalls.push({ runId, leadSessionId, workspaces: [...workspaces] })
+        return "promoted" as const
+      },
+    } as unknown as TeamAtomicWorkspaces
+    const handler = createTeamMemberStatusHandler(config, atomic)
+
+    // when
+    await handler({ event: { type: "session.deleted", properties: { info: { id: "member-b" } } } })
+
+    // then
+    expect(finishCalls).toEqual([{ runId: teamRunId, leadSessionId: "lead-session", workspaces: [wsA, wsB] }])
   })
 })

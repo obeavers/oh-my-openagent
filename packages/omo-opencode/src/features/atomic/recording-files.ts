@@ -4,6 +4,7 @@ import {
   type AtomicFileSnapshot,
   type AtomicRecordingSession,
   atomicEditPaths,
+  atomicOperationMutates,
 } from "@oh-my-opencode/atomic-core"
 import { log } from "../../shared/logger"
 
@@ -17,6 +18,11 @@ const READ_ONLY_TOOLS = new Set([
   "webfetch",
   "websearch",
   "todoread",
+  "get_goal",
+  "team_status",
+  "team_list",
+  "team_task_list",
+  "team_task_get",
   "session_list",
   "session_read",
   "session_search",
@@ -34,6 +40,13 @@ const READ_ONLY_TOOLS = new Set([
   "lsp_status",
   "look_at",
 ])
+
+function isReadOnlyToolCall(call: ToolCall): boolean {
+  const name = call.tool.toLowerCase()
+  if (READ_ONLY_TOOLS.has(name)) return true
+  if (name === "atomic_op") return !atomicOperationMutates("atomic_op", call.args)
+  return false
+}
 
 function fingerprint(snapshot: AtomicFileSnapshot, path: string): string | undefined {
   return Object.hasOwn(snapshot.files, path) ? snapshot.files[path] : undefined
@@ -83,7 +96,7 @@ export function createOpenCodeRecordingFiles() {
           if (!call.id) return
           const paths = atomicEditPaths({ ...session, tool: call.tool, input: call.args })
           if (paths.length === 0) {
-            if (!READ_ONLY_TOOLS.has(call.tool.toLowerCase())) fallbackToTree = true
+            if (!isReadOnlyToolCall(call)) fallbackToTree = true
             return
           }
           const snapshot = await readSnapshot(client, session)
