@@ -14,7 +14,7 @@ const workspaceIdPattern = /^atomic-[0-9a-f]{32}$/
 export function createAtomicWorkspaceTool(options: {
   readonly runtime: ActiveAtomicRuntime
   readonly atomic: TeamAtomicWorkspaces
-  readonly config: TeamModeConfig
+  readonly config?: TeamModeConfig
   readonly background: BackgroundManager
 }): ToolDefinition {
   const { runtime, atomic, config, background } = options
@@ -53,7 +53,6 @@ export function createAtomicWorkspaceTool(options: {
           metadata: { operation },
         })
         const child = workspace.owner.child
-        const teams = await listActiveTeams(config)
         const apply = async () => {
           const task =
             child?.kind === "host-session"
@@ -64,13 +63,16 @@ export function createAtomicWorkspaceTool(options: {
           await atomic.stop(id, { taskId: task?.id, cancelTask: background.cancelTask.bind(background) })
           return operation === "promote" ? service.promote(id) : service.cleanup(id)
         }
-        for (const team of teams) {
-          if (team.leadSessionId !== ctx.sessionID) continue
-          const state = await loadRuntimeState(team.teamRunId, config)
-          if (!state.members.some((member) => member.atomic_workspace?.workspace_id === id)) continue
-          const path = join(getRuntimeStateDir(resolveBaseDir(config), team.teamRunId), "state.lock")
-          const result = await withLock(path, apply, { ownerTag: "atomic-workspace-tool" })
-          return JSON.stringify(result)
+        if (config?.enabled === true) {
+          const teams = await listActiveTeams(config)
+          for (const team of teams) {
+            if (team.leadSessionId !== ctx.sessionID) continue
+            const state = await loadRuntimeState(team.teamRunId, config)
+            if (!state.members.some((member) => member.atomic_workspace?.workspace_id === id)) continue
+            const path = join(getRuntimeStateDir(resolveBaseDir(config), team.teamRunId), "state.lock")
+            const result = await withLock(path, apply, { ownerTag: "atomic-workspace-tool" })
+            return JSON.stringify(result)
+          }
         }
         return JSON.stringify(await apply())
       } catch (error) {

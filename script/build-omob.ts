@@ -39,6 +39,7 @@ export interface OmobOptions {
   readonly target: string
   readonly keep: number
   readonly senpiUrl: string
+  readonly omoUrl: string
   readonly skipFetch: boolean
   readonly skipInstall: boolean
   readonly ifChanged: boolean
@@ -53,6 +54,7 @@ export function hostTargetFor(platform: string, arch: string): string {
 }
 
 const DEFAULT_SENPI_URL = "https://github.com/code-yeongyu/senpi.git"
+const DEFAULT_OMO_URL = "https://github.com/code-yeongyu/oh-my-openagent.git"
 
 export function parseOmobArgs(argv: readonly string[], platform: string, arch: string, homeDir: string): OmobOptions {
   const options: {
@@ -63,6 +65,7 @@ export function parseOmobArgs(argv: readonly string[], platform: string, arch: s
     name?: string
     target?: string
     senpiUrl?: string
+    omoUrl?: string
     keep?: number
     skipFetch: boolean
     skipInstall: boolean
@@ -71,6 +74,7 @@ export function parseOmobArgs(argv: readonly string[], platform: string, arch: s
     binaryOnly: boolean
   } = {
     senpiUrl: undefined,
+    omoUrl: undefined,
     skipFetch: false,
     skipInstall: false,
     ifChanged: false,
@@ -87,7 +91,8 @@ export function parseOmobArgs(argv: readonly string[], platform: string, arch: s
       argument === "--install-dir" ||
       argument === "--name" ||
       argument === "--target" ||
-      argument === "--senpi-url"
+      argument === "--senpi-url" ||
+      argument === "--omo-url"
     ) {
       if (value === undefined) throw new Error(`${argument} requires a value`)
       const normalizedKey =
@@ -103,7 +108,9 @@ export function parseOmobArgs(argv: readonly string[], platform: string, arch: s
                   ? "name"
                   : argument === "--senpi-url"
                     ? "senpiUrl"
-                    : "target"
+                    : argument === "--omo-url"
+                      ? "omoUrl"
+                      : "target"
       ;(options as Record<string, unknown>)[normalizedKey] = value
       index += 1
     } else if (argument === "--keep") {
@@ -134,7 +141,8 @@ export function parseOmobArgs(argv: readonly string[], platform: string, arch: s
   const mainline =
     (options.omoRef ?? "origin/dev") === "origin/dev" &&
     (options.senpiRef ?? "origin/main") === "origin/main" &&
-    (options.senpiUrl ?? DEFAULT_SENPI_URL) === DEFAULT_SENPI_URL
+    (options.senpiUrl ?? DEFAULT_SENPI_URL) === DEFAULT_SENPI_URL &&
+    (options.omoUrl ?? DEFAULT_OMO_URL) === DEFAULT_OMO_URL
   if (!mainline && (launcher || (!options.skipInstall && (options.name ?? "omob") === "omob"))) {
     throw new Error(
       "the managed omob name requires origin/dev + origin/main; use --name omob-feature or --skip-install for feature builds",
@@ -151,6 +159,7 @@ export function parseOmobArgs(argv: readonly string[], platform: string, arch: s
     target: options.target ?? hostTargetFor(platform, arch),
     keep: options.keep ?? 2,
     senpiUrl: options.senpiUrl ?? DEFAULT_SENPI_URL,
+    omoUrl: options.omoUrl ?? DEFAULT_OMO_URL,
     skipFetch: options.skipFetch,
     skipInstall: options.skipInstall,
     ifChanged: options.ifChanged || launcher,
@@ -549,7 +558,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
 async function runBuild(options: OmobOptions): Promise<number> {
   const senpiUrl = options.senpiUrl ?? DEFAULT_SENPI_URL
-  const omoUrl = "https://github.com/code-yeongyu/oh-my-openagent.git"
+  const omoUrl = options.omoUrl ?? DEFAULT_OMO_URL
   console.error(`[omob] checking ${options.omoRef} + ${options.senpiRef}`)
   const senpiSpec: CacheCloneSpec = { url: senpiUrl, directory: join(options.cacheDir, "senpi"), ref: options.senpiRef }
   const omoSpec: CacheCloneSpec = { url: omoUrl, directory: join(options.cacheDir, "omo"), ref: options.omoRef }

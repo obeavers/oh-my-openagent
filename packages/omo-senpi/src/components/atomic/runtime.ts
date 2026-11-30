@@ -38,7 +38,7 @@ import { registerAtomicGitBridgeTool } from "./git-bridge-tool"
 import { createAtomicDistillation, registerAtomicDistillation } from "./distill"
 import { registerIntentProjection } from "./intent-projection"
 import { createAtomicPromptHandler } from "./prompt"
-import { atomicRecordingOwner, fields, registerPiRecording } from "./recording"
+import { ATOMIC_QUIT_DRAIN_MS, atomicRecordingOwner, fields, registerPiRecording } from "./recording"
 import { registerAtomicRewindCommand } from "./rewind-command"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicCompaction } from "./compaction"
@@ -87,7 +87,11 @@ export async function registerAtomicRuntime(
     return
   }
   const { client, repositoryRoot } = ready
-  const checkoutBinding = await locateRegisteredAtomicWorkspace({ home: homedir(), cwd })
+  const checkoutBinding = await locateRegisteredAtomicWorkspace({
+    home: homedir(),
+    cwd,
+    sandboxRoot: settings.isolation.sandbox_root,
+  })
   if (checkoutBinding.kind === "not_registered" && checkoutBinding.sandbox) {
     await backend.close({ timeoutMs: 0 })
     return
@@ -129,7 +133,12 @@ export async function registerAtomicRuntime(
   let sandboxOwned: Promise<boolean> | undefined
   // A process child inside a managed sandbox owns that sandbox's working-copy journal.
   const ownsSandbox = () =>
-    (sandboxOwned ??= resolveAtomicWorkspaceCheckout({ home: homedir(), client, checkout: repositoryRoot }).then(
+    (sandboxOwned ??= resolveAtomicWorkspaceCheckout({
+      home: homedir(),
+      client,
+      checkout: childCheckout ?? repositoryRoot,
+      sandboxRoot: settings.isolation.sandbox_root,
+    }).then(
       (workspace) => workspace?.owner.child?.kind === "process" && workspace.owner.child.pid === process.pid,
       () => false,
     ))
@@ -185,7 +194,12 @@ export async function registerAtomicRuntime(
   if (ready.capabilities.mutations && ready.identity === "present") {
     const home = homedir()
     let completionStore: ReturnType<typeof openAtomicWorkspaceCompletion> | undefined
-    const childWorkspace = await resolveAtomicWorkspaceCheckout({ home, client, checkout: repositoryRoot })
+    const childWorkspace = await resolveAtomicWorkspaceCheckout({
+      home,
+      client,
+      checkout: childCheckout ?? repositoryRoot,
+      sandboxRoot: settings.isolation.sandbox_root,
+    })
     const completion = () =>
       (completionStore ??= openAtomicWorkspaceCompletion({
         home,
@@ -224,7 +238,7 @@ export async function registerAtomicRuntime(
               await resolveAtomicWorkspaceCheckout({
                 home: homedir(),
                 client,
-                checkout: repositoryRoot,
+                checkout: childCheckout ?? repositoryRoot,
                 sandboxRoot: settings.isolation.sandbox_root,
               })
             )?.work_item ?? (await receipts.read(ancestry.rootSessionId))
@@ -360,6 +374,7 @@ export async function registerAtomicRuntime(
     }
     const recorder = registerPiRecording(pi, {
       port: backend.recording,
+      ...(enrich === undefined ? {} : { beforeClose: () => enrich.flush() }),
       close: backend.close,
       checkout: childCheckout ?? repositoryRoot,
       repository,
@@ -373,7 +388,13 @@ export async function registerAtomicRuntime(
     })
     ctx.finishAtomicShutdown = recorder.finish
   } else {
-    pi.on("session_shutdown", () => backend.close({ timeoutMs: 250 }))
+    pi.on("session_shutdown", async () => {
+      try {
+        await enrich?.flush()
+      } finally {
+        await backend.close({ timeoutMs: ATOMIC_QUIT_DRAIN_MS })
+      }
+    })
   }
   registerAtomicTools(pi, {
     resolve,
@@ -432,6 +453,5 @@ export async function registerAtomicRuntime(
     context.forgetSession(surface.id)
     sessions.delete(surface.id)
     edited.delete(surface.id)
-    return enrich?.flush()
   })
 }

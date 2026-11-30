@@ -37,7 +37,7 @@ describe("Atomic recording ownership in Senpi", () => {
 test.each([
   { kind: "session switch", reason: "resume", closed: false, budget: 3500 },
   { kind: "explicit session close", reason: "quit", closed: true, budget: 3500 },
-  { kind: "process quit", reason: "quit", closed: false, budget: 250 },
+  { kind: "process quit", reason: "quit", closed: false, budget: 3000 },
 ] as const)("Atomic $kind applies its own drain budget", async ({ reason, closed, budget }) => {
   const cwd = mkdtempSync(join(tmpdir(), "atomic-drain-test-"))
   onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
@@ -125,4 +125,42 @@ test.each([
     await setImmediate()
     journal.close()
   }
+})
+
+test("registerPiRecording runs beforeClose before close on session_shutdown", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "atomic-before-close-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+  const pi = new FakeExtensionAPI()
+  pi.cwd = cwd
+  const order: string[] = []
+  const recorder = registerPiRecording(pi, {
+    port: {
+      record: async () => "queued" as const,
+      flush: async () => ({
+        started: true,
+        pending: 0,
+        blocked: false,
+        ended: true,
+        turnOpen: false,
+        correlation: "complete",
+        ackedVerbs: ["session-start", "session-end"],
+      }),
+      close: async () => {},
+    },
+    beforeClose: async () => {
+      order.push("beforeClose")
+    },
+    close: async () => {
+      order.push("close")
+    },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    checkout: cwd,
+    repository: cwd,
+    timeoutMs: 1000,
+    resolveOwner: () => "omo",
+  })
+
+  await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "resume" }, { cwd, agentDir: cwd })
+  await recorder.finish()
+  expect(order).toEqual(["beforeClose", "close"])
 })

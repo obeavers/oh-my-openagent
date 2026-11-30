@@ -417,3 +417,35 @@ describe("#given openclaw is enabled for sync task sessions", () => {
     })
   })
 })
+
+describe("#given atomic workspace isolation with team_mode disabled", () => {
+  test("#when workspaceActive is true and atomicTeamWorkspaces is present #then atomic_workspace exposes inspect, promote, cleanup, and discard_recording", () => {
+    const result = createToolRegistry({
+      ctx: { directory: "/tmp/project" } as Parameters<typeof createToolRegistry>[0]["ctx"],
+      pluginConfig: createPluginConfig({ team_mode: { enabled: false } }),
+      managers: {
+        backgroundManager: {},
+        tmuxSessionManager: {},
+        skillMcpManager: {},
+        atomicTeamWorkspaces: {},
+      } as Parameters<typeof createToolRegistry>[0]["managers"],
+      skillContext: {
+        mergedSkills: [],
+        availableSkills: [],
+        browserProvider: "playwright",
+        disabledSkills: new Set(),
+      },
+      availableCategories: [],
+      atomicRuntime: {
+        kind: "active",
+        workspaceActive: true,
+        teamIsolation: true,
+      } as Parameters<typeof createToolRegistry>[0]["atomicRuntime"],
+      toolFactories,
+    })
+
+    const toolDef = result.filteredTools.atomic_workspace
+    expect(toolDef).toBeDefined()
+    expect(toolDef.args.operation.options).toEqual(["inspect", "promote", "cleanup", "discard_recording"])
+  })
+})

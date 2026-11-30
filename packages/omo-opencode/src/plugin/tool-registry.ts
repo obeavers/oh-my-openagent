@@ -6,6 +6,7 @@ import type { PluginContext, ToolsRecord } from "./types"
 import type { ToolRegistryFactories } from "./tool-registry-factories"
 import type { OpenCodeAtomicRuntime } from "../features/atomic/runtime"
 import { createAtomicToolsRecord } from "../features/atomic/tools"
+import { createAtomicWorkspaceTool } from "../features/atomic/workspace-tool"
 import { openCodeCompletionGate } from "../features/atomic/completion"
 import { createAtomicGitBridgeTools } from "../features/atomic/git-bridge-tool"
 
@@ -62,8 +63,18 @@ export function createToolRegistry(args: {
     ...toolFactories,
   }
   const taskSystemEnabled = getTaskSystemEnabled(pluginConfig)
-  const kickoff = args.atomicRuntime?.kind === "active" ? args.atomicRuntime.kickoffIntent : undefined
-  const { atomic_workspace: workspace, ...teamTools } = createTeamModeToolsRecord({
+  const runtime = args.atomicRuntime?.kind === "active" ? args.atomicRuntime : undefined
+  const kickoff = runtime?.kickoffIntent
+  const workspace =
+    runtime?.workspaceActive && managers.atomicTeamWorkspaces
+      ? createAtomicWorkspaceTool({
+          runtime,
+          atomic: managers.atomicTeamWorkspaces,
+          config: pluginConfig.team_mode,
+          background: managers.backgroundManager,
+        })
+      : undefined
+  const teamTools = createTeamModeToolsRecord({
     pluginConfig,
     ctx,
     managers,
