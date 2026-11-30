@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 
@@ -24,7 +24,7 @@ function makeExecutable(directory: string, name: string): void {
 }
 
 function layout() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "atomic-core-git-bridge-")))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "atomic-core-git-bridge-")))
   tempDirs.push(root)
   const repository = join(root, "repo")
   mkdirSync(join(repository, ".git"), { recursive: true })
@@ -38,7 +38,7 @@ type GitState = { readonly currentBranch: string; readonly existing: readonly st
 
 function bridgeSpawn(repository: string, git: GitState) {
   return createReplaySpawn((request: AtomicSpawnRequest) => {
-    if (request.executable.endsWith("/git")) {
+    if (basename(request.executable) === "git") {
       switch (request.args[0]) {
         case "rev-parse":
           return exited(`${repository}\n`)
@@ -78,7 +78,7 @@ function options(input: ReturnType<typeof layout>, spawn: ReturnType<typeof brid
 }
 
 function atomicArgv(requests: readonly AtomicSpawnRequest[]) {
-  return requests.filter((request) => request.executable.endsWith("/atomic")).map((request) => request.args)
+  return requests.filter((request) => basename(request.executable) === "atomic").map((request) => request.args)
 }
 
 async function rejection(promise: Promise<unknown>): Promise<AtomicError> {

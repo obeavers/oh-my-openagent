@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises"
-import { join } from "node:path"
+import { join, posix } from "node:path"
 import {
   AtomicError,
   createCliTransport,
@@ -56,8 +56,11 @@ export async function locateReactorService(input: {
   })
   if (configured !== undefined && binary === undefined)
     return { kind: "unavailable", reason: `ATOMIC_DAEMON_BIN=${configured} is not an executable file` }
-  const runtime = input.service["XDG_RUNTIME_DIR"] ?? join("/tmp", `atomic-${input.uid ?? 0}`)
-  const socket = input.service["ATOMIC_DAEMON_SOCKET"] ?? join(runtime, "atomicd", "atomicd.sock")
+  const socket =
+    input.service["ATOMIC_DAEMON_SOCKET"] ??
+    (input.service["XDG_RUNTIME_DIR"] !== undefined
+      ? join(input.service["XDG_RUNTIME_DIR"], "atomicd", "atomicd.sock")
+      : posix.join("/tmp", `atomic-${input.uid ?? 0}`, "atomicd", "atomicd.sock"))
   if (binary === undefined && !(await isSocket(socket)))
     return {
       kind: "unavailable",

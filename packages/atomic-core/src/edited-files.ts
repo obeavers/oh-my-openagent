@@ -30,7 +30,7 @@ function candidates(input: unknown, tool: string): string[] {
 
 function canonical(path: string): string {
   try {
-    return realpathSync(path)
+    return realpathSync.native(path)
   } catch (error) {
     const parent = dirname(path)
     if (parent === path || !(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") return path

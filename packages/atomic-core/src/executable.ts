@@ -60,6 +60,25 @@ export function resolveGitBridgeExecutable(search: Omit<AtomicExecutableSearch, 
   return resolveExecutable({ ...search, binaryPath: undefined }, "git")
 }
 
+function splitPath(pathValue: string, platform: NodeJS.Platform): string[] {
+  if (platform === "win32") return pathValue.split(";")
+  if (process.platform !== "win32") return pathValue.split(":")
+  const segments: string[] = []
+  let start = 0
+  for (let i = 0; i < pathValue.length; i += 1) {
+    if (pathValue[i] !== ":") continue
+    const isDriveColon =
+      i === start + 1 &&
+      /[A-Za-z]/.test(pathValue[start] ?? "") &&
+      (pathValue[i + 1] === "\\" || pathValue[i + 1] === "/")
+    if (isDriveColon) continue
+    segments.push(pathValue.slice(start, i))
+    start = i + 1
+  }
+  segments.push(pathValue.slice(start))
+  return segments
+}
+
 async function resolveExecutable(search: AtomicExecutableSearch, command: "atomic" | "git") {
   if (search.binaryPath !== undefined) {
     return (await isExecutableFile(search.binaryPath)) ? search.binaryPath : undefined
@@ -68,11 +87,10 @@ async function resolveExecutable(search: AtomicExecutableSearch, command: "atomi
   const cwd = (await canonicalPath(search.cwd)) ?? search.cwd
   const repositoryRoot = await findRepositoryRoot(cwd)
   const untrusted = (path: string): boolean => isWithin(repositoryRoot, path) || isWithin(cwd, path)
-  const delimiter = search.platform === "win32" ? ";" : ":"
   const name = command === "atomic" ? (search.name ?? "atomic") : command
   const fileName = search.platform === "win32" ? `${name}.exe` : name
 
-  for (const segment of (search.pathValue ?? "").split(delimiter)) {
+  for (const segment of splitPath(search.pathValue ?? "", search.platform)) {
     if (segment.length === 0 || !isAbsolute(segment)) continue
     const directory = await canonicalPath(segment)
     if (directory === undefined || untrusted(directory)) continue

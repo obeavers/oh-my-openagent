@@ -160,7 +160,8 @@ export async function fileProjection(root: string, paths: readonly string[]) {
       const mode = info.mode & 0o111
       // A tracked link is content: record its target text and never follow it out of the root.
       if (info.isSymbolicLink()) {
-        result.set(name, `symlink:${await readlink(path)}`)
+        const target = await readlink(path)
+        result.set(name, `symlink:${process.platform === "win32" ? target.replaceAll("\\", "/") : target}`)
       } else if (info.isDirectory()) {
         result.set(name, `directory:${mode}`)
       } else if (info.isFile()) {

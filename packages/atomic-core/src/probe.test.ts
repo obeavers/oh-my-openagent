@@ -25,7 +25,7 @@ function makeExecutable(directory: string, name = "atomic"): string {
 }
 
 function layout() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "atomic-core-probe-")))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "atomic-core-probe-")))
   tempDirs.push(root)
   const repository = join(root, "repo")
   mkdirSync(join(repository, ".git"), { recursive: true })

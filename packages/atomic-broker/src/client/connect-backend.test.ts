@@ -346,7 +346,7 @@ test("given direct mode in a sandbox checkout when stopping recording then recor
         }),
         authorized: true,
       },
-      platform: process.platform,
+      platform: "darwin",
       spawn: async ({ args, cwd }) => {
         if (args[0] === "--version" || args[0] === "version")
           return { kind: "exited", exitCode: 0, stdout: "atomic 0.22.1\n", stderr: "" }

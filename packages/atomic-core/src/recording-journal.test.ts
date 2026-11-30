@@ -74,7 +74,7 @@ test("restart never replays an uncertain head and replays its followers in order
       journal.close()
     }
   } finally {
-    await rm(cwd, { recursive: true, force: true })
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   }
 })
 

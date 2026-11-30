@@ -29,7 +29,7 @@ export const exited = (stdout: string, exitCode = 0, stderr = ""): AtomicSpawnOu
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
 export function temporaryRoot(prefix: string): string {
-  return realpathSync(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), prefix)))
+  return realpathSync.native(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), prefix)))
 }
 
 export function replayCli(override?: (request: AtomicSpawnRequest) => AtomicSpawnOutcome | undefined) {

@@ -43,10 +43,9 @@ export async function listenBroker(input: {
         onFlushed?.()
         return
       }
-      const flushed = socket.write(encodeJsonLine(v), () => {
-        onFlushed?.()
-      })
-      if (!flushed && !pausedForWrite) {
+      const line = encodeJsonLine(v)
+      const flushed = onFlushed ? socket.write(line, () => onFlushed()) : socket.write(line)
+      if (!flushed && socket.writableNeedDrain && socket.writableLength >= socket.writableHighWaterMark && !pausedForWrite) {
         pausedForWrite = true
         socket.pause()
         socket.once("drain", () => {

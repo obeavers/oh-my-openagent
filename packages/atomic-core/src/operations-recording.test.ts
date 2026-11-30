@@ -80,7 +80,7 @@ test.each(["recorded-session", "different-session"])(
       journal.close()
       if (previous === undefined) delete process.env.XDG_STATE_HOME
       else process.env.XDG_STATE_HOME = previous
-      await rm(directory, { recursive: true, force: true })
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
     }
   },
 )

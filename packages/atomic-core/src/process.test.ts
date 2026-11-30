@@ -123,6 +123,7 @@ describe("spawnAtomicProcess", () => {
   })
 
   test("#given a child ignoring SIGTERM #when aborted #then termination escalates to SIGKILL before resolving", async () => {
+    if (process.platform === "win32") return
     // given
     const dir = makeTempDir("atomic-core-abort-")
     // The child announces readiness through a FIFO, so the abort follows the exact moment its handler exists.
