@@ -29,6 +29,11 @@ export class ConnectionLost extends AtomicError {
   }
 }
 type Pending = { receive: (reply: z.infer<typeof Reply>) => void; lost: () => void }
+type QueuedWrite = {
+  readonly frame: string
+  readonly onStart?: () => void
+  readonly onDone?: (err?: Error | null) => void
+}
 const cancelled = (operation: string) => new AtomicError("cancelled", { operation, sideEffectsPossible: false })
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined, operation: string): Promise<T> {
   if (!signal) return work
@@ -39,7 +44,14 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined, oper
   })
 }
 export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise<void>) {
-  let active: Promise<{ socket: Socket; token: string; pending: Map<number, Pending> }> | undefined
+  let active:
+    | Promise<{
+        socket: Socket
+        token: string
+        pending: Map<number, Pending>
+        enqueueWrite: (entry: QueuedWrite) => void
+      }>
+    | undefined
   let socket: Socket | undefined,
     nextId = 0,
     closed = false
@@ -55,6 +67,56 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
       const current = new Socket()
       socket = current
       const pending = new Map<number, Pending>()
+      const writeQueue: QueuedWrite[] = []
+      let writeScheduled = false,
+        writing = false,
+        flushTimer: ReturnType<typeof setTimeout> | undefined
+      // Bun 1.4.4 on Windows named pipes stalls if a write() is chained inside a
+      // write callback (oven-sh/bun#49310), so defer queued flushes to a timer turn.
+      const scheduleFlush = () => {
+        if (writing || writeScheduled || writeQueue.length === 0 || current.destroyed) return
+        writeScheduled = true
+        if (process.platform === "win32") {
+          flushTimer = setTimeout(() => {
+            flushTimer = undefined
+            flushWrites()
+          }, 0)
+          flushTimer.unref?.()
+        } else {
+          queueMicrotask(flushWrites)
+        }
+      }
+      const flushWrites = () => {
+        writeScheduled = false
+        if (writing || writeQueue.length === 0) return
+        if (current.destroyed || !current.writable || current.writableEnded) {
+          const closedError = new Error("socket closed")
+          for (const item of writeQueue.splice(0)) item.onDone?.(closedError)
+          return
+        }
+        const batch = writeQueue.splice(0)
+        const payload = batch.length === 1 && batch[0] ? batch[0].frame : batch.map((item) => item.frame).join("")
+        writing = true
+        try {
+          current.write(payload, (err) => {
+            writing = false
+            for (const item of batch) item.onDone?.(err)
+            scheduleFlush()
+          })
+          if (!current.destroyed) {
+            for (const item of batch) item.onStart?.()
+          }
+        } catch (err) {
+          writing = false
+          const failure = err instanceof Error ? err : new Error(String(err))
+          for (const item of batch) item.onDone?.(failure)
+          current.destroy()
+        }
+      }
+      const enqueueWrite = (entry: QueuedWrite) => {
+        writeQueue.push(entry)
+        scheduleFlush()
+      }
       const decoder = createLineDecoder(
         (raw) => {
           const reply = Reply.safeParse(raw)
@@ -75,6 +137,12 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
           active = undefined
           socket = undefined
         }
+        if (flushTimer !== undefined) {
+          clearTimeout(flushTimer)
+          flushTimer = undefined
+        }
+        writeScheduled = false
+        writeQueue.length = 0
         for (const p of pending.values()) p.lost()
       })
       await new Promise<void>((resolve, reject) => {
@@ -97,7 +165,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
         current.once("close", end)
         current.connect(paths.socket)
       })
-      return { socket: current, pending, token }
+      return { socket: current, pending, token, enqueueWrite }
     }
     const candidate = open()
     active = candidate
@@ -123,7 +191,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
         throw new ConnectionLost(method, false, mutation)
       }
       if (signal?.aborted) throw cancelled(method)
-      const { socket: current, pending, token } = connection
+      const { socket: current, pending, token, enqueueWrite } = connection
       if (current.destroyed || !current.writable || current.writableEnded) {
         current.destroy()
         throw new ConnectionLost(method, false, mutation)
@@ -135,7 +203,6 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
         throw new AtomicError("invalid_input", { operation: "broker frame", sideEffectsPossible: false })
       return new Promise((resolve, reject) => {
         let written = false
-        let writeSettled = false
         const cleanup = () => {
           clearTimeout(timer)
           pending.delete(id)
@@ -144,7 +211,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
         const cancel = () => {
           cleanup()
           if (!current.destroyed && current.writable && !current.writableEnded)
-            current.write(encodeJsonLine({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id, _omo } }))
+            enqueueWrite({ frame: encodeJsonLine({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id, _omo } }) })
           reject(
             new AtomicError(signal?.aborted ? "cancelled" : "timeout", {
               operation: method,
@@ -179,9 +246,12 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
             } else resolve(reply.result)
           },
         })
-        try {
-          current.write(frame, (err) => {
-            writeSettled = true
+        enqueueWrite({
+          frame,
+          onStart: () => {
+            written = true
+          },
+          onDone: (err) => {
             if (!err) return
             const code = err instanceof Error && "code" in err ? Reflect.get(err, "code") : undefined
             if (
@@ -193,12 +263,8 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
               written = false
             }
             current.destroy()
-          })
-          if (!current.destroyed) written = true
-        } catch {
-          if (!writeSettled) written = false
-          pending.get(id)?.lost()
-        }
+          },
+        })
       })
     },
     close() {

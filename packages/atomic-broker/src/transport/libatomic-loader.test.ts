@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 function runtime(manifest: Record<string, unknown> | string | undefined, library: Uint8Array | undefined) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "libatomic-loader-")))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "libatomic-loader-")))
   roots.push(root)
   writeFileSync(join(root, "atomic"), "", { mode: 0o700 })
   if (library !== undefined) writeFileSync(join(root, "libatomic.dylib"), library)
@@ -60,7 +60,7 @@ describe("libatomic location", () => {
   test("#given a runtime directory with a matching manifest #when located through a command symlink #then the library next to the real executable is found", async () => {
     // given
     const root = runtime({}, LIBRARY)
-    const bin = realpathSync(mkdtempSync(join(tmpdir(), "libatomic-bin-")))
+    const bin = realpathSync.native(mkdtempSync(join(tmpdir(), "libatomic-bin-")))
     roots.push(bin)
     symlinkSync(join(root, "atomic"), join(bin, "atomic"))
 
@@ -78,7 +78,7 @@ describe("libatomic location", () => {
   test("#given a symlinked library inside the runtime directory #when located #then it is rejected as unavailable", async () => {
     // given
     const root = runtime({}, undefined)
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), "libatomic-outside-")))
+    const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "libatomic-outside-")))
     roots.push(outside)
     const target = join(outside, "libatomic.dylib")
     writeFileSync(target, LIBRARY)

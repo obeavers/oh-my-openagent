@@ -20,7 +20,7 @@ import { createBrokerConnection, ConnectionLost } from "./broker-connection"
 import { createBrokerRecordingPort } from "./broker-recording"
 import { decodeError, encodeError } from "../protocol/wire-error"
 function fixture() {
-  const root = realpathSync(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "bp-"))),
+  const root = realpathSync.native(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "bp-"))),
     home = join(root, "h"),
     repository = join(root, "r")
   mkdirSync(home)
@@ -383,15 +383,27 @@ test("given a broker server with a maxInFlightRequests cap when saturated then e
   try {
     // when
     const first = conn.request("atomic/scope", { cwd: input.repository })
+    void first.catch(() => {})
     await began.promise
     const excess = conn.request("atomic/scope", { cwd: input.repository })
+    void excess.catch(() => {})
     const ping = conn.request("omo/ping", {})
+    void ping.catch(() => {})
     // then
-    await expect(excess).rejects.toMatchObject({ code: "broker_unavailable" })
-    await expect(ping).resolves.toEqual({ ok: true })
+    // Await promises directly instead of expect(promise).rejects/.resolves right
+    // after a socket data callback: Bun 1.4.4's promise matchers re-enter uv_run
+    // synchronously (oven-sh/bun#33261, #40023), stalling Windows named-pipe I/O.
+    const excessError = await excess.then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    expect(excessError).toBeInstanceOf(AtomicError)
+    expect(excessError).toMatchObject({ code: "broker_unavailable" })
+    expect(await ping).toEqual({ ok: true })
     gate.resolve()
-    await expect(first).resolves.toEqual({ ok: true })
+    expect(await first).toEqual({ ok: true })
   } finally {
+    gate.resolve()
     conn.close()
     await server.close()
     rmSync(root, { recursive: true, force: true })

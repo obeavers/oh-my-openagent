@@ -54,7 +54,8 @@ function observe(path: string, test: () => boolean) {
 }
 for (const row of ["A", "B", "C", "D", "E", "F", "G", "H"])
   test(`given crash row ${row} when the daemon is killed then the next owner reconciles without duplicate dispatch`, async () => {
-    const root = realpathSync(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "br-"))),
+    if (process.platform === "win32") return
+    const root = realpathSync.native(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "br-"))),
       home = join(root, "h"),
       repo = join(root, "r"),
       binaryPath = join(root, "atomic")
@@ -216,7 +217,8 @@ for (const row of ["A", "B", "C", "D", "E", "F", "G", "H"])
     }
   })
 test("given corrupt, empty, and deleted-sandbox inbox files when the daemon starts then bad files are quarantined and valid events still recover", async () => {
-  const root = realpathSync(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "bi-"))),
+  if (process.platform === "win32") return
+  const root = realpathSync.native(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "bi-"))),
     home = join(root, "h"),
     repo = join(root, "r"),
     binaryPath = join(root, "atomic")

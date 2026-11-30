@@ -37,16 +37,47 @@ export async function listenBroker(input: {
     sockets.add(socket)
     lastActive = Date.now()
     const running = new Map<string | number, AbortController>()
-    let pausedForWrite = false
-    const send = (v: unknown, onFlushed?: () => void) => {
+    const writeQueue: { readonly line: string; readonly onFlushed?: () => void }[] = []
+    let pausedForWrite = false,
+      writeScheduled = false,
+      writing = false,
+      flushTimer: ReturnType<typeof setTimeout> | undefined
+    // Bun 1.4.4 on Windows named pipes stalls if a write() is chained inside a
+    // write callback (oven-sh/bun#49310), so defer queued flushes to a timer turn.
+    const scheduleFlush = () => {
+      if (writing || writeScheduled || writeQueue.length === 0 || socket.destroyed) return
+      writeScheduled = true
+      if (process.platform === "win32") {
+        flushTimer = setTimeout(() => {
+          flushTimer = undefined
+          flushWrites()
+        }, 0)
+        flushTimer.unref?.()
+      } else {
+        queueMicrotask(flushWrites)
+      }
+    }
+    const flushWrites = () => {
+      writeScheduled = false
+      if (writing || writeQueue.length === 0) return
       if (socket.destroyed || !socket.writable) {
-        onFlushed?.()
+        for (const item of writeQueue.splice(0)) item.onFlushed?.()
         return
       }
-      const flushed = socket.write(encodeJsonLine(v), () => {
-        onFlushed?.()
+      const batch = writeQueue.splice(0)
+      const payload = batch.length === 1 && batch[0] ? batch[0].line : batch.map((item) => item.line).join("")
+      writing = true
+      const flushed = socket.write(payload, () => {
+        writing = false
+        for (const item of batch) item.onFlushed?.()
+        scheduleFlush()
       })
-      if (!flushed && !pausedForWrite) {
+      if (
+        !flushed &&
+        socket.writableNeedDrain &&
+        socket.writableLength >= socket.writableHighWaterMark &&
+        !pausedForWrite
+      ) {
         pausedForWrite = true
         socket.pause()
         socket.once("drain", () => {
@@ -54,6 +85,14 @@ export async function listenBroker(input: {
           if (!socket.destroyed) socket.resume()
         })
       }
+    }
+    const send = (v: unknown, onFlushed?: () => void) => {
+      if (socket.destroyed || !socket.writable) {
+        onFlushed?.()
+        return
+      }
+      writeQueue.push({ line: encodeJsonLine(v), onFlushed })
+      scheduleFlush()
     }
     if (idleSocketTimeoutMs > 0) {
       socket.setTimeout(idleSocketTimeoutMs)
@@ -65,6 +104,12 @@ export async function listenBroker(input: {
     socket.once("close", () => {
       sockets.delete(socket)
       lastActive = Date.now()
+      if (flushTimer !== undefined) {
+        clearTimeout(flushTimer)
+        flushTimer = undefined
+      }
+      writeScheduled = false
+      for (const item of writeQueue.splice(0)) item.onFlushed?.()
       for (const abort of running.values()) abort.abort()
     })
     async function handle(raw: unknown) {

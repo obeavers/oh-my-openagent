@@ -70,6 +70,13 @@ function absent(error: unknown) {
   return error instanceof Error && "code" in error && error.code === "ENOENT"
 }
 
+function finalizeStatement(statement: unknown) {
+  if (statement && typeof statement === "object" && "finalize" in statement) {
+    const finalize = Reflect.get(statement, "finalize")
+    if (typeof finalize === "function") finalize.call(statement)
+  }
+}
+
 export async function openAtomicRecordingJournal(path: string, legacy: string | null = dirname(path)) {
   await mkdir(dirname(path), { mode: 0o700, recursive: true })
   try {
@@ -79,6 +86,16 @@ export async function openAtomicRecordingJournal(path: string, legacy: string | 
     if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error
   }
   const db = await openAtomicDatabase(path)
+  const statements: unknown[] = []
+  const prepare = (sql: string) => {
+    const statement = db.prepare(sql)
+    statements.push(statement)
+    return statement
+  }
+  const closeAll = () => {
+    for (const statement of statements.splice(0)) finalizeStatement(statement)
+    db.close()
+  }
   try {
     db.exec(`
       PRAGMA busy_timeout = 100;
@@ -91,13 +108,13 @@ export async function openAtomicRecordingJournal(path: string, legacy: string | 
       CREATE INDEX IF NOT EXISTS lane ON pending (repository, session, id);
       CREATE TABLE IF NOT EXISTS imported (path TEXT PRIMARY KEY);
     `)
-    const add = db.prepare("INSERT INTO pending(repository, session, state, data) VALUES (?, ?, ?, ?)")
+    const add = prepare("INSERT INTO pending(repository, session, state, data) VALUES (?, ?, ?, ?)")
     const append = (entry: AtomicPendingRecording) =>
       Number(
         add.run(entry.session.repository, entry.session.sessionId, entry.state, JSON.stringify(entry)).lastInsertRowid,
       )
-    const seen = db.prepare("SELECT path FROM imported WHERE path = ?")
-    const remember = db.prepare("INSERT INTO imported VALUES (?)")
+    const seen = prepare("SELECT path FROM imported WHERE path = ?")
+    const remember = prepare("INSERT INTO imported VALUES (?)")
     const files =
       legacy === null
         ? []
@@ -128,23 +145,20 @@ export async function openAtomicRecordingJournal(path: string, legacy: string | 
         throw error
       }
     }
-    const get = db.prepare("SELECT id, state, data, owner FROM pending WHERE id = ?")
-    const claim = db.prepare(`
+    const list = prepare("SELECT id, state, data, owner FROM pending WHERE repository = ? ORDER BY id")
+    const get = prepare("SELECT id, state, data, owner FROM pending WHERE id = ?")
+    const claim = prepare(`
       UPDATE pending SET state = 'in_flight', owner = ? WHERE id = ? AND state = 'queued'
       AND id = (SELECT MIN(head.id) FROM pending head WHERE head.repository = pending.repository AND head.session = pending.session)
     `)
-    const done = db.prepare("DELETE FROM pending WHERE id = ? AND state = 'in_flight'")
-    const requeue = db.prepare("UPDATE pending SET state = 'queued', owner = NULL WHERE id = ? AND owner = ?")
-    const release = db.prepare("UPDATE pending SET owner = NULL WHERE id = ? AND owner = ?")
-    const owner = db.prepare("SELECT owner FROM pending WHERE id = ? AND state = 'in_flight'")
-    const discard = db.prepare("DELETE FROM pending WHERE id = ? AND state = 'in_flight' AND owner IS ?")
+    const done = prepare("DELETE FROM pending WHERE id = ? AND state = 'in_flight'")
+    const requeue = prepare("UPDATE pending SET state = 'queued', owner = NULL WHERE id = ? AND owner = ?")
+    const release = prepare("UPDATE pending SET owner = NULL WHERE id = ? AND owner = ?")
+    const owner = prepare("SELECT owner FROM pending WHERE id = ? AND state = 'in_flight'")
+    const discard = prepare("DELETE FROM pending WHERE id = ? AND state = 'in_flight' AND owner IS ?")
     const journal = {
       append,
-      entries: (repository: string) =>
-        db
-          .prepare("SELECT id, state, data, owner FROM pending WHERE repository = ? ORDER BY id")
-          .all(repository)
-          .map(decode),
+      entries: (repository: string) => list.all(repository).map(decode),
       claim(id: number) {
         if (claim.run(process.pid, id).changes === 1) return "claimed"
         return get.get(id) == null ? "acknowledged" : "blocked"
@@ -168,12 +182,12 @@ export async function openAtomicRecordingJournal(path: string, legacy: string | 
         return discard.run(id, row.owner).changes === 1
       },
       close() {
-        db.close()
+        closeAll()
       },
     } satisfies AtomicRecordingJournal & { resolve(id: number): Promise<boolean>; close(): void }
     return journal
   } catch (error) {
-    db.close()
+    closeAll()
     throw new AtomicError("operation_indeterminate", {
       operation: "recording journal",
       sideEffectsPossible: false,
@@ -189,12 +203,11 @@ export async function inspectAtomicRecordingJournal(path: string, repository: st
   })
   if (info === undefined) return []
   const db = await openAtomicDatabase(path, true)
+  const statement = db.prepare("SELECT id, state, data, owner FROM pending WHERE repository = ? ORDER BY id")
   try {
-    return db
-      .prepare("SELECT id, state, data, owner FROM pending WHERE repository = ? ORDER BY id")
-      .all(repository)
-      .map(decode)
+    return statement.all(repository).map(decode)
   } finally {
+    finalizeStatement(statement)
     db.close()
   }
 }

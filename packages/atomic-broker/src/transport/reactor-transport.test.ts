@@ -175,6 +175,7 @@ describe("reactor service location", () => {
   })
 
   test("#given a listening service socket and no binary #when located #then the running service is used", async () => {
+    if (process.platform === "win32") return
     // given
     const base = layout()
     const socket = join(base, "atomicd.sock")

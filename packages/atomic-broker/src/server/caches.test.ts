@@ -18,7 +18,7 @@ afterEach(() => {
 const fixture = (name: string) =>
   readFileSync(join(import.meta.dirname, "../../../atomic-core/src/__fixtures__/0.22.1", name), "utf8")
 function setup() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "caches-")))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "caches-")))
   roots.push(root)
   const status = JSON.parse(fixture("status-json.txt"))
   status.repository_root = root

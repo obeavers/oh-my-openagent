@@ -97,7 +97,7 @@ test.each([
 
 test("#given a path a directive cannot quote #when the lead is updated #then nothing is written", async () => {
   // given
-  const h = await harness(['quote"name.txt'], "\n")
+  const h = await harness(["brace{name}.txt"], "\n")
 
   // when
   const update = updateRunLead(h.client, h.store, "r1")
