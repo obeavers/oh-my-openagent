@@ -9,6 +9,8 @@ import {
   existsSync,
   statSync,
 } from "node:fs"
+import { createServer, type Server } from "node:net"
+import { once } from "node:events"
 import { dirname, join } from "node:path"
 import { tmpdir } from "node:os"
 import { afterEach, describe, it, expect } from "bun:test"
@@ -115,6 +117,55 @@ describe("private daemon state", () => {
       expect(lease.token).not.toBe("old-token")
     } finally {
       lease.lock.release()
+    }
+  })
+  it("given a socket orphaned by a killed daemon without an owner file when taking the lease then it is removed and the endpoint can listen", async () => {
+    if (process.platform === "win32") return
+    // given
+    const paths = tempPaths()
+    mkdirSync(dirname(paths.socket), { recursive: true })
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `require("node:net").createServer().listen(${JSON.stringify(paths.socket)}, () => process.kill(process.pid, "SIGKILL"))`,
+      ],
+      { stdout: "ignore", stderr: "ignore" },
+    )
+    await child.exited
+    expect(lstatSync(paths.socket).isSocket()).toBe(true)
+    expect(existsSync(paths.owner)).toBe(false)
+    // when
+    const lease = await acquireStartupLease(paths, async () => null)
+    // then
+    try {
+      expect(existsSync(paths.socket)).toBe(false)
+      const server: Server = createServer()
+      const listening = once(server, "listening")
+      server.listen(paths.socket)
+      await listening
+      server.close()
+    } finally {
+      lease.lock.release()
+    }
+  })
+  it("given a live listener on the socket without an owner file when taking the lease then startup defers and keeps it", async () => {
+    if (process.platform === "win32") return
+    // given
+    const paths = tempPaths()
+    mkdirSync(dirname(paths.socket), { recursive: true })
+    const server = createServer()
+    const listening = once(server, "listening")
+    server.listen(paths.socket)
+    await listening
+    try {
+      // when
+      const lease = acquireStartupLease(paths, async () => null)
+      // then
+      await expect(lease).rejects.toMatchObject({ code: "daemon_startup_deferred", reason: "orphan_socket_live" })
+      expect(lstatSync(paths.socket).isSocket()).toBe(true)
+    } finally {
+      server.close()
     }
   })
   it("given a symlink when securing the socket directory then it is refused", () => {

@@ -29,6 +29,15 @@ export class ConnectionLost extends AtomicError {
   }
 }
 type Pending = { receive: (reply: z.infer<typeof Reply>) => void; lost: () => void }
+const cancelled = (operation: string) => new AtomicError("cancelled", { operation, sideEffectsPossible: false })
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined, operation: string): Promise<T> {
+  if (!signal) return work
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(cancelled(operation))
+    signal.addEventListener("abort", abort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort))
+  })
+}
 export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise<void>) {
   let active: Promise<{ socket: Socket; token: string; pending: Map<number, Pending> }> | undefined
   let socket: Socket | undefined,
@@ -100,14 +109,15 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
       options: { timeoutMs?: number; signal?: AbortSignal; mutation?: boolean } = {},
     ): Promise<unknown> {
       const { signal, mutation = false } = options
-      if (signal?.aborted) throw new AtomicError("cancelled", { operation: method, sideEffectsPossible: false })
+      if (signal?.aborted) throw cancelled(method)
       let connection: Awaited<ReturnType<typeof connect>>
       try {
-        connection = await connect()
+        connection = await untilAborted(connect(), signal, method)
       } catch {
+        if (signal?.aborted) throw cancelled(method)
         throw new ConnectionLost(method, false, mutation)
       }
-      if (signal?.aborted) throw new AtomicError("cancelled", { operation: method, sideEffectsPossible: false })
+      if (signal?.aborted) throw cancelled(method)
       const { socket: current, pending, token } = connection
       if (current.destroyed) throw new ConnectionLost(method, false, mutation)
       const id = ++nextId,

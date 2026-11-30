@@ -3,6 +3,7 @@ import { existsSync, lstatSync, readFileSync, statSync, unlinkSync } from "node:
 import { dirname } from "node:path"
 
 import { tryAcquireLock, type LockHandle, isProcessAlive, unlinkQuietly } from "./file-lock.ts"
+import { removeDeadSocket } from "./dead-socket.ts"
 import { readAuthToken, readOrCreateAuthToken, rotateAuthToken } from "./auth-envelope.ts"
 import { ensurePrivateDirectory, writePrivateFile } from "./private-files.ts"
 import type { DaemonEndpointPaths } from "./endpoint-paths.ts"
@@ -132,7 +133,11 @@ async function validateExistingOwner(
   let token = readOrCreateAuthToken(paths)
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const owner = readDaemonOwner(paths)
-    if (!owner) return token
+    if (!owner) {
+      if ((await removeDeadSocket(paths.socket)) === "live")
+        throw new DaemonStartupDeferredError("orphan_socket_live", paths.label)
+      return token
+    }
     const ping = await pingOwner(token)
     if (ping && owner.nonce === ping.nonce && sameEndpoint(owner.endpoint, ping.endpoint)) {
       throw new DaemonAlreadyRunningError(`${paths.label} already running`)

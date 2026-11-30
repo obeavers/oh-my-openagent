@@ -44,6 +44,19 @@ const locate = (root: string, executable = join(root, "atomic")) =>
   locateLibatomic({ executable, version: "0.22.1", host: HOST })
 
 describe("libatomic location", () => {
+  test("#given a runtime that reports no Node-API version #when located #then it is unavailable instead of passing the version gate", async () => {
+    // given
+    const root = runtime({}, LIBRARY)
+    const host = { ...HOST, nodeApiVersion: Number(undefined) }
+
+    // when
+    const located = await locateLibatomic({ executable: join(root, "atomic"), version: "0.22.1", host })
+
+    // then
+    expect(located.kind).toBe("unavailable")
+    expect(located.kind === "unavailable" && located.reason).toContain("libatomic needs Node-API 8")
+  })
+
   test("#given a runtime directory with a matching manifest #when located through a command symlink #then the library next to the real executable is found", async () => {
     // given
     const root = runtime({}, LIBRARY)

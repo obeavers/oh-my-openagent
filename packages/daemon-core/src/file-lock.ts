@@ -1,5 +1,8 @@
-import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
+
+const UNREADABLE_LOCK_GRACE_MS = 5_000
 
 export interface LockHandle {
   release(): void
@@ -17,41 +20,89 @@ export function isProcessAlive(pid: number): boolean {
 }
 
 export function readLockPid(lockPath: string): number | null {
-  try {
-    const pid = Number.parseInt(readFileSync(lockPath, "utf8").trim(), 10)
-    return Number.isInteger(pid) ? pid : null
-  } catch {
-    return null
-  }
+  const content = readQuietly(lockPath)
+  return content === null ? null : parsePid(content)
 }
 
 export function tryAcquireLock(lockPath: string, ownerPid: number = process.pid): LockHandle | null {
   mkdirSync(dirname(lockPath), { recursive: true })
+  const content = `${ownerPid}\n${randomUUID()}\n`
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const handle = writeLockFile(lockPath, ownerPid)
-    if (handle) return handle
-    if (!reapStaleLock(lockPath)) return null
+    if (publishLockFile(lockPath, content)) return { release: () => releaseOwnLock(lockPath, content) }
+    if (!reclaimStaleLock(lockPath)) return null
   }
   return null
 }
 
-function writeLockFile(lockPath: string, ownerPid: number): LockHandle | null {
+function publishLockFile(lockPath: string, content: string): boolean {
+  const staging = `${lockPath}.${process.pid}.${randomUUID()}.tmp`
+  writeFileSync(staging, content, { mode: 0o600, flag: "wx" })
   try {
-    const fd = openSync(lockPath, "wx", 0o600)
-    writeSync(fd, `${ownerPid}\n`)
-    closeSync(fd)
-    return { release: () => unlinkQuietly(lockPath) }
+    linkSync(staging, lockPath)
+    return true
   } catch (error) {
-    if (errorCode(error) === "EEXIST") return null
+    if (errorCode(error) === "EEXIST") return false
+    throw error
+  } finally {
+    unlinkQuietly(staging)
+  }
+}
+
+/**
+ * Two processes can both judge one lock stale. Each moves the lock to its own tombstone, and only the one
+ * whose tombstone still holds the judged content deletes it; the other restores the live lock it moved.
+ */
+function reclaimStaleLock(lockPath: string): boolean {
+  const judged = readQuietly(lockPath)
+  if (judged === null) return true
+  const pid = parsePid(judged)
+  if (pid === null ? !unreadableLockExpired(lockPath) : isProcessAlive(pid)) return false
+  const tombstone = `${lockPath}.stale-${process.pid}-${randomUUID()}`
+  try {
+    renameSync(lockPath, tombstone)
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return true
+    throw error
+  }
+  if (readQuietly(tombstone) === judged) {
+    unlinkQuietly(tombstone)
+    return true
+  }
+  try {
+    linkSync(tombstone, lockPath)
+  } catch (error) {
+    if (errorCode(error) !== "EEXIST") throw error
+  } finally {
+    unlinkQuietly(tombstone)
+  }
+  return false
+}
+
+function releaseOwnLock(lockPath: string, content: string): void {
+  if (readQuietly(lockPath) === content) unlinkQuietly(lockPath)
+}
+
+function unreadableLockExpired(lockPath: string): boolean {
+  try {
+    return Date.now() - statSync(lockPath).mtimeMs >= UNREADABLE_LOCK_GRACE_MS
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return true
     throw error
   }
 }
 
-function reapStaleLock(lockPath: string): boolean {
-  const pid = readLockPid(lockPath)
-  if (pid !== null && isProcessAlive(pid)) return false
-  unlinkQuietly(lockPath)
-  return true
+function parsePid(content: string): number | null {
+  const pid = Number.parseInt(content.trim(), 10)
+  return Number.isInteger(pid) ? pid : null
+}
+
+function readQuietly(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8")
+  } catch (error) {
+    if (error instanceof Error) return null
+    throw error
+  }
 }
 
 export function unlinkQuietly(path: string): void {
