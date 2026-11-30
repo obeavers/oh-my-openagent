@@ -59,7 +59,7 @@ describe("boulder write-state intent mirror", () => {
     expect(writeBoulderState(dir, updated)).toBe(true)
     const afterUpdate = readBoulderState(dir)
 
-    const { intent_id: _clearedIntent, ...cleared } = updated
+    const cleared = { ...updated, intent_id: undefined }
     expect(writeBoulderState(dir, cleared)).toBe(true)
     const afterClear = readBoulderState(dir)
 
@@ -71,6 +71,41 @@ describe("boulder write-state intent mirror", () => {
     const clearedWorkId = afterClear?.active_work_id
     expect(afterClear?.intent_id).toBeUndefined()
     expect(clearedWorkId ? afterClear?.works?.[clearedWorkId]?.intent_id : undefined).toBeUndefined()
+  })
+
+  test("writeBoulderState preserves active work intent_id when top-level intent_id is omitted", () => {
+    // given
+    const dir = makeDir()
+    const startedAt = new Date().toISOString()
+
+    // when
+    expect(
+      writeBoulderState(dir, {
+        schema_version: 2,
+        active_work_id: "work-only-intent",
+        active_plan: ".omo/plans/work-only.md",
+        plan_name: "work-only",
+        status: "active",
+        started_at: startedAt,
+        session_ids: ["opencode:ses_1"],
+        works: {
+          "work-only-intent": {
+            work_id: "work-only-intent",
+            active_plan: ".omo/plans/work-only.md",
+            plan_name: "work-only",
+            status: "active",
+            started_at: startedAt,
+            session_ids: ["opencode:ses_1"],
+            intent_id: "PROJ::atlas::1",
+          },
+        },
+      }),
+    ).toBe(true)
+    const reloaded = readBoulderState(dir)
+
+    // then
+    expect(reloaded?.intent_id).toBe("PROJ::atlas::1")
+    expect(reloaded?.works?.["work-only-intent"]?.intent_id).toBe("PROJ::atlas::1")
   })
 
   test("writeBoulderState writes atomically without leaving temp files and preserves previous state on failure", () => {

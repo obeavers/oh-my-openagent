@@ -22,12 +22,19 @@ export function writeBoulderState(directory: string, state: BoulderState): boole
     if (stateToWrite.works && stateToWrite.active_work_id) {
       const activeWork = stateToWrite.works[stateToWrite.active_work_id]
       if (activeWork) {
+        const hasMirrorIntent = Object.prototype.hasOwnProperty.call(stateToWrite, "intent_id")
+        const resolvedIntentId = hasMirrorIntent ? stateToWrite.intent_id : activeWork.intent_id
+        if (resolvedIntentId) {
+          stateToWrite.intent_id = resolvedIntentId
+        } else {
+          delete stateToWrite.intent_id
+        }
         const { intent_id: _previousIntentId, ...restActiveWork } = activeWork
         stateToWrite.works = {
           ...stateToWrite.works,
           [stateToWrite.active_work_id]: {
             ...restActiveWork,
-            ...(stateToWrite.intent_id ? { intent_id: stateToWrite.intent_id } : {}),
+            ...(resolvedIntentId ? { intent_id: resolvedIntentId } : {}),
             active_plan: stateToWrite.active_plan,
             plan_name: stateToWrite.plan_name,
             status: stateToWrite.status,
