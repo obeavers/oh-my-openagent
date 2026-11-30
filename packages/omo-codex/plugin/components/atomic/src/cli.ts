@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { homedir } from "node:os"
 import { isAbsolute } from "node:path"
 import * as z from "zod"
 import {
@@ -7,12 +8,15 @@ import {
   AtomicError,
   atomicOperationInputs,
   atomicOperationMutates,
+  parseAtomicGitBridgeInput,
+  runAtomicGitBridge,
+  spawnAtomicProcess,
 } from "../../../../../atomic-core/src/index"
 import { isCliEntry } from "../../../scripts/entry-guard.mjs"
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
 import { executeAtomicTool, runAtomicHook } from "./runtime"
 import { runAtomicBrokerCli } from "../../../../../atomic-broker/src/index"
-import { codexBackendInvocation } from "./runtime-probe"
+import { codexAtomicEnvironment, codexBackendInvocation } from "./runtime-probe"
 import { recordManagedHook } from "./managed-recording"
 import { runWorkspace } from "./workspace-operation"
 import { completeLoopIntent, kickoffLoopIntent } from "./loop-intent"
@@ -169,8 +173,30 @@ export async function main(args: readonly string[]): Promise<void> {
     )
       throw invalidInput()
     const session = id.safeParse(sessionId)
+    if (!session.success) throw invalidInput()
+    if (name === "atomic_git_bridge") {
+      if (!supportsAtomicSqlite()) throw unsupportedNodeError()
+      const policy = readCodexAtomicPolicy()
+      if (!policy.authorized || !policy.settings.enabled || !policy.settings.git_bridge.enabled) {
+        throw new AtomicError("unauthorized", { operation: "atomic_git_bridge", sideEffectsPossible: false })
+      }
+      const parsed = parseAtomicGitBridgeInput(await readJson(inline))
+      const result = await runAtomicGitBridge(
+        {
+          cwd: process.cwd(),
+          home: homedir(),
+          policy: { settings: policy.settings, authorized: true },
+          environment: codexAtomicEnvironment(),
+          platform: process.platform,
+          spawn: spawnAtomicProcess,
+        },
+        parsed,
+      )
+      process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`)
+      return
+    }
     const entry = Object.entries(atomicOperationInputs).find(([key]) => key === name)
-    if (!session.success || !entry) throw invalidInput()
+    if (!entry) throw invalidInput()
     if (!supportsAtomicSqlite()) throw unsupportedNodeError()
     const [tool, schema] = entry
     const parsed = schema.safeParse(await readJson(inline))

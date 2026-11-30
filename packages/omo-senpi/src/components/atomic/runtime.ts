@@ -89,7 +89,18 @@ export async function registerAtomicRuntime(
   const ready = backend.probe
   if (ready.kind !== "ready") {
     await backend.close({ timeoutMs: 0 })
-    if (ready.kind === "unavailable") ctx.logger.warn("Atomic adapter unavailable", { code: ready.error.code })
+    if (ready.kind === "unavailable") {
+      ctx.logger.warn("Atomic adapter unavailable", {
+        code: ready.error.code,
+        ...(ready.error.code === "not_repository"
+          ? {
+              hint: settings.git_bridge.enabled
+                ? "Run `atomic init` or call `atomic_git_bridge` (`preview`, then `import` with `confirm: true`) to initialize Atomic in this repository."
+                : "Run `atomic init` in this repository to enable Atomic tools and recording.",
+            }
+          : {}),
+      })
+    }
     return
   }
   const { client, repositoryRoot } = ready

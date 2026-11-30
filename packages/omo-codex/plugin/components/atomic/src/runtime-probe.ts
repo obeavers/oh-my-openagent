@@ -93,7 +93,14 @@ export function codexBackendInvocation(connect: typeof connectAtomicBackend = co
 }
 export type CodexBackendInvocation = ReturnType<typeof codexBackendInvocation>
 
-export function codexRecordingState(policy: ResolvedOmoAtomicPolicy): "disabled" | "recording_owner_unknown" {
+export function codexRecordingState(
+  policy: ResolvedOmoAtomicPolicy,
+  hookInstalledAgents: readonly string[] = [],
+): "disabled" | "recording_owner_unknown" | "omo" {
+  if (!policy.settings.recording.enabled) return "disabled"
+  // Explicit owner="omo" opts an interactive Codex thread into broker recording
+  // whenever Atomic's native Codex hook is not also installed.
+  if (policy.settings.recording.owner === "omo" && !hookInstalledAgents.includes("codex")) return "omo"
   // A separate server's cwd inventory cannot see the calling thread's trusted session hooks.
-  return policy.settings.recording.enabled ? "recording_owner_unknown" : "disabled"
+  return "recording_owner_unknown"
 }

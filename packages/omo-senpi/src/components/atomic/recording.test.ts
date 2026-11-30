@@ -237,10 +237,27 @@ test("#given two active sessions in one host #when session A closes #then sessio
   // when: session B runs a turn with expanded mutating tool names and closes
   await pi.dispatch("before_agent_start", { trigger: "prompt", prompt: "apply patch" }, makeCtx("sess-b"))
   await pi.dispatch("message_start", { message: { role: "assistant" } }, ctxB)
-  await pi.dispatch("tool_execution_start", { toolName: "apply_patch", toolCallId: "tc-1", args: {} }, ctxB)
-  await pi.dispatch("tool_execution_end", { toolName: "apply_patch", toolCallId: "tc-1", isError: false }, ctxB)
+  await pi.dispatch(
+    "tool_execution_start",
+    { toolName: "apply_patch", toolCallId: "tc-1", args: { path: "a.ts" } },
+    ctxB,
+  )
+  await pi.dispatch(
+    "tool_execution_end",
+    {
+      toolName: "apply_patch",
+      toolCallId: "tc-1",
+      isError: false,
+      result: { content: [{ type: "text", text: "ok" }] },
+    },
+    ctxB,
+  )
   await pi.dispatch("tool_execution_start", { toolName: "multiedit", toolCallId: "tc-2", args: {} }, ctxB)
-  await pi.dispatch("tool_execution_end", { toolName: "multiedit", toolCallId: "tc-2", isError: false }, ctxB)
+  await pi.dispatch(
+    "tool_execution_end",
+    { toolName: "multiedit", toolCallId: "tc-2", isError: false, result: "x".repeat(9000) },
+    ctxB,
+  )
   await pi.dispatch("tool_execution_start", { toolName: "read", toolCallId: "tc-3", args: {} }, ctxB)
   await pi.dispatch("tool_execution_end", { toolName: "read", toolCallId: "tc-3", isError: false }, ctxB)
   await pi.dispatch("agent_settled", {}, ctxB)
@@ -267,6 +284,11 @@ test("#given two active sessions in one host #when session A closes #then sessio
     ["multiedit", true],
     ["read", false],
   ])
+  expect(afterTools[0]?.payload["tool_input"]).toEqual({ path: "a.ts" })
+  expect(afterTools[0]?.payload["tool_output"]).toBe("ok")
+  expect(typeof afterTools[1]?.payload["tool_output"]).toBe("string")
+  expect((afterTools[1]?.payload["tool_output"] as string).length).toBeLessThanOrEqual(8192)
+  expect((afterTools[1]?.payload["tool_output"] as string).endsWith("...[truncated]")).toBe(true)
   expect(beforeCloseCalls).toBe(1)
   expect(closeCalls).toBe(1)
 })

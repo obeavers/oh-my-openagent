@@ -120,7 +120,7 @@ export async function runAtomicHook(
     const state: SessionState = {
       cwd,
       repository: scope.repository,
-      recording: managedRecording ? "omo" : codexRecordingState(policy),
+      recording: managedRecording ? "omo" : codexRecordingState(policy, probe.hookInstalledAgents),
       ended: false,
       seen: sameRepository ? previous.seen : [],
       intent: sameRepository ? previous.intent : undefined,
