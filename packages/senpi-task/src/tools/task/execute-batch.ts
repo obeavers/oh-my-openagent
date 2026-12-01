@@ -1,5 +1,6 @@
 import type { AgentToolResult, AgentToolUpdateCallback } from "@code-yeongyu/senpi"
 
+import type { DagPromotion } from "../../dag/types"
 import type { StartResult, TaskManager } from "../../manager"
 import type { TaskRecord } from "../../state"
 import { failedStartDetail, itemError, startedDetail, type StartedResult } from "./batch-item-details"
@@ -32,6 +33,13 @@ type BatchItemOutput = {
   readonly continuation: boolean
 }
 
+export type AtomicBatchRun = {
+  readonly runId: string
+  readonly runView: string
+  readonly sessionId: string
+  readonly writingItemIndexes: ReadonlySet<number>
+}
+
 export type ExecuteBatchInput = ForegroundWaitOptions & {
   readonly manager: TaskManager
   readonly items: readonly ResolvedSpawnItem[]
@@ -39,8 +47,9 @@ export type ExecuteBatchInput = ForegroundWaitOptions & {
   readonly ctx: TaskToolContext
   readonly runInBackground: boolean
   readonly onUpdate?: AgentToolUpdateCallback<TaskToolDetails>
-  readonly startItem: (item: ResolvedSpawnItem) => Promise<StartResult>
+  readonly startItem: (item: ResolvedSpawnItem, index: number) => Promise<StartResult>
   readonly skillSummaryFor?: (item: ResolvedSpawnItem) => TaskSkillSummary | undefined
+  readonly atomicRun?: AtomicBatchRun
 }
 
 function result(text: string, details: TaskToolDetails): AgentToolResult<TaskToolDetails> {
@@ -53,9 +62,9 @@ function continuationFooter(taskId: string): string {
 
 async function startAll(input: ExecuteBatchInput): Promise<readonly BatchStart[]> {
   const starts: BatchStart[] = []
-  for (const item of input.items) {
+  for (const [index, item] of input.items.entries()) {
     try {
-      const start = await input.startItem(item)
+      const start = await input.startItem(item, index)
       const skills = input.skillSummaryFor?.(item)
       starts.push(
         start.kind === "started"
@@ -86,7 +95,10 @@ function backgroundText(starts: readonly BatchStart[], status: "running" | "erro
   return [`Batch ${status}.`, ...lines].join("\n")
 }
 
-function backgroundResult(starts: readonly BatchStart[]): AgentToolResult<TaskToolDetails> {
+async function backgroundResult(
+  input: ExecuteBatchInput,
+  starts: readonly BatchStart[],
+): Promise<AgentToolResult<TaskToolDetails>> {
   const live = starts.filter((start): start is LiveStart => start.kind === "started")
   const status = live.length > 0 ? "running" : "error"
   const taskId = live[0]?.result.task_id ?? ""
@@ -94,9 +106,27 @@ function backgroundResult(starts: readonly BatchStart[]): AgentToolResult<TaskTo
   const items = starts.map((start) =>
     start.kind === "started" ? startedDetail(start.item, start.result, start.skills) : start.detail,
   )
+  let atomicRun = input.atomicRun
+  if (atomicRun !== undefined) {
+    const activeRun = atomicRun
+    const anyWritingStarted = starts.some(
+      (start, index) => start.kind === "started" && activeRun.writingItemIndexes.has(index),
+    )
+    if (!anyWritingStarted) {
+      await input.manager.discardAtomicRun?.({
+        sessionId: atomicRun.sessionId,
+        runId: atomicRun.runId,
+        kind: "tasks",
+        preserveRunView: false,
+      })
+      atomicRun = undefined
+    }
+  }
+  const runNote =
+    atomicRun === undefined ? "" : `\n[atomic_run_view: ${atomicRun.runView} (run_id: ${atomicRun.runId})]`
   return result(
     appendMissingSkills(
-      backgroundText(starts, status),
+      `${backgroundText(starts, status)}${runNote}`,
       starts.map((start) => start.skills),
     ),
     {
@@ -106,6 +136,7 @@ function backgroundResult(starts: readonly BatchStart[]): AgentToolResult<TaskTo
       mode: "spawn",
       run_in_background: true,
       items,
+      ...(atomicRun === undefined ? {} : { atomic_run_id: atomicRun.runId, atomic_run_view: atomicRun.runView }),
     },
   )
 }
@@ -261,9 +292,58 @@ async function syncResult(
   const taskId = live[0]?.result.task_id ?? ""
   const runEpoch = items.find((item) => item.task_id === taskId)?.run_epoch
   const runInBackground = items.some((item) => item.run_in_background === true)
+  let atomicPromotion: DagPromotion | undefined
+  if (input.atomicRun !== undefined && !runInBackground) {
+    const { runId, sessionId, writingItemIndexes } = input.atomicRun
+    const integratedWorkspaces: string[] = []
+    const nonIntegratedWorkspaces: string[] = []
+    let allWritingSucceeded = true
+    for (const index of writingItemIndexes) {
+      const output = outputs[index]
+      if (output === undefined || output.detail.status !== "completed" || !output.detail.task_id) {
+        allWritingSucceeded = false
+      }
+      const descriptor = output?.detail.task_id
+        ? input.manager.get(output.detail.task_id)?.workspace?.descriptor
+        : undefined
+      if (descriptor?.run_id === runId && descriptor.phase === "integrated") {
+        integratedWorkspaces.push(descriptor.workspace_id)
+      } else {
+        allWritingSucceeded = false
+        if (descriptor?.workspace_id !== undefined) nonIntegratedWorkspaces.push(descriptor.workspace_id)
+      }
+    }
+    if (
+      allWritingSucceeded &&
+      integratedWorkspaces.length === writingItemIndexes.size &&
+      input.manager.finishAtomicRun
+    ) {
+      atomicPromotion = await input.manager.finishAtomicRun({
+        sessionId,
+        runId,
+        workspaces: integratedWorkspaces,
+        kind: "tasks",
+      })
+    } else {
+      await input.manager.discardAtomicRun?.({
+        sessionId,
+        runId,
+        kind: "tasks",
+        workspaceIds: nonIntegratedWorkspaces,
+        preserveRunView: integratedWorkspaces.length > 0,
+      })
+      if (integratedWorkspaces.length > 0) {
+        atomicPromotion = "review_required"
+      }
+    }
+  }
+  const runSummary =
+    input.atomicRun === undefined
+      ? ""
+      : `\n[atomic_run_view: ${input.atomicRun.runView}${atomicPromotion ? ` (${atomicPromotion})` : ""}]`
   return result(
     appendMissingSkills(
-      syncText(status, outputs),
+      `${syncText(status, outputs)}${runSummary}`,
       starts.map((start) => start.skills),
     ),
     {
@@ -273,6 +353,13 @@ async function syncResult(
       mode: "spawn",
       run_in_background: runInBackground,
       items,
+      ...(input.atomicRun === undefined
+        ? {}
+        : {
+            atomic_run_id: input.atomicRun.runId,
+            atomic_run_view: input.atomicRun.runView,
+            ...(atomicPromotion === undefined ? {} : { atomic_promotion: atomicPromotion }),
+          }),
     },
   )
 }
@@ -283,7 +370,7 @@ export async function executeBatch(input: ExecuteBatchInput): Promise<AgentToolR
     return result(reason, { task_id: "", status: "cancelled", mode: "spawn", reason })
   }
   const starts = await startAll(input)
-  if (input.runInBackground) return backgroundResult(starts)
+  if (input.runInBackground) return backgroundResult(input, starts)
   const parent = input.manager.findTaskByChildSession?.(input.ctx.sessionManager.getSessionId())
   const parked =
     parent === undefined ? undefined : input.manager.concurrency?.park(parent.task_id, parent.notification.run_epoch)

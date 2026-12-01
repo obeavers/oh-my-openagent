@@ -4,6 +4,7 @@ import type { AgentDefinition, SkillInvocationState } from "../../agents"
 import type { IsolationDetails, IsolationStartedDetails } from "../../isolation/details"
 import type { KernelToolErrorCode } from "../../kernel-tools/contract"
 import type { ExecutionModeGate, TaskManager } from "../../manager"
+import type { DagPromotion } from "../../dag/types"
 import type {
   EffectiveModelRecord,
   ResolvedModelRecord,
@@ -178,6 +179,9 @@ export type TaskToolDetails = {
   // the child is working, because the merge has not happened yet.
   readonly isolation?: IsolationDetails | IsolationStartedDetails
   readonly workspace_id?: string
+  readonly atomic_run_id?: string
+  readonly atomic_run_view?: string
+  readonly atomic_promotion?: DagPromotion
   readonly reason?: string
   readonly run_stats?: TaskRunStats
   readonly skills?: TaskSkillSummary
