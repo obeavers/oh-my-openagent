@@ -115,6 +115,7 @@ export async function allocateWorkspace(
     ...(request.remediates ? { remediates: request.remediates } : {}),
     ...(run ? { run_id: run.run.id, run_base_count: run.run.hashes.length } : {}),
     session_id: request.sessionId,
+    ...(request.recorderSessionId ? { recorder_session_id: request.recorderSessionId } : {}),
     executor: request.executor,
     work_item: request.workItem,
     lease_seconds: request.leaseSeconds,

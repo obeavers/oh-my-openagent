@@ -16,6 +16,7 @@ import {
   createAtomicEnrichScheduler,
   createAtomicOperations,
   createGitDisplacementGate,
+  forkAtomicChildSession,
   createIntentKickoff,
   intentKickoffReceipts,
   OMO_ATOMIC_SKILL_PATH,
@@ -411,8 +412,29 @@ export async function registerAtomicRuntime(
       ctx.atomicWorkspace = workspace
       workspaceOperation = workspace.workspaceOperation
     }
+    const parentSessionId = childWorkspace?.recorder_session_id
     const recorder = registerPiRecording(pi, {
       port: backend.recording,
+      ...(parentSessionId === undefined
+        ? {}
+        : {
+            beforeSessionStart: async (surface) => {
+              await forkAtomicChildSession({
+                client,
+                cwd: repository,
+                parentSessionId,
+                childSessionId: surface.id,
+                signal: AbortSignal.timeout(settings.recording.timeout_ms),
+                warn: (reason, error) =>
+                  ctx.logger.warn("Atomic child session fork skipped", {
+                    parentSessionId,
+                    sessionId: surface.id,
+                    reason,
+                    code: error instanceof AtomicError ? error.code : "unexpected_error",
+                  }),
+              })
+            },
+          }),
       ...(enrich === undefined ? {} : { beforeClose: () => enrich.flush() }),
       close: backend.close,
       checkout: childCheckout ?? repositoryRoot,

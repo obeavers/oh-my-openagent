@@ -131,6 +131,7 @@
     "packages/atomic-core/src/run-overlap.ts",
     "packages/atomic-core/src/run-promotion.ts",
     "packages/atomic-core/src/run-view.ts",
+    "packages/atomic-core/src/session-fork.ts",
     "packages/atomic-core/src/skill.ts",
     "packages/atomic-core/src/sqlite.ts",
     "packages/atomic-core/src/transport.ts",

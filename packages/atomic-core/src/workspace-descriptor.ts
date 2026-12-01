@@ -55,6 +55,7 @@ export const AtomicWorkspaceDescriptorSchema = z.strictObject({
     })
     .optional(),
   session_id: name,
+  recorder_session_id: name.optional(),
   executor,
   work_item: name,
   lease_seconds: z.number().int().positive(),

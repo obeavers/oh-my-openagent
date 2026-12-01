@@ -5,6 +5,7 @@ import {
   type AtomicHookAgent,
   type AtomicHookVerb,
   type AtomicLifecycleStatus,
+  type AtomicSessionFork,
   type AtomicSessionLedger,
   type AtomicAttestSummary,
   AtomicSessionLedgerSchema,
@@ -14,6 +15,7 @@ import {
 } from "./contracts"
 import type { AtomicCallOptions, AtomicRunner } from "./client-runner"
 import type { AtomicContracts } from "./contracts/families"
+import { AtomicError } from "./errors"
 
 export type AtomicHookDispatch<A extends AtomicHookAgent> = AtomicCallOptions & {
   readonly agent: A
@@ -26,6 +28,13 @@ export type AtomicAgentOperations = {
   agentStatus(call: AtomicCallOptions): Promise<AtomicAgentStatus>
   agentRepairVerify(call: AtomicCallOptions & { readonly sessionId: string }): Promise<void>
   sessionShow(call: AtomicCallOptions & { readonly sessionId: string }): Promise<AtomicSessionLedger>
+  sessionFork(
+    call: AtomicCallOptions & {
+      readonly parentSessionId: string
+      readonly childSessionId: string
+      readonly atTurn: number
+    },
+  ): Promise<AtomicSessionFork>
   attestSummary(
     call: AtomicCallOptions & { readonly view: string; readonly pending?: string },
   ): Promise<AtomicAttestSummary>
@@ -66,6 +75,39 @@ export function createAgentOperations(run: AtomicRunner, contracts: AtomicContra
         operation: "session show",
         sideEffectsPossible: false,
       })
+    },
+    async sessionFork(call) {
+      if (
+        call.parentSessionId.trim().length === 0 ||
+        call.childSessionId.trim().length === 0 ||
+        !Number.isSafeInteger(call.atTurn) ||
+        call.atTurn < 0
+      ) {
+        throw new AtomicError("invalid_input", {
+          operation: "session fork",
+          sideEffectsPossible: false,
+          message:
+            "atomic session fork requires non-empty parentSessionId, childSessionId, and non-negative integer atTurn",
+        })
+      }
+      const stdout = await run(
+        {
+          operation: "session fork",
+          args: [
+            "session",
+            "fork",
+            "--no-color",
+            `--at-turn=${call.atTurn}`,
+            `--child=${call.childSessionId}`,
+            "--",
+            call.parentSessionId,
+          ],
+          mutation: true,
+          capability: "session_fork",
+        },
+        call,
+      )
+      return contracts.parseAtomicSessionFork(stdout)
     },
     async attestSummary(call) {
       const pending = call.pending === undefined ? [] : [`--pending=${call.pending}`]

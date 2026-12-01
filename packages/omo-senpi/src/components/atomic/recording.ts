@@ -7,6 +7,7 @@ import {
   createAtomicUsageLedger,
   resolveAtomicRecordingOwner,
   type AtomicHookVerb,
+  type AtomicRecordingEvent,
   type AtomicRecordingPort,
   type AtomicRecordingSession,
 } from "@oh-my-opencode/atomic-core"
@@ -125,12 +126,14 @@ type RecordedSessionState = {
   readonly toolStarts: Map<string, { readonly startedAt: number; readonly toolInput: unknown }>
   readonly usage: ReturnType<typeof createAtomicUsageLedger>
   assistantMessages: number
+  queue?: Promise<unknown>
 }
 
 export function registerPiRecording(
   pi: Pick<SenpiExtensionAPI, "on" | "cwd">,
   options: {
     readonly port: AtomicRecordingPort
+    readonly beforeSessionStart?: (surface: Surface) => Promise<void>
     readonly beforeClose?: () => Promise<void> | void
     readonly close?: (budget: { timeoutMs: number }) => Promise<void>
     readonly lifecycleRunId?: string
@@ -154,26 +157,33 @@ export function registerPiRecording(
     if (state === undefined || state.session.cwd !== surface.cwd || state.session.owner !== "omo") return
     options.receipt?.invalidate()
     const current = state.session
-    void options.port
-      .record(current, {
-        agent: "pi",
-        verb,
-        turnId: state.turnId,
-        toolCallId,
-        payload: { session_id: surface.id, cwd: surface.cwd, timestamp: new Date().toISOString(), ...data },
-      })
-      .then(async () => {
-        if (verb !== "stop" || options.onStopRecorded === undefined) return
-        // Enrichment reads the changes a stop recorded, so it is told once the port acknowledged that stop.
-        if (await atomicRecordingSettled(options.port, current, options.timeoutMs)) {
-          options.onStopRecorded(current.sessionId)
-        }
-      })
-      .catch((error: unknown) =>
-        options.logger.warn("Atomic recording admission failed", {
-          code: error instanceof AtomicError ? error.code : "unexpected_error",
-        }),
-      )
+    const event: AtomicRecordingEvent = {
+      agent: "pi",
+      verb,
+      turnId: state.turnId,
+      toolCallId,
+      payload: { session_id: surface.id, cwd: surface.cwd, timestamp: new Date().toISOString(), ...data },
+    }
+    const dispatch = () =>
+      options.port
+        .record(current, event)
+        .then(async () => {
+          if (verb !== "stop" || options.onStopRecorded === undefined) return
+          // Enrichment reads the changes a stop recorded, so it is told once the port acknowledged that stop.
+          if (await atomicRecordingSettled(options.port, current, options.timeoutMs)) {
+            options.onStopRecorded(current.sessionId)
+          }
+        })
+        .catch((error: unknown) =>
+          options.logger.warn("Atomic recording admission failed", {
+            code: error instanceof AtomicError ? error.code : "unexpected_error",
+          }),
+        )
+    if (state.queue !== undefined) {
+      state.queue = state.queue.then(dispatch)
+      return
+    }
+    void dispatch()
   }
 
   async function issueReceipt(current: AtomicRecordingSession, signal?: AbortSignal) {
@@ -184,9 +194,10 @@ export function registerPiRecording(
     }
   }
 
-  async function flushSession(current: AtomicRecordingSession) {
-    const receipt = await options.port.flush(current, { timeoutMs: options.timeoutMs })
-    if (receipt.pending === 0 && !receipt.failure && !receipt.blocked) await issueReceipt(current)
+  async function flushSession(state: RecordedSessionState) {
+    if (state.queue !== undefined) await state.queue
+    const receipt = await options.port.flush(state.session, { timeoutMs: options.timeoutMs })
+    if (receipt.pending === 0 && !receipt.failure && !receipt.blocked) await issueReceipt(state.session)
   }
 
   pi.on("session_start", (event, ctx) => {
@@ -209,7 +220,18 @@ export function registerPiRecording(
       owner,
       lifecycleRunId: options.lifecycleRunId,
     }
-    sessions.set(surface.id, {
+    const before =
+      owner === "omo" && options.beforeSessionStart !== undefined
+        ? Promise.resolve()
+            .then(() => options.beforeSessionStart?.(surface))
+            .catch((error: unknown) =>
+              options.logger.warn("Atomic pre-session-start hook failed", {
+                sessionId: surface.id,
+                code: error instanceof AtomicError ? error.code : "unexpected_error",
+              }),
+            )
+        : undefined
+    const state: RecordedSessionState = {
       session,
       turnId: undefined,
       turnNumber: 0,
@@ -217,9 +239,12 @@ export function registerPiRecording(
       toolStarts: new Map(),
       usage: createAtomicUsageLedger(),
       assistantMessages: 0,
-    })
+      queue: before,
+    }
+    sessions.set(surface.id, state)
     const source = fields(event)["source"] === "new" ? "new" : "startup"
     enqueue("session-start", surface, { source, model: surface.model, provider: surface.provider })
+    if (state.queue !== undefined) return state.queue.then(() => undefined)
   })
 
   pi.on(
@@ -337,7 +362,7 @@ export function registerPiRecording(
       state.turnId = undefined
       state.toolStarts.clear()
       state.usage.clear()
-      if (options.awaitShutdown === true) return flushSession(state.session)
+      if (options.awaitShutdown === true) return flushSession(state)
     },
     { hookLabel: "atomic.recording", settleDelivery: true },
   )
@@ -352,10 +377,12 @@ export function registerPiRecording(
       sessions.delete(surface.id)
     }
     const current = state?.session
+    const pendingQueue = state?.queue
     const shouldCloseBackend = quitting
     if (!shouldCloseBackend) {
       if (current === undefined) return
       const drain = (async () => {
+        if (pendingQueue !== undefined) await pendingQueue
         const receipt = await options.port.flush(current, { timeoutMs: budget })
         const remaining = Math.floor(deadline - performance.now())
         if (options.receipt && !receipt.pending && !receipt.blocked && !receipt.failure && remaining > 0) {
@@ -402,6 +429,7 @@ export function registerPiRecording(
     async flushParent(id: string) {
       const state = sessions.get(id)
       if (state === undefined) return false
+      if (state.queue !== undefined) await state.queue
       const receipt = await options.port.flush(state.session, { timeoutMs: options.timeoutMs })
       return receipt.started && !receipt.blocked && !receipt.pending && !receipt.failure
     },

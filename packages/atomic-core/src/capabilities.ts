@@ -59,6 +59,7 @@ const helpProbes = {
   op_undo: ["op undo", "--json"],
   op_restore: ["op restore", "<ID_OR_PREFIX>", "--json"],
   view_switch_force: ["view switch", "--force"],
+  session_fork: ["session fork", "--at-turn", "--child"],
 } as const
 
 const capabilityNames = [

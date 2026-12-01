@@ -10,11 +10,13 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     tokens: [
       "--acting-as",
       "--allow-conflicts",
+      "--at-turn",
       "--body-stdin",
       "--can",
       "--capability",
       "--candidates-only",
       "--change",
+      "--child",
       "--dest",
       "--executor",
       "--expires",
