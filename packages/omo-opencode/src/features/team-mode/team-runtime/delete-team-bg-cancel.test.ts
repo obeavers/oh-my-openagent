@@ -3,7 +3,10 @@
 import { afterEach, describe, expect, mock, test } from "bun:test"
 import { rm } from "node:fs/promises"
 
+import { unsafeTestValue } from "../../../../../../test-support/unsafe-test-value"
 import type { BackgroundTask } from "../../background-agent/types"
+import { loadRuntimeState, saveRuntimeState } from "../team-state-store/store"
+import type { TeamAtomicWorkspaces } from "./atomic-member-workspace"
 import { deleteTeam, type DeleteTeamBackgroundManager } from "./delete-team"
 import { createFixture, updateMemberStatuses } from "./shutdown-test-fixtures"
 
@@ -199,5 +202,98 @@ describe("deleteTeam cancels only this team's background tasks", () => {
     expect(cancelTaskMock).toHaveBeenCalledTimes(1)
     const cancelledTaskId = cancelTaskMock.mock.calls[0]?.[0]
     expect(cancelledTaskId).toBe("team-task-a")
+  })
+  test("#given a team run with atomic_run_view #when deleteTeam cleans all members #then cleanupRunView is called for the run", async () => {
+    // given
+    const fixture = await createFixture()
+    temporaryDirectories.push(fixture.baseDir)
+    await updateMemberStatuses(fixture.teamRunId, fixture.config, {
+      "member-a": "shutdown_approved",
+      "member-b": "shutdown_approved",
+    })
+    const state = await loadRuntimeState(fixture.teamRunId, fixture.config)
+    await saveRuntimeState({ ...state, atomic_run_view: `omo-run-${fixture.teamRunId}` }, fixture.config)
+    const cleanedRunIds: string[] = []
+    const atomic = unsafeTestValue<TeamAtomicWorkspaces>({
+      cleanupRunView: async (runId: string) => {
+        cleanedRunIds.push(runId)
+      },
+    })
+
+    // when
+    await deleteTeam(fixture.teamRunId, fixture.config, undefined, undefined, { atomic })
+
+    // then
+    expect(cleanedRunIds).toEqual([fixture.teamRunId])
+  })
+
+  test("#given a team run with atomic_run_view and a retained member workspace #when deleteTeam runs #then cleanupRunView is skipped", async () => {
+    // given
+    const fixture = await createFixture()
+    temporaryDirectories.push(fixture.baseDir)
+    await updateMemberStatuses(fixture.teamRunId, fixture.config, {
+      "member-a": "shutdown_approved",
+      "member-b": "shutdown_approved",
+    })
+    const state = await loadRuntimeState(fixture.teamRunId, fixture.config)
+    await saveRuntimeState(
+      {
+        ...state,
+        atomic_run_view: `omo-run-${fixture.teamRunId}`,
+        members: state.members.map((member) =>
+          member.name === "member-a"
+            ? {
+                ...member,
+                atomic_workspace: {
+                  schema_version: 1,
+                  provider: "atomic",
+                  workspace_id: "atomic-0123456789abcdef0123456789abcdef",
+                  repository_root: "/repo",
+                  source_view: "dev",
+                  view: "atomic-0123456789abcdef0123456789abcdef",
+                  target_view: `omo-run-${fixture.teamRunId}`,
+                  base_dir: "/tmp/sandbox",
+                  sandbox_dir: "/tmp/sandbox",
+                  relative_cwd: ".",
+                  owner: {
+                    host: { pid: process.pid },
+                    child: { kind: "host-session", socket: "opencode", session_path: "session-a" },
+                  },
+                  session_id: "lead-session:team:11111111-1111-4111-8111-111111111111",
+                  executor: "opencode",
+                  work_item: "urn:atomic:intent:01TEST",
+                  lease_seconds: 60,
+                  lifecycle_ended: true,
+                  base_state: "A".repeat(52),
+                  phase: "stopped",
+                  operation_id: "00000000-0000-4000-8000-000000000002",
+                },
+              }
+            : member,
+        ),
+      },
+      fixture.config,
+    )
+    const cleanedRunIds: string[] = []
+    const atomic = unsafeTestValue<TeamAtomicWorkspaces>({
+      stop: async () => {},
+      service: async () => ({
+        cleanup: async () => ({
+          kind: "retained" as const,
+          workspaceId: "atomic-0123456789abcdef0123456789abcdef",
+          reason: "unresolved_promotion",
+        }),
+      }),
+      cleanupRunView: async (runId: string) => {
+        cleanedRunIds.push(runId)
+      },
+    })
+
+    // when
+    const report = await deleteTeam(fixture.teamRunId, fixture.config, undefined, undefined, { atomic })
+
+    // then
+    expect(report.retainedWorkspaces).toHaveLength(1)
+    expect(cleanedRunIds).toEqual([])
   })
 })

@@ -123,11 +123,11 @@ describe("P0-3 workspace completion with team_mode disabled", () => {
       expected: ["stop", "integrate"],
     },
     {
-      name: "completed promotes when promotion is on_success",
+      name: "completed promotes and cleans up when promotion is on_success",
       outcome: "completed" as const,
       runId: undefined,
       promotion: "on_success" as const,
-      expected: ["stop", "promote"],
+      expected: ["stop", "promote", "cleanup"],
     },
     {
       name: "completed leaves stopped when promotion is manual and run_id is unset",
@@ -197,6 +197,10 @@ describe("P0-3 workspace completion with team_mode disabled", () => {
           promote: async () => {
             calls.push("promote")
             return { kind: "promoted", descriptor }
+          },
+          cleanup: async () => {
+            calls.push("cleanup")
+            return { kind: "cleaned", descriptor }
           },
         }),
     })

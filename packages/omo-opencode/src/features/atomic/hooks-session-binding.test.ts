@@ -16,7 +16,7 @@ import {
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { createOpencodeClient } from "@opencode-ai/sdk"
 import { createOpenCodeAtomicHooks } from "./hooks"
-import { settleOpenCodeParent, type ActiveAtomicRuntime } from "./runtime"
+import { sameDirectory, settleOpenCodeParent, type ActiveAtomicRuntime } from "./runtime"
 
 const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
 
@@ -527,6 +527,26 @@ test("#given a child session bound to a sandbox #when its turn stops #then the r
     expect(enrichedAt).toEqual([sandbox])
   } finally {
     await hooks.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+test("#given a symlinked directory and its canonical path #when sameDirectory compares them #then they match", async () => {
+  // given
+  const root = await realpath(await mkdtemp(join(tmpdir(), "omo-atomic-samedir-")))
+  const target = join(root, "repo")
+  const link = join(root, "link")
+  await mkdir(target, { recursive: true })
+  await symlink(target, link)
+
+  try {
+    // when
+    const matched = await sameDirectory(link, target)
+    const unmatched = await sameDirectory(link, root)
+
+    // then
+    expect(matched).toBe(true)
+    expect(unmatched).toBe(false)
+  } finally {
     await rm(root, { recursive: true, force: true })
   }
 })

@@ -15,6 +15,7 @@ type DrainReceipt =
   | { readonly kind: "not_settled"; readonly reason: string }
 
 type Lane = ReturnType<typeof createLane> & {
+  prepareDrain(outcome?: TaskSettlementOutcome): Promise<void>
   settleTask(outcome: TaskSettlementOutcome): Promise<void>
   settleDeletedTask(): Promise<void>
 }
@@ -80,7 +81,10 @@ export function bindWorkspaceRecording(
   runtime: ActiveAtomicRuntime,
   session: AtomicRecordingSession,
   workspace: AtomicWorkspaceDescriptor,
-  hooks?: { readonly flushQueue?: () => Promise<void> },
+  hooks?: {
+    readonly forceCloseTurn?: (outcome?: TaskSettlementOutcome) => Promise<void>
+    readonly flushQueue?: () => Promise<void>
+  },
 ) {
   const existing = lanes.get(session.sessionId)
   if (existing !== undefined) return existing.workspaceId === workspace.workspace_id ? existing : undefined
@@ -91,13 +95,17 @@ export function bindWorkspaceRecording(
     { ...session, checkout: workspace.sandbox_dir, lifecycleRunId: workspace.lifecycle_run_id },
     workspace.workspace_id,
   )
+  const prepareDrain = async (outcome?: TaskSettlementOutcome) => {
+    await hooks?.forceCloseTurn?.(outcome)
+    await hooks?.flushQueue?.()
+  }
   let settled = false
   let settling: Promise<void> | undefined
   const settleTask = (outcome: TaskSettlementOutcome): Promise<void> => {
     if (settled || !/:task:[0-9a-f-]{36}$/.test(workspace.session_id)) return Promise.resolve()
     settling ??= (async () => {
       try {
-        await hooks?.flushQueue?.()
+        await prepareDrain(outcome)
         const service = await runtime.workspaceService()
         await service.stop(
           workspace.workspace_id,
@@ -111,7 +119,27 @@ export function bindWorkspaceRecording(
         settled = true
         if (outcome !== "completed") return
         if (workspace.run_id) await service.integrate(workspace.workspace_id)
-        else if (runtime.settings.isolation.promotion === "on_success") await service.promote(workspace.workspace_id)
+        else if (runtime.settings.isolation.promotion === "on_success") {
+          const promoted = await service.promote(workspace.workspace_id)
+          if (promoted.kind === "promoted") {
+            try {
+              const cleaned = await service.cleanup(workspace.workspace_id)
+              if (cleaned.kind === "retained") {
+                log("[atomic] Post-promote task workspace retained", {
+                  sessionId: session.sessionId,
+                  workspaceId: workspace.workspace_id,
+                  reason: cleaned.reason,
+                })
+              }
+            } catch (error) {
+              log("[atomic] Post-promote task workspace cleanup failed", {
+                sessionId: session.sessionId,
+                workspaceId: workspace.workspace_id,
+                error: error instanceof Error ? error.message : String(error),
+              })
+            }
+          }
+        }
       } finally {
         if (!settled) settling = undefined
       }
@@ -120,6 +148,7 @@ export function bindWorkspaceRecording(
   }
   const lane: Lane = {
     ...recorder,
+    prepareDrain,
     settleTask,
     settleDeletedTask: () => settleTask("deleted"),
   }
@@ -145,8 +174,15 @@ export async function settleTaskWorkspace(sessionId: string, outcome: TaskSettle
   }
 }
 
-export function drainSession(sessionId: string, options: { readonly timeoutMs: number }): Promise<DrainReceipt> {
-  return lanes.get(sessionId)?.drain(options) ?? Promise.resolve({ kind: "not_settled", reason: "missing_recorder" })
+export async function drainSession(sessionId: string, options: { readonly timeoutMs: number }): Promise<DrainReceipt> {
+  const pending = pendingBindings.get(sessionId)
+  if (pending !== undefined) {
+    await pending.catch(() => undefined)
+  }
+  const lane = lanes.get(sessionId)
+  if (lane === undefined) return { kind: "not_settled", reason: "missing_recorder" }
+  await lane.prepareDrain()
+  return lane.drain(options)
 }
 
 export function closeWorkspaceRecording(sessionId: string) {

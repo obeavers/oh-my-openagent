@@ -31,6 +31,14 @@ export function formatResult(result: WorktreeSweepResult): string[] {
     for (const failure of repo.failed) {
       lines.push(`FAILED ${failure.path} ${failure.error}`)
     }
+    if (repo.atomic !== undefined) {
+      for (const workspaceId of repo.atomic.cleaned) {
+        lines.push(`ATOMIC_CLEANED ${workspaceId}`)
+      }
+      for (const retained of repo.atomic.retained) {
+        lines.push(`ATOMIC_RETAINED(${retained.reason}) ${retained.workspaceId}`)
+      }
+    }
   }
   lines.push(formatSummary(result))
   return lines

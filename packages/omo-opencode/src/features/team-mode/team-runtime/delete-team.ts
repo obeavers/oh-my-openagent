@@ -221,6 +221,16 @@ async function deleteTeamResources(
     const retained = await cleanupAtomicMemberWorkspace({ atomic_workspace, sessionId }, options?.atomic)
     if (retained) retainedWorkspaces.push(retained)
   }
+  if (runtimeState.atomic_run_view && retainedWorkspaces.length === 0 && options?.atomic?.cleanupRunView) {
+    try {
+      await options.atomic.cleanupRunView(runtimeState.teamRunId)
+    } catch (error) {
+      deps.log("team delete atomic run view cleanup failed", {
+        teamRunId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
   const removedWorktrees = await removeWorktrees(
     runtimeState.members.flatMap((member) => (member.atomic_workspace ? [] : [member.worktreePath])),
   )

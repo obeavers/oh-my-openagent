@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises"
 import os from "node:os"
 import { normalize } from "node:path"
 
+import { sweepAtomicWorkspaces } from "./atomic-sweep"
 import { classifyWorktree, DEFAULT_EXCLUDE_PREFIXES, isExcludedPath, worktreeRef } from "./classify"
 import {
   detectDefaultBranch,
@@ -15,6 +16,7 @@ import {
 } from "./git"
 import { linkedWorktrees, parseWorktreeList } from "./parse-worktree-list"
 import type {
+  AtomicWorkspaceSweepSummary,
   WorktreeClassification,
   WorktreeRecord,
   WorktreeSweepOptions,
@@ -78,6 +80,10 @@ async function sweepRepo(
     readonly excludePrefixes: readonly string[]
     readonly home: string
     readonly now: number
+    readonly sweepAtomic: (
+      repo: string,
+      options: { readonly apply: boolean; readonly home: string },
+    ) => Promise<AtomicWorkspaceSweepSummary | undefined>
   },
 ): Promise<WorktreeSweepRepoReport> {
   // git reports forward-separator roots even on Windows; normalize so the
@@ -120,7 +126,18 @@ async function sweepRepo(
     await pruneWorktrees(root)
   }
 
-  return { repo: root, defaultBranch, classifications, removed, failed }
+  const atomic = options.apply
+    ? await options.sweepAtomic(root, { apply: options.apply, home: options.home })
+    : undefined
+
+  return {
+    repo: root,
+    defaultBranch,
+    classifications,
+    removed,
+    failed,
+    ...(atomic !== undefined ? { atomic } : {}),
+  }
 }
 
 export async function sweepWorktrees(options: WorktreeSweepOptions = {}): Promise<WorktreeSweepResult> {
@@ -131,9 +148,10 @@ export async function sweepWorktrees(options: WorktreeSweepOptions = {}): Promis
   const now = Date.now()
   const repos = options.repos && options.repos.length > 0 ? options.repos : [options.cwd ?? process.cwd()]
 
+  const sweepAtomic = options.sweepAtomic ?? sweepAtomicWorkspaces
   const reports: WorktreeSweepRepoReport[] = []
   for (const repo of repos) {
-    reports.push(await sweepRepo(repo, { apply, olderThanDays, excludePrefixes, home, now }))
+    reports.push(await sweepRepo(repo, { apply, olderThanDays, excludePrefixes, home, now, sweepAtomic }))
   }
 
   const all = reports.flatMap((report) => report.classifications)

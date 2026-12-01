@@ -5,8 +5,11 @@ import fs from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
+import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
+import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
+import { sweepAtomicWorkspaces } from "./atomic-sweep"
 import { DEFAULT_EXCLUDE_PREFIXES, isExcludedPath } from "./classify"
-import { formatClassification, formatSummary } from "./format"
+import { formatClassification, formatResult, formatSummary } from "./format"
 import { linkedWorktrees, parseWorktreeList } from "./parse-worktree-list"
 import { parseOlderThanDays } from "./options"
 import { sweepWorktrees } from "./sweep"
@@ -623,5 +626,100 @@ describe("format helpers", () => {
       pruneCount: 1,
     })
     expect(summary).toBe("SUMMARY mode=apply repos=0 sweep=2 keep=1 prune=1 removed=0 failed=0")
+  })
+})
+describe("worktree-sweep Atomic integration", () => {
+  test("#given apply mode with an atomic sweep callback #when sweepWorktrees runs #then atomic sweep runs only in apply mode and formats results", async () => {
+    // given
+    const { repo } = await createFixture("wt-sweep-atomic-")
+    const calls: Array<{ repo: string; apply: boolean }> = []
+    const sweepAtomic = async (targetRepo: string, opts: { readonly apply: boolean; readonly home: string }) => {
+      calls.push({ repo: targetRepo, apply: opts.apply })
+      return {
+        cleaned: ["atomic-11111111111111111111111111111111"],
+        retained: [{ workspaceId: "atomic-22222222222222222222222222222222", reason: "unresolved_promotion" }],
+      }
+    }
+
+    // when
+    const dryRun = await sweepWorktrees({ repos: [repo], apply: false, sweepAtomic })
+    const applied = await sweepWorktrees({ repos: [repo], apply: true, sweepAtomic })
+
+    // then
+    expect(dryRun.repos[0]?.atomic).toBeUndefined()
+    expect(calls).toEqual([{ repo, apply: true }])
+    expect(applied.repos[0]?.atomic).toEqual({
+      cleaned: ["atomic-11111111111111111111111111111111"],
+      retained: [{ workspaceId: "atomic-22222222222222222222222222222222", reason: "unresolved_promotion" }],
+    })
+    const lines = formatResult(applied)
+    expect(lines).toContain("ATOMIC_CLEANED atomic-11111111111111111111111111111111")
+    expect(lines).toContain("ATOMIC_RETAINED(unresolved_promotion) atomic-22222222222222222222222222222222")
+  })
+  test("#given an authorized Atomic repository #when sweepAtomicWorkspaces runs with apply #then it calls sweep and disposes the service", async () => {
+    // given
+    const events: string[] = []
+    const authorizedPolicy = {
+      authorized: true as const,
+      settings: OmoAtomicSettingsSchema.parse({ enabled: true }),
+      diagnostics: [],
+    }
+    const readyProbe = {
+      kind: "ready" as const,
+      capabilities: { mutations: true, recording: true },
+      identity: "present" as const,
+      repositoryRoot: "/repo",
+    }
+
+    // when
+    const dry = await sweepAtomicWorkspaces(
+      "/repo",
+      { apply: false, home: "/home" },
+      {
+        loadPolicy: () => authorizedPolicy,
+        locate: async () => ({ repository: "/repo", marker: "/repo/.atomic" }),
+        probe: async () => unsafeTestValue(readyProbe),
+        createService: async () =>
+          unsafeTestValue({
+            sweep: async () => {
+              events.push("sweep")
+              return []
+            },
+            dispose: () => {
+              events.push("dispose")
+            },
+          }),
+      },
+    )
+    const applied = await sweepAtomicWorkspaces(
+      "/repo",
+      { apply: true, home: "/home" },
+      {
+        loadPolicy: () => authorizedPolicy,
+        locate: async () => ({ repository: "/repo", marker: "/repo/.atomic" }),
+        probe: async () => unsafeTestValue(readyProbe),
+        createService: async () =>
+          unsafeTestValue({
+            sweep: async () => {
+              events.push("sweep")
+              return [
+                { kind: "cleaned", descriptor: { workspace_id: "atomic-11111111111111111111111111111111" } },
+                { kind: "retained", workspaceId: "atomic-22222222222222222222222222222222", reason: "active_owner" },
+              ]
+            },
+            dispose: () => {
+              events.push("dispose")
+            },
+          }),
+      },
+    )
+
+    // then
+    expect(dry).toBeUndefined()
+    expect(events).toEqual(["sweep", "dispose"])
+    expect(applied).toEqual({
+      cleaned: ["atomic-11111111111111111111111111111111"],
+      retained: [{ workspaceId: "atomic-22222222222222222222222222222222", reason: "active_owner" }],
+    })
   })
 })

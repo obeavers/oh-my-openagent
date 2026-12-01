@@ -934,6 +934,44 @@ describe("checkAndInterruptStaleTasks", () => {
     expect(task.status).toBe("cancelled")
     expect(task.error).toContain("Stale timeout")
   })
+  it("#given an async onTaskInterrupted callback #when checkAndInterruptStaleTasks interrupts a stale task #then it awaits onTaskInterrupted before notifyParentSession", async () => {
+    // given
+    const task = createRunningTask({
+      progress: {
+        toolCalls: 1,
+        lastUpdate: new Date(Date.now() - 200_000),
+      },
+    })
+    const events: string[] = []
+    const started = createDeferredPromise()
+    const deferred = createDeferredPromise()
+
+    // when
+    const runPromise = checkAndInterruptStaleTasks({
+      tasks: [task],
+      client: mockClient as never,
+      config: { staleTimeoutMs: 180_000 },
+      concurrencyManager: mockConcurrencyManager as never,
+      onTaskInterrupted: async () => {
+        events.push("interrupt:start")
+        started.resolve()
+        await deferred.promise
+        events.push("interrupt:done")
+      },
+      notifyParentSession: async () => {
+        events.push("notify")
+      },
+    })
+
+    await started.promise
+    expect(events).toEqual(["interrupt:start"])
+
+    deferred.resolve()
+    await runPromise
+
+    // then
+    expect(events).toEqual(["interrupt:start", "interrupt:done", "notify"])
+  })
 })
 
 describe("pruneStaleTasksAndNotifications", () => {

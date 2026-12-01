@@ -38,6 +38,11 @@ export interface ClassificationInput {
   readonly current?: boolean
 }
 
+export interface AtomicWorkspaceSweepSummary {
+  readonly cleaned: readonly string[]
+  readonly retained: readonly { readonly workspaceId: string; readonly reason: string }[]
+}
+
 export interface WorktreeSweepRepoReport {
   readonly repo: string
   readonly defaultBranch: string
@@ -46,6 +51,7 @@ export interface WorktreeSweepRepoReport {
   readonly removed: readonly string[]
   /** Paths that `git worktree remove` refused, with the git error text. */
   readonly failed: readonly { readonly path: string; readonly error: string }[]
+  readonly atomic?: AtomicWorkspaceSweepSummary
 }
 
 export interface WorktreeSweepResult {
@@ -68,4 +74,8 @@ export interface WorktreeSweepOptions {
   /** Overrides the built-in externally-owned path prefixes. */
   readonly excludePrefixes?: readonly string[]
   readonly cwd?: string
+  readonly sweepAtomic?: (
+    repo: string,
+    options: { readonly apply: boolean; readonly home: string },
+  ) => Promise<AtomicWorkspaceSweepSummary | undefined>
 }

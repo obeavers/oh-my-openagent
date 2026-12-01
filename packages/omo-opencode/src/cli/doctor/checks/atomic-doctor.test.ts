@@ -407,4 +407,58 @@ describe("Atomic doctor", () => {
     expect(staleIssue?.description).toContain("atomic query reindex")
     expect(staleIssue?.description).not.toContain("paused")
   })
+  test("#given OMO_PROFILE is set #when atomicBrokerDetails resolves broker paths #then profile is forwarded to brokerPaths", async () => {
+    // given
+    const directory = await workspace()
+    await Bun.write(join(directory, ".atomic", "config.toml"), "")
+    const previousProfile = process.env.OMO_PROFILE
+    process.env.OMO_PROFILE = "staging-profile"
+    let inspectedPaths: BrokerPaths | undefined
+    const settings = OmoAtomicSettingsSchema.parse({ enabled: true })
+    const offline = async (paths: BrokerPaths) => {
+      inspectedPaths = paths
+      return {
+        running: false as const,
+        corrupt: false,
+        queued: 0,
+        inFlight: 0,
+        parked: 0,
+        abandoned: 0,
+        uncertain: [],
+        retained: [],
+        queue: { items: [], leadUpdates: [] },
+      }
+    }
+
+    try {
+      // when
+      await atomicBrokerDetails(
+        directory,
+        settings,
+        offline,
+        async () => ({ requested: "cli" as const, active: "cli" as const }),
+        "linux",
+      )
+
+      // then
+      const environment = atomicEnvironment(process.env)
+      if (process.env.OMO_ATOMIC_BROKER_DIR) environment.OMO_ATOMIC_BROKER_DIR = process.env.OMO_ATOMIC_BROKER_DIR
+      const expectedWithProfile = await brokerPaths({
+        repository: directory,
+        binaryPath: settings.binary_path,
+        environment,
+        profile: "staging-profile",
+      })
+      const withoutProfile = await brokerPaths({
+        repository: directory,
+        binaryPath: settings.binary_path,
+        environment,
+      })
+      expect(inspectedPaths?.key).toBe(expectedWithProfile.key)
+      expect(inspectedPaths?.key).not.toBe(withoutProfile.key)
+    } finally {
+      if (previousProfile === undefined) delete process.env.OMO_PROFILE
+      else process.env.OMO_PROFILE = previousProfile
+    }
+  })
 })

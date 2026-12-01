@@ -26,8 +26,10 @@ import {
 } from "@oh-my-opencode/atomic-core"
 import { realpath } from "node:fs/promises"
 import { homedir } from "node:os"
+import { resolve } from "node:path"
 import {
   OmoAtomicSettingsSchema,
+  resolveOmoProfileName,
   type OmoAtomicSettings,
   type OmoAtomicSettingsLayer,
 } from "@oh-my-opencode/omo-config-core"
@@ -46,6 +48,7 @@ export type ActiveAtomicRuntime = {
     signal?: AbortSignal,
   ) => Promise<AtomicContextScope & { clean: boolean; workspace?: AtomicWorkspaceDescriptor }>
   readonly workspaceService: () => Promise<AtomicWorkspaceService>
+  readonly disposeWorkspaceService?: () => Promise<void>
   readonly workspaceActive: boolean
   readonly backend: AtomicBackend
   readonly teamIsolation: boolean
@@ -86,13 +89,19 @@ export async function createOpenCodeAtomicRuntime(
 ): Promise<OpenCodeAtomicRuntime | undefined> {
   if (layer?.enabled !== true) return undefined
   const settings = OmoAtomicSettingsSchema.parse(layer)
+  const profile = resolveOmoProfileName()
   const daemon = import.meta.url.endsWith(".ts")
     ? import.meta.resolve("@oh-my-opencode/atomic-broker/cli")
     : new URL("./atomic-broker.js", import.meta.url)
   const connection = await connectAtomicBackend({
     brokerDirectory: process.env.OMO_ATOMIC_BROKER_DIR,
     localJournal: () => openAtomicRecordingJournal(atomicRecordingJournalPath("opencode")),
-    daemon: { executable: process.execPath, args: [fileURLToPath(daemon), "daemon"] },
+    daemon: {
+      executable: process.execPath,
+      args: [fileURLToPath(daemon), "daemon", ...(profile ? [`--profile=${profile}`] : [])],
+    },
+    daemonEnvironment: process.env,
+    profile,
     cwd,
     policy: { authorized: true, settings },
     ...atomicProcessOptions(),
@@ -222,6 +231,27 @@ export async function createOpenCodeAtomicRuntime(
   if (!gitDisplacement.active && settings.displacement.git_master) {
     log("[atomic] Git displacement inactive", { reason: gitDisplacement.reason })
   }
+  const workspaceActive =
+    (isolation.enabled || settings.isolation?.tasks !== false) &&
+    settings.isolation?.enabled !== false &&
+    settings.recording.enabled &&
+    recordingHookEnabled &&
+    mutationRefusal === undefined
+  const disposeWorkspaceService = async () => {
+    if (service === undefined) return
+    const current = await service.catch(() => undefined)
+    current?.dispose()
+  }
+  if (workspaceActive && binding.kind !== "registered") {
+    void workspaceService()
+      .then((ws) => ws.sweep())
+      .catch((error: unknown) =>
+        log("[atomic] OpenCode startup workspace sweep failed", {
+          code: error instanceof AtomicError ? error.code : "unexpected_error",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      )
+  }
   return {
     kind: "active" as const,
     ready: { ...ready, repositoryRoot },
@@ -242,7 +272,7 @@ export async function createOpenCodeAtomicRuntime(
               (result) => result.data,
               () => undefined,
             )
-            if (!info || info.directory !== directory) return undefined
+            if (!info || !(await sameDirectory(info.directory, directory))) return undefined
             if (binding.kind === "registered") return binding.descriptor.work_item
             if (info.parentID) return readIntentAssignment(repositoryRoot, info.parentID)
             return kickoff.start(sessionId, title, async () => ({
@@ -256,17 +286,13 @@ export async function createOpenCodeAtomicRuntime(
       : {}),
     mutationRefusal,
     workspaceService,
+    disposeWorkspaceService,
     backend,
     leaseSeconds: isolation.leaseSeconds,
     isSandbox: binding.kind === "registered",
     checkoutRoot: binding.kind === "registered" ? binding.descriptor.sandbox_dir : repositoryRoot,
     teamIsolation: isolation.enabled,
-    workspaceActive:
-      (isolation.enabled || settings.isolation?.tasks !== false) &&
-      settings.isolation?.enabled !== false &&
-      settings.recording.enabled &&
-      recordingHookEnabled &&
-      mutationRefusal === undefined,
+    workspaceActive,
     async recordingOwner(hostClient, directory) {
       const host = await hostClient.config
         .get({
@@ -289,6 +315,16 @@ export async function createOpenCodeAtomicRuntime(
       kickoff.forget(sessionId)
     },
   }
+}
+
+async function canonicalizeDirectory(directory: string): Promise<string> {
+  return realpath(directory).catch(() => resolve(directory))
+}
+
+export async function sameDirectory(left: string, right: string): Promise<boolean> {
+  if (left === right) return true
+  const [canonicalLeft, canonicalRight] = await Promise.all([canonicalizeDirectory(left), canonicalizeDirectory(right)])
+  return canonicalLeft === canonicalRight
 }
 
 /** The recorder keys a parent turn by its physical cwd, so a symlinked request path must resolve first. */
