@@ -134,7 +134,6 @@ export function createOpenCodeAtomicHooks(options: {
               if (owner !== "omo") return undefined
               const sessionInfo = await info
               const parent = !scope.workspace ? sessionInfo?.parentID : undefined
-              const forkParentId = scope.workspace?.recorder_session_id ?? sessionInfo?.parentID
               const repository = runtime.ready.repositoryRoot
               const session: AtomicRecordingSession = {
                 agent: "opencode",
@@ -146,18 +145,21 @@ export function createOpenCodeAtomicHooks(options: {
                 owner,
                 timeoutMs: runtime.settings.recording.timeout_ms,
               }
+              // Isolated lifecycle workspaces link parent lineage via atomic agent lifecycle
+              // (owner_session_id + work_item_id); session fork would clone parent turns and
+              // their change_hashes into the child ledger, polluting the workspace receipt.
               const forkChildLineage = async () => {
-                if (!forkParentId || forkParentId === sessionId) return
+                if (!parent || parent === sessionId) return
                 await forkAtomicChildSession({
                   client: runtime.ready.client,
                   cwd: repository,
-                  parentSessionId: forkParentId,
+                  parentSessionId: parent,
                   childSessionId: sessionId,
                   signal: AbortSignal.timeout(runtime.settings.recording.timeout_ms),
                   warn: (reason, error) =>
                     log("[atomic] OpenCode child session fork skipped", {
                       sessionId,
-                      parentSessionId: forkParentId,
+                      parentSessionId: parent,
                       reason,
                       code: error instanceof AtomicError ? error.code : "unexpected_error",
                     }),
@@ -186,7 +188,6 @@ export function createOpenCodeAtomicHooks(options: {
                   bound: lane !== undefined,
                 })
                 if (lane === undefined) return undefined
-                await forkChildLineage()
                 return {
                   session: lane.session,
                   enqueue: lane.enqueue,
