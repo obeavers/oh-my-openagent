@@ -1,5 +1,6 @@
 import {
   AtomicError,
+  configuredSandboxHandoff,
   type AtomicWorkspaceDescriptor,
   type AtomicWorkspaceService,
 } from "../../../../../atomic-core/src/index"
@@ -33,6 +34,7 @@ export async function runManagedMember(input: {
     executor: "codex",
     workItem: input.intent,
     leaseSeconds: input.isolation.lease_seconds,
+    handoff: configuredSandboxHandoff(input.isolation),
   })
   try {
     await input.allocated(descriptor)

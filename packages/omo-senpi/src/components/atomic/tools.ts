@@ -21,7 +21,7 @@ const recovery = shape({
 const tools = {
   atomic_vcs: {
     description:
-      "Inspect Atomic status, diff, log, a recorded change with its provenance, signed change provenance (provenance), a view's review candidates, or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
+      "Inspect Atomic status, diff, log, a recorded change with its provenance, signed change provenance (provenance), a view's review candidates, a triage review summary (triage), or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
     parameters: shape({
       operation: operation(
         "status",
@@ -29,6 +29,7 @@ const tools = {
         "log",
         "change",
         "candidates",
+        "triage",
         "view_split",
         "provenance",
         "evidence_manifest",

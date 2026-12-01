@@ -19,6 +19,7 @@ import { log } from "../../shared/logger"
 import { createOpenCodeBatchTransactions } from "./batch-transaction"
 import { createAtomicCompactionReader } from "./compaction"
 import { createAtomicContextTransform } from "./context-transform"
+import { createOpenCodeIntentProjection } from "./intent-projection"
 import { rewindAtomicSession } from "./operation-call"
 import { createOpenCodeRecordingFiles } from "./recording-files"
 import type { ActiveAtomicRuntime } from "./runtime"
@@ -98,6 +99,23 @@ export function createOpenCodeAtomicHooks(options: {
       : undefined
 
   const batches = createOpenCodeBatchTransactions(runtime, async (sessionId) => getSession(sessionId)?.directory)
+  const intentProjection = runtime.isSandbox
+    ? undefined
+    : createOpenCodeIntentProjection({
+        client: runtime.ready.client,
+        cwd: ctx.directory,
+      })
+
+  function scheduleIntentProjection() {
+    if (intentProjection === undefined || closed) return
+    const task = intentProjection.projectActiveWorks().catch((error: unknown) =>
+      log("[atomic] OpenCode intent projection failed", {
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    )
+    initializing.add(task)
+    void task.finally(() => initializing.delete(task))
+  }
 
   function getSession(
     sessionId: string,
@@ -416,6 +434,7 @@ export function createOpenCodeAtomicHooks(options: {
         // A sandbox child is attached durably after session.create and before its first prompt.
         if (!runtime.isSandbox && event.properties.info.directory === ctx.directory) {
           getSession(event.properties.info.id, event.properties.info.directory, event.properties.info.parentID)
+          scheduleIntentProjection()
         }
         break
       case "session.deleted": {
@@ -489,6 +508,7 @@ export function createOpenCodeAtomicHooks(options: {
         const session = sessions.get(sessionId)
         if (session === undefined) break
         closeTurnForStop(sessionId, session, true)
+        scheduleIntentProjection()
         break
       }
       default:
@@ -539,6 +559,7 @@ export function createOpenCodeAtomicHooks(options: {
     compactionPacket,
     dispose,
     rewind,
+    projectActiveWorks: () => intentProjection?.projectActiveWorks() ?? Promise.resolve(),
     directoryFor: async (sessionId: string) => getSession(sessionId)?.directory,
   }
 }

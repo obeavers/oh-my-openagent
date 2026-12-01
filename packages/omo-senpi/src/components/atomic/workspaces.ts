@@ -4,6 +4,7 @@ import { Type } from "@sinclair/typebox"
 import { Value } from "@sinclair/typebox/value"
 import {
   AtomicError,
+  configuredSandboxHandoff,
   createAtomicRecordingGuard,
   createAtomicWorkspaceService,
   forkAtomicChildSession,
@@ -224,6 +225,7 @@ export async function registerAtomicWorkspaces(
               executor: "pi",
               workItem: original.work_item,
               leaseSeconds: options.settings.lease_seconds,
+              handoff: configuredSandboxHandoff(options.settings),
             })
             const details = {
               run_id: targetRunId,

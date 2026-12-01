@@ -581,7 +581,10 @@ test.each([
   ["atomic_vcs", { operation: "log" }, false],
   ["atomic_vcs", { operation: "change", change_hash: "HASH" }, false],
   ["atomic_vcs", { operation: "candidates" }, false],
+  ["atomic_vcs", { operation: "triage" }, false],
   ["atomic_vcs", { operation: "view_split" }, false],
+  ["atomic_distill", { operation: "plan" }, false],
+  ["atomic_distill", { operation: "apply" }, true],
   ["atomic_vcs", { operation: "provenance", change_hash: "HASH" }, false],
   ["atomic_vcs", { operation: "evidence_manifest" }, false],
   ["atomic_vcs", { operation: "evidence_verify" }, false],
@@ -625,6 +628,40 @@ test("#given a pending parent #when summarizing attestations #then Atomic receiv
   expect(requests.map(({ args }) => args)).toEqual([
     ["agent", "attest", "--summary", "--no-color", "--view=dev", "--pending=parent"],
   ])
+})
+
+test("#given a view with triage candidates #when atomic_vcs triage runs #then it returns the triage summary and raw review", async () => {
+  // given
+  const { execute, requests } = setup(({ args }) => {
+    if (args[0] === "triage" && args[1] === "review") return exited(readFixture("triage-review-json.txt"))
+    return exited("", 4, `unexpected ${args.join(" ")}`)
+  })
+
+  // when
+  const result = (await execute("atomic_vcs", { operation: "triage", view: "feat", into: "dev" })) as {
+    summary: {
+      verdict: string
+      feature: string
+      target: string
+      changes: number
+      findings_block: number
+      triage_code?: string
+      findings: Array<{ code: string; severity: string }>
+    }
+    review: { inputs: { feature: string; target: string }; verdict: string }
+  }
+
+  // then
+  expect(result.summary).toMatchObject({
+    verdict: "blocked",
+    feature: result.review.inputs.feature,
+    target: result.review.inputs.target,
+    changes: 1,
+    findings_block: 2,
+    triage_code: "ORPHAN_CHANGE",
+  })
+  expect(result.summary.findings).toHaveLength(2)
+  expect(requests.map(({ args }) => args)).toEqual([["triage", "review", "--json", "--into=dev", "--", "feat"]])
 })
 
 test("#given recording keys for opencode, pi and codex #when matched against atomicRecordingKeyPattern #then all three harnesses are accepted", () => {

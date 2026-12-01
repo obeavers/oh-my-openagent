@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
-import { AtomicError } from "@oh-my-opencode/atomic-core"
+import { AtomicError, configuredSandboxHandoff } from "@oh-my-opencode/atomic-core"
 import type { ToolContext } from "@opencode-ai/plugin"
 import { withLock } from "@oh-my-opencode/team-core/team-state-store/locks"
 import type { TeamModeConfig } from "../../config/schema/team-mode"
@@ -182,6 +182,7 @@ export async function executeRemediateWorkspace(input: {
       executor: "opencode",
       workItem: original.work_item,
       leaseSeconds: runtime.leaseSeconds,
+      handoff: configuredSandboxHandoff(runtime.settings?.isolation),
     }),
   )
   return JSON.stringify({

@@ -44,6 +44,7 @@ export const atomicOperationInputs = {
     z.strictObject({ operation: z.literal("log"), limit: listLimit }),
     z.strictObject({ operation: z.literal("change"), change_hash: text }),
     z.strictObject({ operation: z.literal("candidates"), view: viewName.optional(), into: viewName.optional() }),
+    z.strictObject({ operation: z.literal("triage"), view: viewName.optional(), into: viewName.optional() }),
     z.strictObject({
       operation: z.literal("evidence_manifest"),
       evidence_dir: AtomicEvidencePathSchema,
@@ -174,6 +175,7 @@ export const atomicOperationInputs = {
 
 const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   atomic_context: ["search", "pull", "goal_summaries"],
+  atomic_distill: ["plan"],
   atomic_git_bridge: ["preview", "verify"],
   atomic_op: ["log", "show"],
   atomic_query: ["search", "code", "entities", "neighbors", "callers", "plan", "validate", "ask"],
@@ -184,6 +186,7 @@ const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
     "log",
     "change",
     "candidates",
+    "triage",
     "view_split",
     "provenance",
     "evidence_manifest",

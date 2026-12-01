@@ -7,6 +7,31 @@ import { workspaceError } from "./workspace-paths"
 export type AtomicWorkspaceHandoffRequest =
   { readonly kind: "remote"; readonly agentDid?: string } | { readonly kind: "oci" }
 
+/**
+ * Selects the configured sandbox handoff mode when explicitly opted in via user config.
+ * Refuses ambiguous configuration where both remote and OCI handoffs are enabled together.
+ */
+export function configuredSandboxHandoff(
+  isolation: OmoAtomicSettings["isolation"] | undefined,
+  options?: { readonly agentDid?: string },
+): AtomicWorkspaceHandoffRequest | undefined {
+  if (!isolation?.enabled) return undefined
+  const remote = isolation.remote?.enabled === true
+  const oci = isolation.oci?.enabled === true
+  if (remote && oci) {
+    throw workspaceError(
+      "invalid_input",
+      "sandbox handoff",
+      "Enable either atomic.isolation.remote or atomic.isolation.oci, not both.",
+    )
+  }
+  if (remote) {
+    return options?.agentDid ? { kind: "remote", agentDid: options.agentDid } : { kind: "remote" }
+  }
+  if (oci) return { kind: "oci" }
+  return undefined
+}
+
 export async function prepareSandboxHandoff(
   client: AtomicClient,
   isolation: OmoAtomicSettings["isolation"] | undefined,
