@@ -24,12 +24,14 @@ export function createMergeQueue(host: {
   recovered: Promise<unknown>
   invalidate: () => void
   closeTimeoutMs?: number
+  lockRetryDelayMs?: number
 }) {
   const { journal, guard, client } = host,
     { store } = guard,
     { repository } = store.roots,
     { merges, leadUpdates } = journal.state
   const closeTimeoutMs = host.closeTimeoutMs ?? MERGE_CLOSE_TIMEOUT_MS
+  const lockRetryDelayMs = host.lockRetryDelayMs ?? LOCK_RETRY_DELAY_MS
   const save = (item: MergeItem) => journal.append({ kind: "merge", item })
   let admissions: Promise<unknown> = Promise.resolve(),
     worker: Promise<void> | undefined,
@@ -143,7 +145,7 @@ export function createMergeQueue(host: {
       void wake().catch((error: unknown) => {
         if (error instanceof AtomicError && error.code === "lock_timeout") scheduleRetry()
       })
-    }, LOCK_RETRY_DELAY_MS)
+    }, lockRetryDelayMs)
     retryTimer.unref?.()
   }
   function wake(): Promise<void> {
@@ -219,7 +221,12 @@ export function createMergeQueue(host: {
       await accepted
       await ready
       do {
-        await wake()
+        try {
+          await wake()
+        } catch (error) {
+          if (error instanceof AtomicError && error.code === "lock_timeout") scheduleRetry()
+          throw error
+        }
       } while (merges.get(id)?.phase === "queued" || merges.get(id)?.phase === "integrating")
       const item = merges.get(id)
       if (item?.phase !== "integrated")

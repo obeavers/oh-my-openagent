@@ -77,6 +77,24 @@ async function harness(paths: readonly string[], eol: "\n" | "\r\n") {
   return { client, store, bodies }
 }
 
+test("#given a CRLF intent file with trailing spaces on task fences #when the lead is updated #then Atomic receives quoted file references", async () => {
+  // given
+  const h = await harness(["plain.txt"], "\r\n")
+  const intentPath = join(h.store.roots.repository, ".vault", "intents", uid, "intent.md")
+  await writeFile(
+    intentPath,
+    ["---", "kind: feature", "---", "", `:::task{#${uid}-1 status=open}  `, "Ship it.", ":::  ", ""].join("\r\n"),
+  )
+
+  // when
+  await updateRunLead(h.client, h.store, "r1")
+
+  // then
+  expect(h.bodies).toEqual([
+    `\r\n:::task{#${uid}-1 status=open}  \r\nShip it.\r\n::file-ref{path="plain.txt"}\r\n:::  \r\n`,
+  ])
+})
+
 test.each([
   ["spaces, @ and brackets", ["dir with space/a@b[1].txt"], "\n"],
   ["a CRLF intent file", ["plain.txt"], "\r\n"],

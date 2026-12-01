@@ -182,3 +182,57 @@ test("#given a plan with every action kind #when applied #then only project text
     "PIMO-7",
   ])
 })
+
+test("#given a non-conforming memoryAttest verdict #when applying distillation #then review_blocked is thrown and the ledger is not updated", async () => {
+  // given
+  const repository = mkdtempSync(join(tmpdir(), "omo-distill-blocked-"))
+  roots.push(repository)
+  const replay = createReplaySpawn(({ args }: AtomicSpawnRequest) => {
+    if (args[1] === "new") return exited(JSON.stringify({ file: "x", id: ids[0], kind: "context" }))
+    if (args[1] === "attest") return exited("conforms: no (1 violation(s))\n  ✗ [MemoryShape] missing proof\n")
+    return exited("", 4, "unexpected operation")
+  })
+  const client = createAtomicClient({
+    executable: "atomic",
+    environment: {},
+    version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
+    spawn: replay.spawn,
+  })
+  const state = mkdtempSync(join(tmpdir(), "omo-distill-blocked-state-"))
+  roots.push(state)
+  const ledger = distillationLedger(repository, { XDG_STATE_HOME: state })
+  const plan = planDistillation([{ path: "notes/bad.md", text: "needs proof" }], [])
+
+  // when / then
+  await expect(applyDistillation(plan, { client, cwd: repository, repository, ledger })).rejects.toMatchObject({
+    code: "review_blocked",
+    sideEffectsPossible: true,
+  })
+  expect(await ledger.read()).toEqual([])
+})
+
+test("#given win32 platform #when creating distillationLedger without XDG_STATE_HOME #then LOCALAPPDATA and USERPROFILE are used", async () => {
+  // given
+  const base = mkdtempSync(join(tmpdir(), "omo-distill-win-"))
+  roots.push(base)
+  const localAppData = join(base, "local-app-data")
+  const userProfile = join(base, "user-profile")
+
+  // when
+  const viaLocal = distillationLedger("/repo-a", { LOCALAPPDATA: localAppData }, "win32")
+  await viaLocal.write([entry("notes/a.md", KEPT, "a")])
+  const viaProfile = distillationLedger("/repo-b", { USERPROFILE: userProfile }, "win32")
+  await viaProfile.write([entry("notes/b.md", CHANGED, "b")])
+
+  // then
+  expect(await viaLocal.read()).toHaveLength(1)
+  expect(await viaProfile.read()).toHaveLength(1)
+  const expectedLocal = distillationLedger("/repo-a", { XDG_STATE_HOME: localAppData }, "linux")
+  expect(await expectedLocal.read()).toHaveLength(1)
+  const expectedProfile = distillationLedger(
+    "/repo-b",
+    { XDG_STATE_HOME: join(userProfile, "AppData", "Local") },
+    "linux",
+  )
+  expect(await expectedProfile.read()).toHaveLength(1)
+})

@@ -707,58 +707,61 @@ describe("atomic client failure mapping", () => {
     expect(requests[0]?.args).toEqual(["query", "ask", "--json", "--max-turns=3", "--", "What is in a.ts?"])
   })
 
-  test("#given a reactor transport #when opening a remote sandbox #then it reuses the reactor transport instead of spawning a separate CLI", async () => {
-    // given
-    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs")
-    const { tmpdir } = await import("node:os")
-    const { join } = await import("node:path")
-    const binDir = mkdtempSync(join(tmpdir(), "atomic-sandbox-reactor-"))
-    try {
-      const exe = join(binDir, "atomic")
-      writeFileSync(exe, "")
-      writeFileSync(join(binDir, "atomicd"), "")
-      const transportCommands: string[] = []
-      const spawnedArgs: string[][] = []
-      const pointerOutput = JSON.stringify({
-        repository: { authority: "unix:///tmp/atomicd.sock", repository_id: "repo-1" },
-        view: "feat",
-        view_id: "view-1",
-        token: "tok-1",
-      })
-      const client = createAtomicClient({
-        executable: exe,
-        version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
-        environment: {},
-        spawn: async (request) => {
-          spawnedArgs.push([...request.args])
-          if (request.args[1] === "open") {
-            return exited(
-              "usage: atomic sandbox open [OPTIONS] <VIEW>\n  --acting-as <DID>\n  --ttl <SECONDS>\n  --capability <CAP>\n",
-            )
-          }
-          if (request.args[1] === "materialize") {
-            return exited("usage: atomic sandbox materialize [OPTIONS]\n  --prefix <PREFIX>\n")
-          }
-          return exited("")
-        },
-        transport: {
-          kind: "reactor",
-          async execute(command) {
-            transportCommands.push(command.operation)
-            return pointerOutput
+  test.each(["reactor", "broker"] as const)(
+    "#given a %s transport #when opening a remote sandbox #then it reuses that transport instead of spawning a separate CLI",
+    async (kind) => {
+      // given
+      const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs")
+      const { tmpdir } = await import("node:os")
+      const { join } = await import("node:path")
+      const binDir = mkdtempSync(join(tmpdir(), `atomic-sandbox-${kind}-`))
+      try {
+        const exe = join(binDir, "atomic")
+        writeFileSync(exe, "")
+        writeFileSync(join(binDir, "atomicd"), "")
+        const transportCommands: string[] = []
+        const spawnedArgs: string[][] = []
+        const pointerOutput = JSON.stringify({
+          repository: { authority: "unix:///tmp/atomicd.sock", repository_id: "repo-1" },
+          view: "feat",
+          view_id: "view-1",
+          token: "tok-1",
+        })
+        const client = createAtomicClient({
+          executable: exe,
+          version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
+          environment: {},
+          spawn: async (request) => {
+            spawnedArgs.push([...request.args])
+            if (request.args[1] === "open") {
+              return exited(
+                "usage: atomic sandbox open [OPTIONS] <VIEW>\n  --acting-as <DID>\n  --ttl <SECONDS>\n  --capability <CAP>\n",
+              )
+            }
+            if (request.args[1] === "materialize") {
+              return exited("usage: atomic sandbox materialize [OPTIONS]\n  --prefix <PREFIX>\n")
+            }
+            return exited("")
           },
-        },
-      })
+          transport: {
+            kind,
+            async execute(command) {
+              transportCommands.push(command.operation)
+              return pointerOutput
+            },
+          },
+        })
 
-      // when
-      const pointer = await client.sandboxOpen({ ...call, view: "feat", ttlSeconds: 60, capabilities: ["read"] })
+        // when
+        const pointer = await client.sandboxOpen({ ...call, view: "feat", ttlSeconds: 60, capabilities: ["read"] })
 
-      // then
-      expect(pointer.view).toBe("feat")
-      expect(transportCommands).toEqual(["sandbox open"])
-      expect(spawnedArgs.some((args) => args.includes("--ttl=60"))).toBe(false)
-    } finally {
-      rmSync(binDir, { recursive: true, force: true })
-    }
-  })
+        // then
+        expect(pointer.view).toBe("feat")
+        expect(transportCommands).toEqual(["sandbox open"])
+        expect(spawnedArgs.some((args) => args.includes("--ttl=60"))).toBe(false)
+      } finally {
+        rmSync(binDir, { recursive: true, force: true })
+      }
+    },
+  )
 })

@@ -401,6 +401,60 @@ test("a manual run verifies its children and leaves the lead view for the human"
   })
 })
 
+test.each([
+  ["manual promotion", "manual" as const],
+  ["omitted promotion", undefined],
+])(
+  "#given a run with %s #when finishRunDetailed is called with explicit=true #then it runs publication validation and promotes",
+  async (_, promotion) => {
+    // given
+    const binding = {
+      cwd: fixture.repository,
+      sessionId: "lead",
+      workItem: fixture.intent,
+      runId: promotion === undefined ? "omitted-promo" : "explicit-manual",
+      ...(promotion === undefined ? {} : { promotion }),
+    }
+    await fixture.service.createRun(binding)
+    const child = await fixture.service.prepare({
+      ...binding,
+      sessionId: "worker",
+      recorderSessionId: "lead",
+      executor: "pi",
+      leaseSeconds: 60,
+    })
+    const id = child.descriptor.workspace_id
+    await fixture.writeChange(id)
+    const stopped = await stop(id)
+    await fixture.service.integrate(id)
+    const request = { ...binding, workspaces: [id] }
+
+    // when: without explicit, run stays manual
+    const manual = await fixture.service.finishRunDetailed(request)
+    expect(manual).toEqual({ status: "manual" })
+    expect(fixture.insertCount()).toBe(1)
+
+    // when: explicit=true hits publication violation first
+    fixture.faults.publication = "violating"
+    const blocked = await fixture.service.finishRunDetailed({ ...request, explicit: true })
+    expect(blocked).toMatchObject({ status: "review_required", reason: "publication_blocked" })
+    if (blocked.status === "review_required") {
+      expect(blocked.violations?.length).toBeGreaterThan(0)
+      expect(blocked.report?.conforms).toBe(false)
+    }
+    expect(fixture.insertCount()).toBe(1)
+
+    // when: publication conforms and explicit=true promotes
+    fixture.faults.publication = "conforming"
+    const promoted = await fixture.service.finishRunDetailed({ ...request, explicit: true })
+
+    // then
+    expect(promoted).toEqual({ status: "promoted" })
+    expect(fixture.insertCount()).toBe(2)
+    expect(fixture.branches.get("dev")?.hashes).toContain(stopped.lifecycle_receipt?.change_hashes[0])
+  },
+)
+
 for (const [fault, phase] of [
   ["failCreate", "allocating"],
   ["badMarker", "allocating"],

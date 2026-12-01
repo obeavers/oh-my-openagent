@@ -59,7 +59,6 @@ export function workspaceLeases(options: {
     if (closed || leases.get(id) !== entry) return
     const timer = setTimer(() => {
       if (closed || leases.get(id) !== entry || entry.timer !== timer) return
-      let retainedInLock = false
       let stopped = false
       void run(async () => {
         if (closed || leases.get(id) !== entry || entry.timer !== timer) return
@@ -83,7 +82,6 @@ export function workspaceLeases(options: {
           const willRetry =
             !closed && isTransientLeaseError(error) && entry.failures + 1 <= maxTransientRetries && remainingMs > 0
           if (!willRetry) {
-            retainedInLock = true
             await store.save({ ...descriptor, phase: "retained", retained_reason: "lease_renewal_lost" })
           }
           throw error
@@ -95,7 +93,7 @@ export function workspaceLeases(options: {
           entry.lastRenewedAt = now()
           arm(id, entry, Math.min(60_000, (entry.leaseSeconds * 1000) / 3))
         },
-        async (error: unknown) => {
+        (error: unknown) => {
           if (closed || leases.get(id) !== entry || entry.timer !== timer) return
           const remainingMs = entry.lastRenewedAt + entry.leaseSeconds * 1000 - now()
           const nextFailures = entry.failures + 1
@@ -107,16 +105,6 @@ export function workspaceLeases(options: {
             )
             arm(id, entry, backoffMs)
             return
-          }
-          if (!retainedInLock) {
-            try {
-              const current = await store.load(id)
-              if (current.phase === "running") {
-                await store.save({ ...current, phase: "retained", retained_reason: "lease_renewal_lost" })
-              }
-            } catch (saveError) {
-              warn(`Atomic workspace ${id} failed to persist retained state: ${String(saveError)}`)
-            }
           }
           cancel(id)
           warn(`Atomic workspace ${id} lease renewal failed: ${String(error)}`)

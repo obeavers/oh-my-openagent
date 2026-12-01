@@ -39,8 +39,23 @@ export function createScopeCache(client: AtomicClient, now = Date.now) {
       return value
     },
     invalidate(checkout?: string) {
-      for (const key of cache.keys())
-        if (!checkout || key === checkout || key.startsWith(checkout + "/")) cache.delete(key)
+      if (!checkout) {
+        cache.clear()
+        return
+      }
+      const trimmed = checkout.replace(/[\\/]+$/, "")
+      const prefix = trimmed.length === 0 ? checkout : trimmed
+      for (const key of cache.keys()) {
+        if (
+          key === checkout ||
+          key === prefix ||
+          key.startsWith(prefix + "/") ||
+          key.startsWith(prefix + "\\") ||
+          (trimmed.length === 0 && (key.startsWith("/") || key.startsWith("\\")))
+        ) {
+          cache.delete(key)
+        }
+      }
     },
   }
 }

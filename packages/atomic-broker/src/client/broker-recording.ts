@@ -8,6 +8,8 @@ import type { SpoolEvent } from "../server/inbox"
 import * as z from "zod"
 const APPEND_ACK_MS = 250
 const MAX_PENDING_PER_SESSION = 2000
+const DEFAULT_SETTLE_TIMEOUT_MS = 30_000
+const RPC_TIMEOUT_MARGIN_MS = 2_000
 const PERMANENT_RECORD_ERRORS = new Set<AtomicError["code"]>(["invalid_input", "ownership_mismatch", "unauthorized"])
 type AdmissionValue = z.infer<typeof Admission>
 function awaitBudget<T>(work: Promise<T>, budget: { timeoutMs: number; signal?: AbortSignal }): Promise<T> {
@@ -38,7 +40,12 @@ function awaitBudget<T>(work: Promise<T>, budget: { timeoutMs: number; signal?: 
     )
   })
 }
-export function createBrokerRecordingPort(connection: BrokerConnection, inbox: string): AtomicRecordingPort {
+export function createBrokerRecordingPort(
+  connection: BrokerConnection,
+  inbox: string,
+  options?: { readonly settleTimeoutMs?: number },
+): AtomicRecordingPort {
+  const settleTimeoutMs = (options?.settleTimeoutMs ?? DEFAULT_SETTLE_TIMEOUT_MS) + RPC_TIMEOUT_MARGIN_MS
   let seq = 0,
     closing = false
   const pending = new Map<string, SpoolEvent>(),
@@ -91,7 +98,9 @@ export function createBrokerRecordingPort(connection: BrokerConnection, inbox: s
     },
     async settleParent(scope) {
       await drainLane(scope.sessionId)
-      return z.boolean().parse(await connection.request("atomic/record.settle", scope, { mutation: true }))
+      return z
+        .boolean()
+        .parse(await connection.request("atomic/record.settle", scope, { mutation: true, timeoutMs: settleTimeoutMs }))
     },
     async flush(key, budget) {
       const startedAt = Date.now()

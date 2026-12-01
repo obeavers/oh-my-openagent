@@ -9,8 +9,9 @@ Use Atomic, not Git, for ordinary version-control work inside an active Atomic
 repository. Inspect state with `atomic_vcs` (`status`, `diff`, `log`, `change`).
 `change` returns the recorded provenance (model, tokens, cost, session) and the
 turn's decision ledger; read it to learn why code exists before changing it.
-`atomic_vcs candidates` previews which changes a view would bring into its
-target before you ask for a review.
+`atomic_vcs provenance` returns a W3C PROV JSON-LD document for `change_hash`,
+with optional `sign: true` and `identity`. `atomic_vcs candidates` previews
+which changes a view would bring into its target before you ask for a review.
 Use `atomic_query` to locate code and entities or follow relationships between
 graph nodes. Narrow `code` searches with `path_filter`, `file_type` or
 `case_insensitive` instead of scanning the whole repository. Use Atomic's CLI
@@ -23,12 +24,16 @@ investigations; those skills are not required.
   `steps`. For example, use `{"type":"kg_search","query":"createHooks","bind":"found"}`
   followed by `{"type":"kg_neighbors","node_id":"$found","depth":2}`.
   Use `patch_evidence` with `change_iri` and `limits: {"max_operations": 20}`
-  to inspect bounded operations for a recorded change.
+  to inspect bounded operations for a recorded change. `validate` runs built-in
+  PurRDF SHACL publication shapes and any custom shapes, with optional
+  `profile`, `shape` and `node`. `ask` runs grounded graph Q&A for `question`
+  with optional `max_turns`.
 - `atomic_why`: pass repository-relative `path` and, optionally, a 1-based
-  recorded `line` or indexed `symbol`. It returns the owning change, provenance
-  when recorded, and an intent when the graph has a unique link. The default
-  location is the last recorded line. References describe recorded history,
-  not necessarily the current contents of a dirty file.
+  recorded `line`, indexed `symbol`, or `sign: true` for a signed provenance
+  envelope. It returns the owning change, provenance when recorded, and an
+  intent when the graph has a unique link. The default location is the last
+  recorded line. References describe recorded history, not necessarily the
+  current contents of a dirty file.
 - `atomic_session`: `show` reads the current or supplied `session_id`
   ledger; `status` reads recorder status; `attest_summary` reads Atomic's
   native summary for `view` and an optional `pending` target view. Atomic
@@ -47,6 +52,8 @@ investigations; those skills are not required.
 - If there is no assigned intent, look for existing work with `list` before
   creating one. Use `start` to associate an intent with this session. Edit its
   files with normal file-editing tools.
+- Use `graph` with `intent_id` and optional `max_nodes` to inspect the
+  multi-intent and change lineage graph.
 - Use `author` to create and validate a typed draft. Supply `title`, `kind`,
   `why`, `criteria` (strings), `tasks` (`text`, one-based `criteria` indices,
   repository-relative `files`), `refs` (`to` URN and `edge`), and `informed_by`
@@ -85,7 +92,9 @@ Keep durable decisions, lessons and constraints in `atomic_memory`. Include
 URNs when relevant. If attestation fails after creation, inspect and repair the
 returned memory ID instead of creating a duplicate. Use `atomic_memory` with
 `operation: "list"` to see existing memories, `show` to read one, and `verify`
-to check its signature before relying on it.
+to check its signature before relying on it. Use `atomic_distill` to preview or
+apply project-only memory distillation into attested vault memories; private
+paths stay in local memory-core and are never distilled.
 
 ## Rewind, batch rewrites and stacks
 
@@ -116,6 +125,12 @@ duplicate normal turn recording. A settle in a shared checkout can include
 pending changes from multiple sessions, so attribution there is approximate.
 Use an assigned isolated workspace when exact attribution is required.
 
+Use `atomic_workspace` to manage isolated workspaces and runs: `list` shows
+tracked workspaces, `inspect` reads one descriptor, `promote` inserts a settled
+workspace into its target view, `finish_run` completes and promotes a settled
+run view, `remediate` prepares a remediation view, and `cleanup` sweeps an
+ended workspace.
+
 If recording is unhealthy, use `atomic_vcs status` to find pending paths. Do
 not promote or discard them. Report the affected checkout and paths to the
 user; they can repair the recorder or manually run
@@ -144,6 +159,11 @@ or modified artifact invalidates verification. If verification passes,
 pass `manifest` to `evidence_render` and use its Markdown for the PR's
 QA & Evidence section. Rendering alone does not verify the manifest.
 Keep the raw artifacts local and never commit them.
+
+When `atomic.git_bridge.enabled` is enabled in user configuration,
+`atomic_git_bridge` supports `preview` (dry-run Git import), `import` (requires
+`confirm: true`), `verify` (verify Git shim state), and `publish` (publish a
+settled `atomic-...` workspace draft view to a new Git branch).
 
 Keep the Atomic changes and review intent traceable in the pull request body.
 Inspect the work and obtain any required promotion or publication approval.
