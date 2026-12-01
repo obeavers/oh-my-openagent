@@ -767,6 +767,7 @@ export class BackgroundManager {
           if (item.task.sessionId) {
             clearDelegatedChildSessionBootstrap(item.task.sessionId)
             await this.abortSessionWithLogging(item.task.sessionId, "startTask error cleanup")
+            await settleTaskWorkspace(item.task.sessionId, "error")
           }
 
           // Update continuation marker for CLI run mode
@@ -1110,6 +1111,7 @@ The fallback retry session is now created and can be inspected directly.
         // Awaited to prevent dangling promise during subagent teardown (Bun/WebKit SIGABRT)
         clearDelegatedChildSessionBootstrap(sessionID)
         await this.abortSessionWithLogging(sessionID, "launch error cleanup")
+        await settleTaskWorkspace(sessionID, "interrupt")
 
         this.markForNotification(existingTask)
         this.enqueueNotificationForParent(existingTask.parentSessionId, () =>
@@ -1706,6 +1708,7 @@ The fallback retry session is now created and can be inspected directly.
         if (existingTask.sessionId) {
           clearDelegatedChildSessionBootstrap(existingTask.sessionId)
           await this.abortSessionWithLogging(existingTask.sessionId, "resume error cleanup")
+          await settleTaskWorkspace(existingTask.sessionId, "interrupt")
         }
 
         this.markForNotification(existingTask)
@@ -3287,15 +3290,18 @@ The task was re-queued on a fallback model after a retryable failure.
           }
         }
         this.cleanupPendingByParent(task)
-        if (task.sessionId) {
-          void settleTaskWorkspace(task.sessionId, "error")
-        }
+        const sessionId = task.sessionId
         // Update continuation marker for CLI run mode
         if (task.parentSessionId) {
           this.updateBackgroundTaskMarker(task.parentSessionId)
         }
         this.markForNotification(task)
-        this.enqueueNotificationForParent(task.parentSessionId, () => this.notifyParentSession(task)).catch((err) => {
+        this.enqueueNotificationForParent(task.parentSessionId, async () => {
+          if (sessionId) {
+            await settleTaskWorkspace(sessionId, "error")
+          }
+          await this.notifyParentSession(task)
+        }).catch((err) => {
           log("[background-agent] Error in notifyParentSession for stale-pruned task:", { taskId: task.id, error: err })
         })
       },
@@ -3312,10 +3318,10 @@ The task was re-queued on a fallback model after a retryable failure.
       notifyParentSession: (task) =>
         this.enqueueNotificationForParent(task.parentSessionId, () => this.notifyParentSession(task)),
       sessionStatuses: allStatuses,
-      onTaskInterrupted: (task) => {
+      onTaskInterrupted: async (task) => {
         removeTaskToastTracking(task.id)
         if (task.sessionId) {
-          void settleTaskWorkspace(task.sessionId, "interrupt")
+          await settleTaskWorkspace(task.sessionId, "interrupt")
         }
       },
     })

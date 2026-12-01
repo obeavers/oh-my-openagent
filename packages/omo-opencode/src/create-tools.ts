@@ -31,6 +31,7 @@ export async function createTools(args: {
     | "skillMcpManager"
     | "modelFallbackControllerAccessor"
     | "monitorManager"
+    | "atomicTeamWorkspaces"
   >
 }): Promise<CreateToolsResult> {
   const { ctx, pluginConfig, managers } = args

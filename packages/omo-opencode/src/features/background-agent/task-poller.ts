@@ -122,7 +122,7 @@ async function interruptStaleTask(args: {
   directory?: string
   concurrencyManager: ConcurrencyManager
   notifyParentSession: (task: BackgroundTask) => Promise<void>
-  onTaskInterrupted: (task: BackgroundTask) => void
+  onTaskInterrupted: (task: BackgroundTask) => void | Promise<void>
   sessionID: string
   reason: string
   staleMinutes: number
@@ -174,7 +174,7 @@ async function interruptStaleTask(args: {
     task.concurrencyKey = undefined
   }
 
-  onTaskInterrupted(task)
+  await onTaskInterrupted(task)
   log(`[background-agent] Task ${task.id} interrupted: ${logReason}`)
 
   try {
@@ -192,7 +192,7 @@ export async function checkAndInterruptStaleTasks(args: {
   concurrencyManager: ConcurrencyManager
   notifyParentSession: (task: BackgroundTask) => Promise<void>
   sessionStatuses?: SessionStatusMap
-  onTaskInterrupted?: (task: BackgroundTask) => void
+  onTaskInterrupted?: (task: BackgroundTask) => void | Promise<void>
   getSessionActivity?: SessionActivityResolver
 }): Promise<void> {
   const {

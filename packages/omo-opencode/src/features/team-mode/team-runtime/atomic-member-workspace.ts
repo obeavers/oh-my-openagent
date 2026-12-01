@@ -13,8 +13,10 @@ import type { ActiveAtomicRuntime } from "../../atomic/runtime"
 import { drainSession } from "../../atomic/workspace-recording"
 import type { BackgroundManager } from "../../background-agent/manager"
 import type { RuntimeStateMember } from "../types"
+import { cleanupAtomicRunView } from "./atomic-run-view-cleanup"
 
-export type TeamAtomicWorkspaces = Omit<ReturnType<typeof createTeamAtomicWorkspaces>, "service"> & {
+export type TeamAtomicWorkspaces = Omit<ReturnType<typeof createTeamAtomicWorkspaces>, "service" | "cleanupRunView"> & {
+  readonly cleanupRunView?: (runId: string) => Promise<void>
   readonly service: () => Promise<
     Pick<AtomicWorkspaceService, "load" | "promote" | "cleanup" | "integrate" | "finishRun" | "prepare">
   >
@@ -200,5 +202,16 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     return owned
   }
 
-  return { startTeam, attach, stop, settleCompleted, finishTeamRun, list, service: runtime.workspaceService }
+  const cleanupRunView = (runId: string) => cleanupAtomicRunView(runtime, runId)
+
+  return {
+    startTeam,
+    attach,
+    stop,
+    settleCompleted,
+    finishTeamRun,
+    cleanupRunView,
+    list,
+    service: runtime.workspaceService,
+  }
 }

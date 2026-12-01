@@ -10,7 +10,10 @@ import {
 } from "@oh-my-opencode/atomic-core"
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { createOpencodeClient } from "@opencode-ai/sdk"
+import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 import { createOpenCodeAtomicHooks } from "./hooks"
+import type { ActiveAtomicRuntime } from "./runtime"
+import { settleTaskWorkspace } from "./workspace-recording"
 
 type Recorder = ReturnType<typeof createOpenCodeAtomicHooks>
 
@@ -1000,6 +1003,376 @@ test("#given sessionFork fails with version_unsupported #when a child starts #th
 
     // then
     expect(recorded).toContain("ses_child:session-start")
+  } finally {
+    await hooks.dispose()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+test("#given a sandbox child with an open turn #when settleTaskWorkspace runs before session.idle #then stop is emitted once before drain and late idle is deduped", async () => {
+  // given
+  const root = await realpath(await mkdtemp(join(tmpdir(), "omo-atomic-force-close-")))
+  const sandbox = join(root, "sandbox")
+  await mkdir(join(root, ".atomic"), { recursive: true })
+  await mkdir(sandbox)
+  const events: string[] = []
+  let turnOpen = false
+  let ended = false
+  const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
+  const client = createAtomicClient({
+    executable: join(root, "atomic"),
+    version,
+    environment: {},
+    spawn: async () => ({ kind: "exited", exitCode: 0, stdout: "", stderr: "" }),
+  })
+  const settings = OmoAtomicSettingsSchema.parse({ enabled: true, isolation: { promotion: "manual" } })
+  const context = createAtomicContextService({ client, policy: settings.context, warn: () => undefined })
+  const descriptor = {
+    schema_version: 1 as const,
+    provider: "atomic" as const,
+    workspace_id: `atomic-${"c".repeat(32)}`,
+    repository_root: root,
+    source_view: "dev",
+    view: `atomic-${"c".repeat(32)}`,
+    target_view: "dev",
+    base_dir: sandbox,
+    sandbox_dir: sandbox,
+    relative_cwd: ".",
+    owner: {
+      host: { pid: 1 },
+      child: { kind: "host-session" as const, socket: "socket", session_path: "ses_sync_child" },
+    },
+    session_id: "ses_lead:task:00000000-0000-4000-8000-000000000010",
+    executor: "opencode" as const,
+    work_item: "work",
+    lease_seconds: 60,
+    lifecycle_run_id: "00000000-0000-4000-8000-000000000011",
+    lifecycle_ended: false,
+    base_state: "A".repeat(52),
+    phase: "running" as const,
+    operation_id: "00000000-0000-4000-8000-000000000012",
+  }
+  const host = createOpencodeClient({
+    baseUrl: "http://opencode.invalid",
+    fetch: async () =>
+      Response.json({
+        id: "ses_sync_child",
+        directory: sandbox,
+        projectID: "p",
+        title: "sync child",
+        version: "1",
+        time: { created: 1, updated: 1 },
+      }),
+  })
+  const hooks = createOpenCodeAtomicHooks({
+    recordingEnabled: true,
+    contextEnabled: false,
+    ctx: { directory: root, client: host },
+    runtime: {
+      kind: "active",
+      ready: {
+        kind: "ready",
+        client,
+        executable: client.executable,
+        version,
+        compatibility: client.compatibility,
+        repositoryRoot: root,
+        currentView: "dev",
+        identity: "present",
+        capabilities: { mutations: true, recording: true },
+        hookInstalledAgents: [],
+      },
+      settings,
+      context,
+      checkoutRoot: root,
+      isSandbox: false,
+      workspaceActive: true,
+      teamIsolation: true,
+      leaseSeconds: 60,
+      mutationRefusal: undefined,
+      displaceGit: false,
+      scope: async (cwd) => ({
+        cwd,
+        repository: root,
+        view: "dev",
+        needsReindex: false,
+        clean: true,
+        workspace: descriptor,
+      }),
+      workspaceService: async () =>
+        unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["workspaceService"]>>>({
+          stop: async (_id: string, settle: () => Promise<void>) => {
+            await settle()
+            events.push("workspace:stop")
+            return descriptor
+          },
+        }),
+      recordingOwner: async () => "omo",
+      backend: {
+        mode: "direct",
+        recording: {
+          record: async (_session, event) => {
+            events.push(`record:${event.verb}`)
+            if (event.verb === "user-prompt") turnOpen = true
+            if (event.verb === "stop") turnOpen = false
+            if (event.verb === "session-end") ended = true
+            return "queued"
+          },
+          flush: async () => {
+            events.push(`flush:turnOpen=${String(turnOpen)}:ended=${String(ended)}`)
+            return {
+              pending: 0,
+              blocked: false,
+              started: true,
+              ended,
+              turnOpen,
+              correlation: "complete",
+              ackedVerbs: ["session-start", "user-prompt", "stop", ...(ended ? ["session-end"] : [])],
+            }
+          },
+          close: async () => {},
+        },
+        close: async () => {},
+      },
+      sessionOperations: async (sessionId) => createAtomicOperations({ client, context, sessionId }),
+      saveIntent: async () => {},
+      forgetSession: () => {},
+    },
+  })
+
+  try {
+    // when
+    await hooks.onPrompt(
+      { sessionID: "ses_sync_child" },
+      {
+        message: {
+          id: "msg_sync_1",
+          sessionID: "ses_sync_child",
+          role: "user",
+          time: { created: 1 },
+          agent: "build",
+          model: { modelID: "fake", providerID: "fake" },
+        },
+        parts: [{ type: "text", id: "prt_s1", sessionID: "ses_sync_child", messageID: "msg_sync_1", text: "do work" }],
+      },
+    )
+    await settleTaskWorkspace("ses_sync_child", "completed")
+    hooks.onEvent({ type: "session.idle", properties: { sessionID: "ses_sync_child" } })
+    await hooks.dispose()
+
+    // then
+    expect(events).toEqual([
+      "record:session-start",
+      "record:user-prompt",
+      "record:stop",
+      "flush:turnOpen=false:ended=false",
+      "record:session-end",
+      "flush:turnOpen=false:ended=true",
+      "workspace:stop",
+    ])
+  } finally {
+    await hooks.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("#given a runtime with disposeWorkspaceService #when hooks.dispose runs #then workspace service is disposed before backend close", async () => {
+  // given
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "omo-atomic-dispose-order-")))
+  await mkdir(join(directory, ".atomic"))
+  const order: string[] = []
+  const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
+  const client = createAtomicClient({
+    executable: join(directory, "atomic"),
+    version,
+    environment: {},
+    spawn: async () => ({ kind: "exited", exitCode: 0, stdout: "", stderr: "" }),
+  })
+  const settings = OmoAtomicSettingsSchema.parse({ enabled: true })
+  const context = createAtomicContextService({ client, policy: settings.context, warn: () => undefined })
+  const hooks = createOpenCodeAtomicHooks({
+    recordingEnabled: false,
+    contextEnabled: false,
+    ctx: { directory, client: createOpencodeClient() },
+    runtime: {
+      kind: "active",
+      ready: {
+        kind: "ready",
+        client,
+        executable: client.executable,
+        version,
+        compatibility: client.compatibility,
+        repositoryRoot: directory,
+        currentView: "dev",
+        identity: "present",
+        capabilities: { mutations: true, recording: true },
+        hookInstalledAgents: [],
+      },
+      settings,
+      context,
+      checkoutRoot: directory,
+      isSandbox: false,
+      workspaceActive: false,
+      teamIsolation: false,
+      leaseSeconds: 1,
+      mutationRefusal: undefined,
+      displaceGit: false,
+      scope: async (cwd) => ({ cwd, repository: directory, view: "dev", needsReindex: false }),
+      workspaceService: async () => {
+        throw new Error("unused")
+      },
+      disposeWorkspaceService: async () => {
+        order.push("workspaceService:dispose")
+      },
+      recordingOwner: async () => "omo",
+      backend: {
+        mode: "direct",
+        close: async () => {
+          order.push("backend:close")
+        },
+      },
+      sessionOperations: async (sessionId) => createAtomicOperations({ client, context, sessionId }),
+      saveIntent: async () => {},
+      forgetSession: () => {},
+    },
+  })
+
+  try {
+    // when
+    await hooks.dispose()
+
+    // then
+    expect(order).toEqual(["workspaceService:dispose", "backend:close"])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test("#given a parent with more in-memory prompts than Atomic turn_count #when a child starts #then sessionFork derives atTurn from sessionShow instead of seen count", async () => {
+  // given
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "omo-atomic-fork-show-")))
+  await mkdir(join(directory, ".atomic"))
+  const forkArgs: Array<readonly string[]> = []
+  const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
+  const client = createAtomicClient({
+    executable: join(directory, "atomic"),
+    version,
+    environment: {},
+    spawn: async ({ args }) => {
+      if (args[0] === "session" && args[1] === "show") {
+        return {
+          kind: "exited",
+          exitCode: 0,
+          stdout: JSON.stringify([{ session_id: "ses_parent", turn_count: 1 }, []]),
+          stderr: "",
+        }
+      }
+      if (args[0] === "session" && args[1] === "fork") {
+        forkArgs.push(args)
+        return {
+          kind: "exited",
+          exitCode: 0,
+          stdout: "Forked session ses_parent\n  Child session: ses_child\n",
+          stderr: "",
+        }
+      }
+      if (args[0] === "agent" && args[1] === "hooks" && args[3] === "file-snapshot") {
+        return {
+          kind: "exited",
+          exitCode: 0,
+          stdout: JSON.stringify({ dirty: [], files: {}, scope_version: 1, view: "dev" }),
+          stderr: "",
+        }
+      }
+      return { kind: "exited", exitCode: 0, stdout: "", stderr: "" }
+    },
+  })
+  const settings = OmoAtomicSettingsSchema.parse({ enabled: true })
+  const recording = createLocalRecordingPort({
+    client,
+    repository: directory,
+    acquireLock: async () => () => {},
+    invalidateContext: () => {},
+    warn: () => {},
+  })
+  const context = createAtomicContextService({ client, policy: settings.context, warn: () => undefined })
+  const hooks = createOpenCodeAtomicHooks({
+    recordingEnabled: true,
+    contextEnabled: false,
+    ctx: { directory, client: createOpencodeClient() },
+    runtime: {
+      kind: "active",
+      ready: {
+        kind: "ready",
+        client,
+        executable: client.executable,
+        version,
+        compatibility: client.compatibility,
+        repositoryRoot: directory,
+        currentView: "dev",
+        identity: "present",
+        capabilities: { mutations: true, recording: true },
+        hookInstalledAgents: [],
+      },
+      settings,
+      context,
+      checkoutRoot: directory,
+      isSandbox: false,
+      workspaceActive: false,
+      teamIsolation: false,
+      leaseSeconds: 1,
+      mutationRefusal: undefined,
+      displaceGit: false,
+      scope: async (cwd) => ({ cwd, repository: directory, view: "dev", needsReindex: false }),
+      workspaceService: async () => {
+        throw new Error("unused")
+      },
+      recordingOwner: async () => "omo",
+      backend: { mode: "direct", recording, close: (budget) => recording.close(budget) },
+      sessionOperations: async (sessionId) => createAtomicOperations({ client, context, sessionId }),
+      saveIntent: async () => {},
+      forgetSession: () => {},
+    },
+  })
+
+  try {
+    // when: 3 in-memory prompts seen on parent, while Atomic sessionShow reports turn_count: 1
+    const parent = turn(hooks, directory, "ses_parent")
+    for (const id of ["msg_2", "msg_3"]) {
+      await hooks.onPrompt(
+        { sessionID: "ses_parent" },
+        {
+          message: {
+            id,
+            sessionID: "ses_parent",
+            role: "user",
+            time: { created: 2 },
+            agent: "build",
+            model: { modelID: "fake", providerID: "fake" },
+          },
+          parts: [{ type: "text", id: `prt_${id}`, sessionID: "ses_parent", messageID: id, text: "next" }],
+        },
+      )
+    }
+    hooks.onEvent({
+      type: "session.created",
+      properties: {
+        info: {
+          id: "ses_child",
+          parentID: "ses_parent",
+          directory,
+          projectID: "p",
+          title: "child",
+          version: "1",
+          time: { created: 3, updated: 3 },
+        },
+      },
+    })
+    parent.stop()
+    await hooks.dispose()
+
+    // then: uses sessionShow turn_count (1 -> --at-turn=0), never in-memory seen count (3 -> --at-turn=2)
+    expect(forkArgs).toHaveLength(1)
+    expect(forkArgs[0]).toContain("--at-turn=0")
   } finally {
     await hooks.dispose()
     await rm(directory, { recursive: true, force: true })

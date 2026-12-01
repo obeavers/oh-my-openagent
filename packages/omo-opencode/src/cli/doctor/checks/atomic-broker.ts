@@ -5,7 +5,7 @@ import {
   type AtomicTransportSelection,
 } from "@oh-my-opencode/atomic-broker"
 import { atomicEnvironment, locateAtomicRepository } from "@oh-my-opencode/atomic-core"
-import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
+import { resolveOmoProfileName, type OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
@@ -50,12 +50,14 @@ export async function atomicBrokerDetails(
   const environment = atomicEnvironment(process.env)
   if (process.env.OMO_ATOMIC_BROKER_DIR) environment.OMO_ATOMIC_BROKER_DIR = process.env.OMO_ATOMIC_BROKER_DIR
   const binaryPath = settings.binary_path
+  const profile = resolveOmoProfileName()
   const result = await inspect(
     await brokerPaths({
       repository: location.repository,
       binaryPath,
       environment,
       sandboxRoot: settings.isolation?.sandbox_root,
+      profile,
     }),
   )
   const counts = result.running ? result.health.journal : result

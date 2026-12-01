@@ -68,6 +68,7 @@ export function createOpenCodeAtomicHooks(options: {
   const { runtime, ctx } = options
   const sessions = new Map<string, Session>()
   const deleted = new Set<string>()
+  const syntheticStopSessions = new Set<string>()
   const initializing = new Set<Promise<unknown>>()
   let closed = false
   const enrichEnabled = runtime.settings.enrich.enabled && runtime.mutationRefusal === undefined
@@ -147,13 +148,11 @@ export function createOpenCodeAtomicHooks(options: {
               }
               const forkChildLineage = async () => {
                 if (!forkParentId || forkParentId === sessionId) return
-                const parentSeen = sessions.get(forkParentId)?.seen.size ?? 0
                 await forkAtomicChildSession({
                   client: runtime.ready.client,
                   cwd: repository,
                   parentSessionId: forkParentId,
                   childSessionId: sessionId,
-                  atTurn: parentSeen > 0 ? parentSeen - 1 : undefined,
                   signal: AbortSignal.timeout(runtime.settings.recording.timeout_ms),
                   warn: (reason, error) =>
                     log("[atomic] OpenCode child session fork skipped", {
@@ -174,6 +173,9 @@ export function createOpenCodeAtomicHooks(options: {
                   return undefined
                 }
                 const lane = bindWorkspaceRecording(runtime, session, scope.workspace, {
+                  forceCloseTurn: async () => {
+                    if (sessionRef !== undefined) closeTurnForStop(sessionId, sessionRef, false)
+                  },
                   flushQueue: async () => {
                     await sessionRef?.queue.catch(() => undefined)
                   },
@@ -295,6 +297,23 @@ export function createOpenCodeAtomicHooks(options: {
     )
   }
 
+  function closeTurnForStop(sessionId: string, session: Session, requireAssistant: boolean): boolean {
+    const turn = session.turn
+    if (turn === undefined) return false
+    if (requireAssistant && turn.assistants.size === 0) return false
+    const usageFields = turn.usage.stopFields()
+    turn.usage.clear()
+    enqueue(
+      session,
+      "stop",
+      { turn_number: turn.number, model: turn.model, provider: turn.provider, ...usageFields },
+      { turnId: turn.id },
+    )
+    session.turn = undefined
+    if (!requireAssistant) syntheticStopSessions.add(sessionId)
+    return true
+  }
+
   const onPrompt: NonNullable<Hooks["chat.message"]> = async (input, output) => {
     if (recording === undefined) return
     const session = getSession(input.sessionID)
@@ -306,6 +325,7 @@ export function createOpenCodeAtomicHooks(options: {
     // A no-reply injection starts no turn; synthetic and command turns still run tools that need an open turn.
     if (texts.some(hasInternalNoReplyMarker) || !messageId || session.seen.has(messageId)) return
     const prompt = delegated ?? (real.length > 0 ? real : texts.map(stripInternalInitiatorMarkers)).join("\n")
+    syntheticStopSessions.delete(input.sessionID)
     session.seen.add(messageId)
     const model = output.message.model ?? input.model
     session.turn?.usage.clear()
@@ -402,10 +422,10 @@ export function createOpenCodeAtomicHooks(options: {
         deleted.add(id)
         const session = sessions.get(id)
         if (session !== undefined) {
-          session.turn?.usage.clear()
-          session.turn = undefined
+          closeTurnForStop(id, session, false)
           enqueue(session, "session-end", { reason: "deleted" })
         }
+        syntheticStopSessions.delete(id)
         if (session?.recording) {
           const settled = session.recording
             .then((binding) => binding?.settleDeletedTask?.())
@@ -463,18 +483,11 @@ export function createOpenCodeAtomicHooks(options: {
         if (event.type === "session.status" && event.properties.status.type !== "idle") break
         if (event.type === "session.idle" && "synthetic" in event.properties && event.properties.synthetic === true)
           break
-        const session = sessions.get(event.properties.sessionID)
-        const turn = session?.turn
-        if (session === undefined || turn === undefined || turn.assistants.size === 0) break
-        const usageFields = turn.usage.stopFields()
-        turn.usage.clear()
-        enqueue(
-          session,
-          "stop",
-          { turn_number: turn.number, model: turn.model, provider: turn.provider, ...usageFields },
-          { turnId: turn.id },
-        )
-        session.turn = undefined
+        const sessionId = event.properties.sessionID
+        if (syntheticStopSessions.delete(sessionId)) break
+        const session = sessions.get(sessionId)
+        if (session === undefined) break
+        closeTurnForStop(sessionId, session, true)
         break
       }
       default:
@@ -490,6 +503,7 @@ export function createOpenCodeAtomicHooks(options: {
       await Promise.allSettled(initializing)
       for (const id of sessions.keys()) closeWorkspaceRecording(id)
       await Promise.all([...enrichers.values()].map((scheduler) => scheduler.flush()))
+      await runtime.disposeWorkspaceService?.()
       await runtime.backend.close({ timeoutMs: 5000 })
     })().catch((error: unknown) =>
       log("[atomic] OpenCode recording shutdown failed", {
