@@ -2,40 +2,14 @@ import {
   ATOMIC_READ_TIMEOUT_MS,
   AtomicError,
   type AtomicCallOptions,
-  type AtomicTransportCommand,
   type AtomicTransport,
+  type AtomicTransportCommand,
 } from "@oh-my-opencode/atomic-core"
 import type { LibatomicAddon } from "./libatomic-loader"
-import { lengthDelimitedField, readLengthDelimitedField } from "./protobuf-wire"
+import { executeNapiOperation } from "./napi-codecs"
+import { parseNapiOperation } from "./napi-parsers"
 
-const RESOLVE_REPOSITORY = "/atomic.DaemonService/ResolveRepository"
-const QUERY_GRAPH = "/atomic.KnowledgeService/QueryGraph"
-const QUERY_PLAN_ARGS = ["query", "plan", "--json"]
 const DEMOTE_AFTER_FAILURES = 3
-
-/**
- * Runs `query plan` inside this process. Field numbers follow the 0.22.x contract: ResolveRepository
- * takes `path = 1` and answers `repository = 1`; QueryGraph takes `repository = 1` and `plan = 9`
- * (`plan_json = 1`) and answers `plan_result = 5`, the JSON document the CLI prints for `--json`.
- */
-async function queryPlanInProcess(addon: LibatomicAddon, cwd: string, plan: string): Promise<string> {
-  const resolved = await addon.call(RESOLVE_REPOSITORY, lengthDelimitedField(1, Buffer.from(cwd)))
-  const repository = readLengthDelimitedField(resolved, 1)
-  if (repository === undefined) throw new Error("libatomic resolved no repository reference")
-  const query = lengthDelimitedField(9, lengthDelimitedField(1, Buffer.from(plan)))
-  const reply = await addon.call(QUERY_GRAPH, Buffer.concat([lengthDelimitedField(1, repository), query]))
-  const result = readLengthDelimitedField(reply, 5)
-  if (result === undefined) throw new Error("libatomic returned no plan result")
-  return result.toString("utf8")
-}
-
-function planOf(command: AtomicTransportCommand): string | undefined {
-  const exact =
-    command.operation === "query plan" &&
-    command.args.length === QUERY_PLAN_ARGS.length &&
-    command.args.every((arg, index) => arg === QUERY_PLAN_ARGS[index])
-  return exact ? command.stdin : undefined
-}
 
 function withinBudget<T>(work: Promise<T>, command: AtomicTransportCommand, call: AtomicCallOptions): Promise<T> {
   const context = { operation: command.operation, sideEffectsPossible: command.mutation }
@@ -59,13 +33,16 @@ function withinBudget<T>(work: Promise<T>, command: AtomicTransportCommand, call
   })
 }
 
-/** Answers `query plan` inside this process within the command's time budget and refuses every other operation. */
+/**
+ * Answers verified CLI-parity read-only operations inside this process within the command's time budget
+ * and refuses every other operation with `unsupported_capability`.
+ */
 export function createLibatomicTransport(addon: LibatomicAddon): AtomicTransport {
   return {
     kind: "napi",
     execute(command, call) {
-      const plan = planOf(command)
-      if (plan === undefined)
+      const operation = parseNapiOperation(command)
+      if (operation === undefined)
         return Promise.reject(
           new AtomicError("unsupported_capability", {
             operation: command.operation,
@@ -73,7 +50,7 @@ export function createLibatomicTransport(addon: LibatomicAddon): AtomicTransport
             message: `libatomic cannot answer atomic ${command.operation} with the CLI document`,
           }),
         )
-      return withinBudget(queryPlanInProcess(addon, call.cwd, plan), command, call)
+      return withinBudget(executeNapiOperation(addon, call.cwd, operation), command, call)
     },
   }
 }
@@ -101,7 +78,7 @@ export function createNapiTransport(input: { addon: LibatomicAddon; cli: AtomicT
     transport: {
       kind: "napi",
       async execute(command, call) {
-        if (demotion !== undefined || planOf(command) === undefined) return input.cli.execute(command, call)
+        if (demotion !== undefined || parseNapiOperation(command) === undefined) return input.cli.execute(command, call)
         let failure: unknown
         try {
           const stdout = await inProcess.execute(command, call)

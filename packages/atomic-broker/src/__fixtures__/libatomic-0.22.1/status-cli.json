@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "repository_root": "/private/tmp/atomic-fixture-napi-0221/repo",
+  "view": "dev",
+  "state": "256AVIPN3AUMM66VHYIMPZCVJDINZHWJX4NSISNEQ4UQ7UGZWDYA",
+  "clean": false,
+  "needs_reindex": false,
+  "stale_index_count": 0,
+  "entries": [
+    {
+      "path": ".vault/memory/01m8qjj2ws8vqt4x8bsf836p13.md",
+      "status": "untracked",
+      "code": "?",
+      "details": null
+    },
+    {
+      "path": ".vault/memory/01m8qjj2zwbcgt6w3nms5eyj5v.md",
+      "status": "untracked",
+      "code": "?",
+      "details": null
+    },
+    {
+      "path": "src/alpha.ts",
+      "status": "modified",
+      "code": "M",
+      "details": null
+    },
+    {
+      "path": "src/beta.ts",
+      "status": "deleted",
+      "code": "D",
+      "details": null
+    },
+    {
+      "path": "src/gamma.ts",
+      "status": "added",
+      "code": "A",
+      "details": null
+    },
+    {
+      "path": "src/untracked.txt",
+      "status": "untracked",
+      "code": "?",
+      "details": null
+    }
+  ]
+}

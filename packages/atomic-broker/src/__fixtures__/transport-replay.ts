@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AtomicSpawn, AtomicSpawnOutcome, AtomicSpawnRequest } from "@oh-my-opencode/atomic-core"
 import type { LibatomicAddon } from "../transport/libatomic-loader"
-import { lengthDelimitedField } from "../transport/protobuf-wire"
+import { boolField, lengthDelimitedField, stringField, varintField } from "../transport/protobuf-wire"
 
 const CLI_CAPTURES = join(import.meta.dirname, "../../../atomic-core/src/__fixtures__/0.22.1")
 const CAPTURE_BY_COMMAND: Readonly<Record<string, string>> = {
@@ -15,6 +15,39 @@ const CAPTURE_BY_COMMAND: Readonly<Record<string, string>> = {
   "agent attest": "agent-attest-pending.txt",
   "view list": "view-list-json.txt",
   "query plan": "query-plan.json",
+  "query search": "query-search-json.txt",
+  "query code": "query-code-json.txt",
+  "query callers": "query-callers-json.txt",
+  "query neighbors": "query-neighbors-json.txt",
+  "query entities": "query-entities-json.txt",
+  "vault context": "vault-context-json.txt",
+}
+
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+const STATUS_CODE_TO_ENUM: Readonly<Record<string, number>> = {
+  modified: 1,
+  deleted: 2,
+  untracked: 3,
+  added: 4,
+  conflicted: 5,
+  pending_untrack: 6,
+}
+
+function decodeBase32(encoded: string): Buffer {
+  let bits = 0
+  let value = 0
+  const bytes: number[] = []
+  for (const ch of encoded) {
+    const idx = BASE32_ALPHABET.indexOf(ch)
+    if (idx < 0) throw new Error(`invalid base32 char ${ch}`)
+    value = (value << 5) | idx
+    bits += 5
+    if (bits >= 8) {
+      bits -= 8
+      bytes.push((value >>> bits) & 0xff)
+    }
+  }
+  return Buffer.from(bytes)
 }
 
 export const cliCapture = (name: string) => readFileSync(join(CLI_CAPTURES, name), "utf8")
@@ -44,14 +77,51 @@ export function replayCli(override?: (request: AtomicSpawnRequest) => AtomicSpaw
   return { spawn, requests }
 }
 
-export function fakeLibatomic(reply: (request: Uint8Array) => Uint8Array | Promise<Uint8Array>) {
+function resolveReply(rootPath: string, repositoryRef = "repository-ref"): Buffer {
+  return Buffer.concat([
+    lengthDelimitedField(1, Buffer.from(repositoryRef)),
+    lengthDelimitedField(3, stringField(2, rootPath)),
+  ])
+}
+
+export function statusReply(document: string): Buffer {
+  const parsed = JSON.parse(document) as {
+    view: string
+    state: string
+    stale_index_count: number
+    needs_reindex: boolean
+    entries: { path: string; status: string; details: string | null }[]
+  }
+  const parts: Buffer[] = [
+    stringField(1, parsed.view),
+    lengthDelimitedField(2, lengthDelimitedField(1, decodeBase32(parsed.state))),
+  ]
+  for (const entry of parsed.entries) {
+    const code = STATUS_CODE_TO_ENUM[entry.status]
+    if (code === undefined) throw new Error(`unknown fixture status ${entry.status}`)
+    const entryParts: Buffer[] = [stringField(1, entry.path), varintField(2, code)]
+    if (entry.details !== null && entry.details.length > 0) entryParts.push(stringField(6, entry.details))
+    parts.push(lengthDelimitedField(3, Buffer.concat(entryParts)))
+  }
+  if (parsed.stale_index_count !== 0) parts.push(varintField(9, parsed.stale_index_count))
+  if (parsed.needs_reindex) parts.push(boolField(11, true))
+  return Buffer.concat(parts)
+}
+
+export function fakeLibatomic(
+  reply: (request: Uint8Array, method: string) => Uint8Array | Promise<Uint8Array>,
+  options: { readonly rootPath?: string; readonly resolveRaw?: Uint8Array } = {},
+) {
+  const defaultRoot = (JSON.parse(cliCapture("status-json.txt")) as { repository_root: string }).repository_root
   const calls: { method: string; request: Buffer }[] = []
   const addon: LibatomicAddon = {
     descriptor: () => Buffer.from("descriptor"),
     async call(method, request) {
       calls.push({ method, request: Buffer.from(request) })
-      if (method.endsWith("/ResolveRepository")) return lengthDelimitedField(1, Buffer.from("repository-ref"))
-      return reply(request)
+      if (method.endsWith("/ResolveRepository")) {
+        return options.resolveRaw ?? resolveReply(options.rootPath ?? defaultRoot)
+      }
+      return reply(request, method)
     },
   }
   return { addon, calls }

@@ -1,0 +1,14 @@
+[
+  {
+    "path": "src/alpha.ts",
+    "name": "callGreet",
+    "line": 4,
+    "summary": "function callGreet()"
+  },
+  {
+    "path": "src/beta.ts",
+    "name": "hello",
+    "line": 2,
+    "summary": "const hello = () => ..."
+  }
+]

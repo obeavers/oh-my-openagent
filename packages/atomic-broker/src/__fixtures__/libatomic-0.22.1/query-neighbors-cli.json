@@ -1,0 +1,66 @@
+{
+  "nodes": [
+    {
+      "id": "urn:atomic:project:CPOEUCB55CRSU4UMYWVUMBHQY4TDYZZLE6TDJH3SHM3ESCKI4ILA:file:src/alpha.ts",
+      "types": [
+        "https://atomic.dev/ns/workflow#File"
+      ],
+      "label": "alpha.ts",
+      "source": "vcs",
+      "metadata": {
+        "path": "src/alpha.ts"
+      }
+    },
+    {
+      "id": "urn:atomic:change:blake3-256:2CIVUFJTIYH7JKMW57ZAPLZWFHL5ZOCHRPSW5KGVOLER6XZWLGRQ",
+      "types": [
+        "https://atomic.dev/ns/workflow#Change"
+      ],
+      "label": "2CIVUFJTIYH7",
+      "summary": "initial fixture commit",
+      "source": "vcs",
+      "metadata": {
+        "ai_usage": {
+          "basis": "change_provenance",
+          "change_set_hash": "LMHQCDGDJGWH5ZD2NJVZ3FGZOBVCJTJMN2LWEPE3OGAMUJBHW5TA",
+          "contributors": [],
+          "cost": null,
+          "coverage": {
+            "changes": 1,
+            "conflicting_usage_records": 0,
+            "duplicate_usage_records": 0,
+            "records_without_cost": 0,
+            "records_without_tokens": 0,
+            "unavailable": 0,
+            "unique_usage_records": 0,
+            "with_provenance": 0,
+            "without_provenance": 1
+          },
+          "notes": [
+            "Recorded AI usage only, not total development cost. Missing provenance is not zero usage.",
+            "Token totals are preserved as recorded. Cache and reasoning categories may overlap provider totals; do not add rows to reconstruct total.",
+            "Zero token fields are stored values; older captures may default unreported fields to zero. All-zero token records and unmarked zero costs are treated as unreported, not free.",
+            "Shared request/session-turn usage is counted once; conflicting copies are excluded rather than guessed."
+          ],
+          "schema_version": 1,
+          "scope_complete": true,
+          "tokens": null
+        },
+        "ai_usage_record_version": 1,
+        "ai_usage_records": [],
+        "ai_usage_state": "not_recorded",
+        "created_at": "2026-12-01T01:12:28.478329+00:00",
+        "hash": "2CIVUFJTIYH7JKMW57ZAPLZWFHL5ZOCHRPSW5KGVOLER6XZWLGRQ",
+        "object_availability": "available",
+        "projection_completeness": "projected"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from_id": "urn:atomic:change:blake3-256:2CIVUFJTIYH7JKMW57ZAPLZWFHL5ZOCHRPSW5KGVOLER6XZWLGRQ",
+      "to_id": "urn:atomic:project:CPOEUCB55CRSU4UMYWVUMBHQY4TDYZZLE6TDJH3SHM3ESCKI4ILA:file:src/alpha.ts",
+      "kind": "https://atomic.dev/ns/workflow#modifiesFile"
+    }
+  ]
+}
