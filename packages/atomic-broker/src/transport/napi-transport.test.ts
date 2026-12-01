@@ -106,8 +106,12 @@ describe("napi transport contract", () => {
       "/atomic.DaemonService/ResolveRepository",
       "/atomic.RepositoryQueryService/Status",
     ])
-    const statusReq = readFields(library.calls[1]!.request)
-    const opts = readFields(readLengthDelimitedField(library.calls[1]!.request, 3)!)
+    const statusCall = library.calls[1]
+    if (statusCall === undefined) throw new Error("expected status call")
+    const statusReq = readFields(statusCall.request)
+    const optsBytes = readLengthDelimitedField(statusCall.request, 3)
+    if (optsBytes === undefined) throw new Error("expected status options field")
+    const opts = readFields(optsBytes)
     expect(statusReq[0]?.field).toBe(1)
     expect(opts.map((f) => [f.field, f.value])).toEqual([
       [1, 1],
@@ -154,9 +158,13 @@ describe("napi transport contract", () => {
     expect(replay.requests).toEqual([])
 
     const graphCalls = library.calls.filter((c) => c.method === "/atomic.KnowledgeService/QueryGraph")
+    const [searchCall, codeCall, , neighborCall] = graphCalls
     expect(graphCalls).toHaveLength(4)
-    expect(readFields(graphCalls[0]!.request).find((f) => f.field === 2)?.value).toBe(5)
-    const contentReq = readFields(readLengthDelimitedField(graphCalls[1]!.request, 3)!)
+    if (!searchCall || !codeCall || !neighborCall) throw new Error("expected 4 QueryGraph calls")
+    expect(readFields(searchCall.request).find((f) => f.field === 2)?.value).toBe(5)
+    const contentBytes = readLengthDelimitedField(codeCall.request, 3)
+    if (contentBytes === undefined) throw new Error("expected content query field")
+    const contentReq = readFields(contentBytes)
     expect(contentReq.map((f) => [f.field, f.wireType === 2 ? f.value.toString("utf8") : f.value])).toEqual([
       [1, "GREET"],
       [3, "src/"],
@@ -164,7 +172,9 @@ describe("napi transport contract", () => {
       [6, 1],
       [7, 10],
     ])
-    const neighborReq = readFields(readLengthDelimitedField(graphCalls[3]!.request, 6)!)
+    const neighborBytes = readLengthDelimitedField(neighborCall.request, 6)
+    if (neighborBytes === undefined) throw new Error("expected neighbor query field")
+    const neighborReq = readFields(neighborBytes)
     expect(neighborReq.map((f) => [f.field, f.wireType === 2 ? f.value.toString("utf8") : f.value])).toEqual([
       [1, searchCli[0].id],
       [3, 1],

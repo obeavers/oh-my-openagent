@@ -48,12 +48,14 @@ describe("protobuf wire fields", () => {
     const fields = readFields(message)
 
     // then
+    const [f0, f1, f2, f3, f4] = fields
     expect(fields).toHaveLength(5)
-    expect(expectUint(fields[0]!)).toBe(150)
-    expect(expectBool(fields[1]!)).toBe(true)
-    expect(expectBool(fields[2]!)).toBe(false)
-    expect(expectString(fields[3]!)).toBe("hello")
-    expect(expectDoubleLE(fields[4]!)).toBe(1.25)
+    if (!f0 || !f1 || !f2 || !f3 || !f4) throw new Error("expected 5 fields")
+    expect(expectUint(f0)).toBe(150)
+    expect(expectBool(f1)).toBe(true)
+    expect(expectBool(f2)).toBe(false)
+    expect(expectString(f3)).toBe("hello")
+    expect(expectDoubleLE(f4)).toBe(1.25)
   })
 
   test("#given varint, fixed64 and fixed32 fields around the target #when read #then only the target payload returns", () => {
@@ -79,11 +81,12 @@ describe("protobuf wire fields", () => {
   test("#given mismatched wire types #when typed readers inspect them #then they reject instead of coercing", () => {
     // given
     const [varintEntry, stringEntry] = readFields(Buffer.concat([varintField(1, 7), stringField(2, "x")]))
+    if (!varintEntry || !stringEntry) throw new Error("expected 2 fields")
 
     // then
-    expect(() => expectBytes(varintEntry!)).toThrow("expected length-delimited")
-    expect(() => expectDoubleLE(varintEntry!)).toThrow("expected fixed64")
-    expect(() => expectUint(stringEntry!)).toThrow("expected varint")
+    expect(() => expectBytes(varintEntry)).toThrow("expected length-delimited")
+    expect(() => expectDoubleLE(varintEntry)).toThrow("expected fixed64")
+    expect(() => expectUint(stringEntry)).toThrow("expected varint")
   })
 
   test.each([
