@@ -74,3 +74,61 @@ test.each([
     expect(results.every((result) => result === undefined)).toBe(true)
   },
 )
+
+test("#given two sessions with open batch markers #when session A closes without quitting #then session B still settles while process quit clears all", async () => {
+  // given
+  const settled: unknown[][] = []
+  const operations = unsafeTestValue<Operations>({
+    batch: {
+      begin: async () => {},
+      settle: async (_call: unknown, id: string, outcome: "applied" | "failed") => {
+        settled.push([id, outcome])
+        return { kind: "applied", tool: "lsp_rename", paths: ["a.ts"] }
+      },
+    },
+  })
+  const pi = new FakeExtensionAPI()
+  registerSenpiBatchTransactions(pi, {
+    cwd: "/repo",
+    logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+    operations: () => operations,
+  })
+  const makeCtx = (id: string) => ({
+    cwd: "/repo",
+    agentDir: "/agent",
+    sessionManager: { getSessionId: () => id, getEntries: () => [], getBranch: () => [] },
+  })
+  const input = { filePath: "a.ts", line: 1, character: 0, newName: "next" }
+  await pi.dispatch("tool_call", { toolName: "lsp_rename", toolCallId: "call-a", input }, makeCtx("sess-a"))
+  await pi.dispatch("tool_call", { toolName: "lsp_rename", toolCallId: "call-b", input }, makeCtx("sess-b"))
+
+  // when: session A shuts down non-quitting
+  await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit", closed: true }, makeCtx("sess-a"))
+  const resA = await pi.dispatch(
+    "tool_result",
+    { toolCallId: "call-a", content: [], isError: false },
+    makeCtx("sess-a"),
+  )
+  const resB = await pi.dispatch(
+    "tool_result",
+    { toolCallId: "call-b", content: [], isError: false },
+    makeCtx("sess-b"),
+  )
+
+  // then: session A's open marker was cleared, session B's still settled
+  expect(resA.every((r) => r === undefined)).toBe(true)
+  expect(resB.some((r) => r !== undefined)).toBe(true)
+  expect(settled).toEqual([["call-b", "applied"]])
+
+  // when: a new marker opens and the process quits
+  await pi.dispatch("tool_call", { toolName: "lsp_rename", toolCallId: "call-c", input }, makeCtx("sess-b"))
+  await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" }, makeCtx("sess-b"))
+  const resC = await pi.dispatch(
+    "tool_result",
+    { toolCallId: "call-c", content: [], isError: false },
+    makeCtx("sess-b"),
+  )
+
+  // then: process quit clears all open markers
+  expect(resC.every((r) => r === undefined)).toBe(true)
+})

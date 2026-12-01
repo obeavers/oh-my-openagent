@@ -444,4 +444,105 @@ describe("project memory nudge (#10044)", () => {
     // then
     expect(results.every((result) => result === undefined)).toBe(true)
   })
+
+  test("#given a session bound to a personal named agent with no project store #when distillationCandidates runs #then personal notes are never returned", async () => {
+    // given
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "project-memory-distill-personal-")))
+    roots.push(root)
+    const repoDir = join(root, "repo")
+    mkdirSync(repoDir, { recursive: true })
+    const memoryRoot = join(root, "memory")
+    const env = { [MEMORY_ROOT_ENV_VAR]: memoryRoot }
+    const personalIdentity = resolveMemoryIdentity("personal", repoDir, env)
+    commitNotes(personalIdentity.paths.repo, {
+      "notes/private-journal.md": "personal cross-repo note",
+      "people/oliver.md": "person card",
+    })
+    const personalCtx = createMemoryIdentityContext({
+      identity: personalIdentity.id,
+      identityPaths: personalIdentity.paths,
+      binding: { identity: personalIdentity.id, repoPathHash: "hash", boundAt: 1 },
+      projectScope: { memoryRoot, autoIdentity: "path" },
+    })
+    const scope = createProjectMemoryScope({
+      resolveContext: () => personalCtx,
+      switches: () => ({ nudge: true, recall: true }),
+      fallbackCwd: () => repoDir,
+      corpusCache: createSharedRecallCorpusCache(undefined),
+      env,
+    })
+
+    // when
+    const candidates = await scope.distillationCandidates("sess-personal")
+
+    // then
+    expect(candidates).toEqual([])
+  })
+
+  test("#given a session bound to a personal named agent in a repo that has its own project store #when distillationCandidates runs #then only project store notes are returned", async () => {
+    // given
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "project-memory-distill-both-")))
+    roots.push(root)
+    const repoDir = join(root, "repo")
+    mkdirSync(repoDir, { recursive: true })
+    const memoryRoot = join(root, "memory")
+    const env = { [MEMORY_ROOT_ENV_VAR]: memoryRoot }
+    const personalIdentity = resolveMemoryIdentity("personal", repoDir, env)
+    const projectIdentity = resolveMemoryIdentity("auto", repoDir, env)
+    commitNotes(personalIdentity.paths.repo, { "notes/personal-only.md": "never distill" })
+    commitNotes(projectIdentity.paths.repo, { "notes/repo-fact.md": "distill me" })
+    const personalCtx = createMemoryIdentityContext({
+      identity: personalIdentity.id,
+      identityPaths: personalIdentity.paths,
+      binding: { identity: personalIdentity.id, repoPathHash: "hash", boundAt: 1 },
+      projectScope: { memoryRoot, autoIdentity: "path" },
+    })
+    const scope = createProjectMemoryScope({
+      resolveContext: () => personalCtx,
+      switches: () => ({ nudge: true, recall: true }),
+      fallbackCwd: () => repoDir,
+      corpusCache: createSharedRecallCorpusCache(undefined),
+      env,
+    })
+
+    // when
+    const candidates = await scope.distillationCandidates("sess-personal")
+
+    // then
+    expect(candidates.map((c) => c.path)).toEqual(["notes/repo-fact.md"])
+  })
+
+  test("#given a session bound to the repository auto identity #when distillationCandidates runs #then its repository notes are returned", async () => {
+    // given
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "project-memory-distill-auto-")))
+    roots.push(root)
+    const repoDir = join(root, "repo")
+    mkdirSync(repoDir, { recursive: true })
+    const memoryRoot = join(root, "memory")
+    const env = { [MEMORY_ROOT_ENV_VAR]: memoryRoot }
+    const projectIdentity = resolveMemoryIdentity("auto", repoDir, env)
+    commitNotes(projectIdentity.paths.repo, {
+      "notes/build.md": "repo build fact",
+      "people/oliver.md": "private person note",
+    })
+    const autoCtx = createMemoryIdentityContext({
+      identity: projectIdentity.id,
+      identityPaths: projectIdentity.paths,
+      binding: { identity: projectIdentity.id, repoPathHash: "hash", boundAt: 1 },
+      projectScope: { memoryRoot, autoIdentity: "path" },
+    })
+    const scope = createProjectMemoryScope({
+      resolveContext: () => autoCtx,
+      switches: () => ({ nudge: true, recall: true }),
+      fallbackCwd: () => repoDir,
+      corpusCache: createSharedRecallCorpusCache(undefined),
+      env,
+    })
+
+    // when
+    const candidates = await scope.distillationCandidates("sess-auto")
+
+    // then
+    expect(candidates.map((c) => c.path).sort()).toEqual(["notes/build.md", "people/oliver.md"])
+  })
 })

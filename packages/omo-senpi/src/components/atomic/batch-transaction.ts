@@ -2,6 +2,8 @@ import { AtomicError, atomicBatchRewriteKind, type createAtomicOperations } from
 import { Type } from "@sinclair/typebox"
 import { Value } from "@sinclair/typebox/value"
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
+import { isQuittingShutdown } from "./recording"
+import { readAtomicSession } from "./session"
 
 const MARKER_TIMEOUT_MS = 5000
 const SETTLE_TIMEOUT_MS = 30_000
@@ -14,6 +16,7 @@ const result = Type.Object({
 
 type Operations = ReturnType<typeof createAtomicOperations>
 type Settled = NonNullable<Awaited<ReturnType<Operations["batch"]["settle"]>>>
+type OpenBatch = { readonly operations: Operations; readonly sessionId?: string }
 
 function note(settled: Settled): string {
   if (settled.kind === "applied") {
@@ -31,7 +34,7 @@ export function registerSenpiBatchTransactions(
     readonly operations: (eventCtx: unknown) => Operations | undefined
   },
 ) {
-  const open = new Map<string, Operations>()
+  const open = new Map<string, OpenBatch>()
   const warn = (stage: string, error: unknown) =>
     options.logger.warn("Atomic batch transaction skipped", {
       stage,
@@ -46,18 +49,19 @@ export function registerSenpiBatchTransactions(
     try {
       const marker = { cwd: options.cwd, signal: AbortSignal.timeout(MARKER_TIMEOUT_MS) }
       await operations.batch.begin(marker, event.toolCallId, kind)
-      open.set(event.toolCallId, operations)
+      const sessionId = readAtomicSession(ctx)?.id
+      open.set(event.toolCallId, sessionId === undefined ? { operations } : { operations, sessionId })
     } catch (error) {
       warn("marker", error)
     }
   })
   pi.on("tool_result", async (event) => {
     if (!Value.Check(result, event)) return undefined
-    const operations = open.get(event.toolCallId)
-    if (operations === undefined) return undefined
+    const entry = open.get(event.toolCallId)
+    if (entry === undefined) return undefined
     open.delete(event.toolCallId)
     try {
-      const settled = await operations.batch.settle(
+      const settled = await entry.operations.batch.settle(
         { cwd: options.cwd, signal: AbortSignal.timeout(SETTLE_TIMEOUT_MS) },
         event.toolCallId,
         event.isError === true ? "failed" : "applied",
@@ -68,5 +72,14 @@ export function registerSenpiBatchTransactions(
       return undefined
     }
   })
-  pi.on("session_shutdown", () => open.clear())
+  pi.on("session_shutdown", (event, ctx) => {
+    const session = readAtomicSession(ctx)
+    if (isQuittingShutdown(event) || session === undefined) {
+      open.clear()
+      return
+    }
+    for (const [toolCallId, entry] of open) {
+      if (entry.sessionId === session.id) open.delete(toolCallId)
+    }
+  })
 }

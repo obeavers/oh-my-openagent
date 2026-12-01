@@ -431,7 +431,7 @@ export async function registerAtomicRuntime(
       const quitting = isQuittingShutdown(event)
       const surface = readAtomicSession(eventCtx)
       if (surface !== undefined) activeSessions.delete(surface.id)
-      if (!quitting && activeSessions.size > 0) return
+      if (!quitting) return
       try {
         await enrich?.flush()
       } finally {
