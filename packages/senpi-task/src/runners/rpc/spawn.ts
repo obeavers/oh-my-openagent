@@ -37,6 +37,8 @@ export const OMO_SENPI_TASK_RPC_CHILD = "OMO_SENPI_TASK_RPC_CHILD"
 export const OMO_SENPI_TASK_DEPTH = "OMO_SENPI_TASK_DEPTH"
 export const OMO_SENPI_TASK_ROOT_SESSION_ID = "OMO_SENPI_TASK_ROOT_SESSION_ID"
 export const OMO_SENPI_TASK_TRACEPARENT = "OMO_SENPI_TASK_TRACEPARENT"
+const OMO_ATOMIC_PARENT_SESSION_ID = "OMO_ATOMIC_PARENT_SESSION_ID"
+export const ATOMIC_EXTENSION_BUNDLE_NAME = "omo-atomic.js"
 const RPC_ENTRY_SPECIFIER = "@code-yeongyu/senpi/rpc-entry"
 
 export type RpcSpawnSpec = RpcRunnerSpec & {
@@ -92,12 +94,33 @@ function isDagOwnedChild(spec: RpcRunnerSpec): boolean {
   return typeof owner === "object" && owner !== null && "kind" in owner && owner.kind === "dag"
 }
 
+/** Resolves a standalone omo-atomic.js sibling next to a dropped omo.js or plugin directory. */
+export function resolveSiblingAtomicExtension(entries: readonly string[]): string | undefined {
+  for (const entry of entries) {
+    if (entry.length === 0) continue
+    const sibling = join(dirname(entry), ATOMIC_EXTENSION_BUNDLE_NAME)
+    if (existsSync(sibling)) return sibling
+    const pluginExtension = join(entry, "extensions", ATOMIC_EXTENSION_BUNDLE_NAME)
+    if (existsSync(pluginExtension)) return pluginExtension
+  }
+  return undefined
+}
+
 export function buildChildArgs(spec: RpcRunnerSpec): readonly string[] {
   const args: string[] = ["--no-extensions", "--no-ask-user"]
   // The OMO launcher prepends its own extension before user/provider entries. DAG-owned tasks drop
-  // that first entry so the detached child cannot boot a task engine, while provider extensions
-  // and every non-DAG child's extension list remain unchanged.
-  const extensions = isDagOwnedChild(spec) ? (spec.extensions ?? []).slice(1) : (spec.extensions ?? [])
+  // that first entry so the detached child cannot boot a task engine, while keeping standalone
+  // omo-atomic.js (if present beside the dropped entry) and all provider extensions.
+  const rawExtensions = spec.extensions ?? []
+  let extensions: readonly string[] = rawExtensions
+  if (isDagOwnedChild(spec) && rawExtensions.length > 0) {
+    const [first, ...rest] = rawExtensions
+    if (first !== undefined && basename(first) !== ATOMIC_EXTENSION_BUNDLE_NAME) {
+      const hasAtomic = rest.some((entry) => basename(entry) === ATOMIC_EXTENSION_BUNDLE_NAME)
+      const atomicExtension = hasAtomic ? undefined : resolveSiblingAtomicExtension([first])
+      extensions = atomicExtension === undefined ? rest : [...rest, atomicExtension]
+    }
+  }
   for (const entry of extensions) {
     if (entry.length > 0) args.push("--extension", entry)
   }
@@ -187,9 +210,11 @@ function buildChildProfile(
   delete env[OMO_SENPI_TASK_DEPTH]
   delete env[OMO_SENPI_TASK_ROOT_SESSION_ID]
   delete env[OMO_SENPI_TASK_TRACEPARENT]
+  delete env[OMO_ATOMIC_PARENT_SESSION_ID]
   if (spec.depth !== undefined) env[OMO_SENPI_TASK_DEPTH] = String(spec.depth)
   if (spec.root_session_id !== undefined) env[OMO_SENPI_TASK_ROOT_SESSION_ID] = spec.root_session_id
   if (spec.traceparent !== undefined) env[OMO_SENPI_TASK_TRACEPARENT] = spec.traceparent
+  if (spec.parent_session_id !== undefined) env[OMO_ATOMIC_PARENT_SESSION_ID] = spec.parent_session_id
   const extensions =
     spec.memberEnv === undefined
       ? spec.extensions?.filter((entry) => basename(entry) !== MEMBER_EXTENSION_BUNDLE_NAME)

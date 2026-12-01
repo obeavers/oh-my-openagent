@@ -16,6 +16,13 @@ import { readAtomicSession } from "./session"
 
 const TOOL_NAME = "atomic_distill"
 const COMMAND_NAME = "atomic-distill"
+
+function notifyCommand(ctx: unknown, message: string, level: "info" | "warning" | "error"): void {
+  if (typeof ctx !== "object" || ctx === null || !("ui" in ctx)) return
+  const { ui } = ctx
+  if (typeof ui !== "object" || ui === null || !("notify" in ui) || typeof ui.notify !== "function") return
+  Reflect.apply(ui.notify, ui, [message, level])
+}
 const input = Type.Object(
   {
     operation: Type.Union([Type.Literal("plan"), Type.Literal("apply")]),
@@ -149,14 +156,26 @@ export function registerAtomicDistillation(
             ? commandSession.id
             : undefined
           : [...activeSessions].at(-1)
-      if (activeSessionId === undefined) return "No Atomic-bound session in this directory."
+      if (activeSessionId === undefined) {
+        const message = "No Atomic-bound session in this directory."
+        notifyCommand(commandCtx, message, "warning")
+        return message
+      }
       const operation = args.trim() === "apply" ? "apply" : "plan"
       try {
-        return JSON.stringify(await run(activeSessionId, { operation }), null, 2)
+        const formatted = JSON.stringify(await run(activeSessionId, { operation }), null, 2)
+        notifyCommand(commandCtx, `Atomic distillation ${operation} completed.`, "info")
+        await pi.sendMessage(
+          { customType: "omo-atomic:distill", content: formatted, display: true },
+          { triggerTurn: false },
+        )
+        return formatted
       } catch (error) {
         if (!(error instanceof AtomicError)) throw error
         ctx.logger.warn("Atomic distillation command failed", { code: error.code })
-        return `Atomic distillation failed: ${error.code}`
+        const message = `Atomic distillation failed: ${error.code}`
+        notifyCommand(commandCtx, message, "error")
+        return message
       }
     },
   })

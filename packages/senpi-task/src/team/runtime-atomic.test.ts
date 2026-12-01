@@ -203,4 +203,68 @@ describe("team runtime atomic teardown", () => {
       },
     ])
   })
+
+  test("#given deleteTeam runs on a team with an atomic_run_view and 0 member workspaces #then discardAtomicRun cleans up the empty run view", async () => {
+    // given
+    const stateDir = stateDirConfig(tempProjectDir())
+    const settings = taskSettings()
+    const base = new FakeTeamManager()
+    const discarded: Array<{
+      readonly sessionId: string
+      readonly runId: string
+      readonly kind?: "tasks" | "teams"
+      readonly workspaceIds?: readonly string[]
+      readonly preserveRunView?: boolean
+    }> = []
+    const finishCalls: unknown[] = []
+    const manager = Object.assign(base, {
+      atomicTeamIsolation: async () => true,
+      startAtomicRun: async (_sessionId: string, runId: string) => `run-${runId}`,
+      endTeamWorkspace: async () => {},
+      finishAtomicRun: async (run: unknown) => {
+        finishCalls.push(run)
+        return "manual" as const
+      },
+      discardAtomicRun: async (run: {
+        readonly sessionId: string
+        readonly runId: string
+        readonly kind?: "tasks" | "teams"
+        readonly workspaceIds?: readonly string[]
+        readonly preserveRunView?: boolean
+      }) => {
+        discarded.push(run)
+      },
+    })
+    const spec = normalizeSenpiTeamSpec(
+      { members: [{ name: "alpha", kind: "category", category: "quick", prompt: "a", worktreePath: "/tmp/wt" }] },
+      "squad",
+    )
+    const created = await createTeam(spec, "project", {
+      manager,
+      stateDir,
+      taskSettings: settings,
+      leadSessionId: "lead-session",
+      spawnDepth: 1,
+    })
+
+    // when: delete without any member acquiring an atomic workspace
+    await deleteTeam(created.runtimeState.teamRunId, {
+      manager,
+      destruction: new FakeDestruction(),
+      stateDir,
+      taskSettings: settings,
+    })
+
+    // then
+    expect(finishCalls).toEqual([])
+    expect(discarded).toEqual([
+      {
+        sessionId: "lead-session",
+        runId: created.runtimeState.teamRunId,
+        kind: "teams",
+        workspaceIds: [],
+        preserveRunView: false,
+      },
+    ])
+  })
 })

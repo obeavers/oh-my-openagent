@@ -225,4 +225,37 @@ describe("atomic distillation surface", () => {
     expect(foreignCwd).toBe("No Atomic-bound session in this directory.")
     expect(afterQuit).toBe("No Atomic-bound session in this directory.")
   })
+
+  test("#given interactive UI context #when /atomic-distill runs #then it emits visible notifications and displays the output message", async () => {
+    // given
+    const { pi, command } = harness([{ path: "notes/build.md", text: "fact" }])
+    const notifications: Array<{ message: string; level: string }> = []
+    const uiCtx = (id: string, cwd = CWD) => ({
+      ...sessionCtx(id, cwd),
+      ui: {
+        notify: (message: string, level: string) => {
+          notifications.push({ message, level })
+        },
+      },
+    })
+    const commandWithCtx = command as unknown as (args: string, commandCtx?: unknown) => Promise<string>
+
+    // when: unbound session then bound session
+    const unbound = await commandWithCtx("plan", uiCtx("s-unbound", "/elsewhere"))
+    await pi.dispatch("session_start", { type: "session_start" }, sessionCtx("s-ui"))
+    const output = await commandWithCtx("plan", uiCtx("s-ui"))
+
+    // then
+    expect(unbound).toBe("No Atomic-bound session in this directory.")
+    expect(notifications).toEqual([
+      { message: "No Atomic-bound session in this directory.", level: "warning" },
+      { message: "Atomic distillation plan completed.", level: "info" },
+    ])
+    expect(pi.messages).toEqual([
+      {
+        message: { customType: "omo-atomic:distill", content: output, display: true },
+        options: { triggerTurn: false },
+      },
+    ])
+  })
 })

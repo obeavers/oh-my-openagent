@@ -1,4 +1,4 @@
-import { atomicCompletion } from "./atomic-integration"
+import { atomicCompletion, isReadonlyAtomicDagNode } from "./atomic-integration"
 import { isTerminalRecord } from "../manager/manager-helpers"
 import type { TaskRecord, TaskStatus } from "../state"
 import type { OwnedStartResult } from "./owner"
@@ -183,8 +183,9 @@ function foldTaskOutcome(context: SchedulerContext, nodeId: DagNodeId, task: Tas
   context.pendingTerminalResults.set(nodeId, { record: task })
   if (task.status === "completed") {
     const run = context.journal.snapshot()
-    if (run.atomic_run_view) {
-      const event = atomicCompletion(run, nodeById(run, nodeId), task)
+    const node = nodeById(run, nodeId)
+    if (run.atomic_run_view && !isReadonlyAtomicDagNode(node)) {
+      const event = atomicCompletion(run, node, task)
       if (event) context.journal.append(event)
       else failNode(context, nodeId, "task_error", "Atomic child has no verified integration receipt.")
       return

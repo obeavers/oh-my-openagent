@@ -27,6 +27,9 @@ const PACKED_ARTIFACTS = [
   "plugin/package.json",
   "plugin/CHANGELOG.md",
   "plugin/extensions/omo.js",
+  "plugin/extensions/omo-atomic.js",
+  "plugin/extensions/omo-atomic-broker.js",
+  "plugin/extensions/atomic/omo-atomic/SKILL.md",
   "plugin/extensions/gateway-store-worker.mjs",
   "plugin/extensions/omo-device-account.js",
   "plugin/extensions/omo-memory-sync-rpc.js",
@@ -129,6 +132,15 @@ describe("omo-ai payload verifier", () => {
     ])
     expect(run.exitCode).toBe(1)
     expect(run.output).toContain("missing artifact: plugin/extensions/omo-device-account.js")
+  })
+
+  test("#given a payload missing only the atomic standalone extension #when verified #then it fails naming that artifact", () => {
+    const run = runVerifierOnPayload([
+      ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/extensions/omo-atomic.js"),
+      ...skillPaths(PACKED_SKILL_COUNT),
+    ])
+    expect(run.exitCode).toBe(1)
+    expect(run.output).toContain("missing artifact: plugin/extensions/omo-atomic.js")
   })
 
   describe("#given the release payload gate (--release) for the signed keychain helper", () => {

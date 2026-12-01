@@ -53,6 +53,12 @@ export function registerSenpiCompletion(pi: SenpiExtensionAPI, opts: CompletionO
     }
   }
 
+  function notify(host: unknown, message: string, level: "info" | "warning" | "error"): void {
+    const { ui } = fields(host)
+    const { notify: uiNotify } = fields(ui)
+    if (typeof uiNotify === "function") Reflect.apply(uiNotify, ui, [message, level])
+  }
+
   pi.registerCommand(atomicCompletionOverrideCommand, {
     description: "Approve completion without settling the named Atomic workspaces",
     argumentHint: "<intent> <blocker-revision>",
@@ -60,13 +66,17 @@ export function registerSenpiCompletion(pi: SenpiExtensionAPI, opts: CompletionO
       const approval = parseAtomicCompletionOverride(args)
       const session = readAtomicSession(host)
       if (!approval || session?.cwd !== cwd || session.assignedIntent() !== approval.intent) {
-        return "Atomic completion override refused: no matching intent bound to this session."
+        const message = "Atomic completion override refused: no matching intent bound to this session."
+        notify(host, message, "warning")
+        return message
       }
       const ok = await (await completion()).approve(approval.intent, approval.revision, session.id)
       await refresh(host)
-      return ok
+      const message = ok
         ? `Completion override recorded for ${approval.intent}; no workspace was modified.`
         : "Atomic completion override refused: blockers changed or cleared. Retry completion to refresh the request."
+      notify(host, message, ok ? "info" : "warning")
+      return message
     },
   })
   pi.on("session_start", (_event, host) => refresh(host))

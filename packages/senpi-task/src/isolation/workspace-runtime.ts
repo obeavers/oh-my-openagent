@@ -211,6 +211,17 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
       } else if (success && workspace.apply && workspace.promotion === "on_success") {
         const promotion = await atomic.service.promote(id)
         save(taskId, promotion.descriptor)
+        if (promotion.kind === "promoted") {
+          try {
+            await atomic.service.cleanup(id)
+          } catch (error) {
+            log("Atomic post-promote workspace cleanup failed", {
+              taskId,
+              workspaceId: id,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          }
+        }
       }
     },
     async recoverCompletion(record: TaskRecord): Promise<TaskRecord> {

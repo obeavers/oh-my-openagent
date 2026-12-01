@@ -27,8 +27,9 @@ import {
   spawnAtomicProcess,
   type AtomicWorkspaceOptions,
 } from "@oh-my-opencode/atomic-core"
-import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
-import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
+import { resolveOmoProfileName, type OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
+import type { ComponentContext, ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
+import { loadSenpiOmoConfig } from "../config-resolution"
 import { resolveContributedSkill } from "../bundled-skills/contributed-skill"
 import { readSessionAncestry } from "@oh-my-opencode/senpi-task"
 import { registerHostPlanCreation } from "../ulw-loop/host-create"
@@ -68,6 +69,8 @@ export async function registerAtomicRuntime(
   const daemon = import.meta.resolve("#omo-atomic-broker")
   const connection = await connectAtomicBackend({
     brokerDirectory: process.env.OMO_ATOMIC_BROKER_DIR,
+    profile: resolveOmoProfileName(),
+    daemonEnvironment: process.env,
     localJournal: () =>
       openAtomicRecordingJournal(
         atomicRecordingJournalPath("pi"),
@@ -162,18 +165,25 @@ export async function registerAtomicRuntime(
   })
 
   const opLedgers = join(resolveAgentHome({ env: process.env }), "atomic-ops")
-  let sandboxOwned: Promise<boolean> | undefined
-  // A process child inside a managed sandbox owns that sandbox's working-copy journal.
-  const ownsSandbox = () =>
-    (sandboxOwned ??= resolveAtomicWorkspaceCheckout({
+  // A process or host-session child inside a managed sandbox owns that sandbox's working-copy journal.
+  const ownsSandbox = async (surface: NonNullable<ReturnType<typeof readAtomicSession>>): Promise<boolean> => {
+    const workspace = await resolveAtomicWorkspaceCheckout({
       home: homedir(),
       client,
       checkout: childCheckout ?? repositoryRoot,
       sandboxRoot: settings.isolation.sandbox_root,
-    }).then(
-      (workspace) => workspace?.owner.child?.kind === "process" && workspace.owner.child.pid === process.pid,
-      () => false,
-    ))
+    }).catch(() => undefined)
+    const child = workspace?.owner.child
+    if (child === undefined) return false
+    if (child.kind === "process") return child.pid === process.pid
+    if (child.kind === "host-session") {
+      return (
+        (surface.sessionFile !== undefined && child.session_path === surface.sessionFile) ||
+        child.session_path === surface.id
+      )
+    }
+    return false
+  }
 
   function sessionOperations(eventCtx: unknown) {
     const surface = readAtomicSession(eventCtx)
@@ -193,8 +203,9 @@ export async function registerAtomicRuntime(
   }
 
   async function resolve(eventCtx: unknown, signal?: AbortSignal) {
-    const operations = sessionOperations(eventCtx)
-    if (operations === undefined) {
+    const surface = readAtomicSession(eventCtx)
+    const operations = surface === undefined || surface.cwd !== cwd ? undefined : sessionOperations(eventCtx)
+    if (surface === undefined || operations === undefined) {
       throw new AtomicError("ownership_mismatch", { operation: "session binding", sideEffectsPossible: false })
     }
     const status = await backend.scope(cwd, signal)
@@ -203,7 +214,7 @@ export async function registerAtomicRuntime(
     }
     return {
       operations,
-      ownedSandbox: await ownsSandbox(),
+      ownedSandbox: await ownsSandbox(surface),
       scope: {
         cwd,
         repository: repositoryRoot,
@@ -330,10 +341,22 @@ export async function registerAtomicRuntime(
           warn: (code) => ctx.logger.warn("Atomic query enrich skipped", { code }),
         })
       : undefined
+  let flushForRewind: ((sessionId: string) => Promise<boolean>) | undefined
+  let disposeWorkspaceService: (() => void) | undefined
   if (mutationRefusal === undefined) {
     registerSenpiBatchTransactions(pi, { cwd, logger: ctx.logger, operations: sessionOperations })
     registerAtomicRewindCommand(pi, async (commandCtx) => {
       const session = await resolve(commandCtx)
+      const surface = readAtomicSession(commandCtx)
+      if (surface !== undefined) {
+        try {
+          await flushForRewind?.(surface.id)
+        } catch (error) {
+          ctx.logger.warn("Atomic recording flush before rewind failed", {
+            code: error instanceof AtomicError ? error.code : "unexpected_error",
+          })
+        }
+      }
       return session.operations.execute({ ...session, tool: "atomic_op", input: { operation: "undo" } })
     })
   }
@@ -411,23 +434,28 @@ export async function registerAtomicRuntime(
     if (workspace !== undefined) {
       ctx.atomicWorkspace = workspace
       workspaceOperation = workspace.workspaceOperation
+      disposeWorkspaceService = () => workspace.service.dispose()
     }
-    const parentSessionId = childWorkspace?.recorder_session_id
+    // Only fork shared-checkout RPC children; isolated workspace children link via lifecycle owner_session_id
+    // so parent turns and change hashes do not pollute isolated lifecycle receipts.
+    const inheritedParentSessionId =
+      childWorkspace === undefined ? process.env.OMO_ATOMIC_PARENT_SESSION_ID?.trim() || undefined : undefined
     const recorder = registerPiRecording(pi, {
       port: backend.recording,
-      ...(parentSessionId === undefined
+      ...(inheritedParentSessionId === undefined
         ? {}
         : {
             beforeSessionStart: async (surface) => {
+              if (surface.id === inheritedParentSessionId) return
               await forkAtomicChildSession({
                 client,
                 cwd: repository,
-                parentSessionId,
+                parentSessionId: inheritedParentSessionId,
                 childSessionId: surface.id,
                 signal: AbortSignal.timeout(settings.recording.timeout_ms),
                 warn: (reason, error) =>
                   ctx.logger.warn("Atomic child session fork skipped", {
-                    parentSessionId,
+                    parentSessionId: inheritedParentSessionId,
                     sessionId: surface.id,
                     reason,
                     code: error instanceof AtomicError ? error.code : "unexpected_error",
@@ -435,7 +463,14 @@ export async function registerAtomicRuntime(
               })
             },
           }),
-      ...(enrich === undefined ? {} : { beforeClose: () => enrich.flush() }),
+      ...(enrich === undefined && workspace === undefined
+        ? {}
+        : {
+            beforeClose: async () => {
+              workspace?.service.dispose()
+              await enrich?.flush()
+            },
+          }),
       close: backend.close,
       checkout: childCheckout ?? repositoryRoot,
       repository,
@@ -447,6 +482,7 @@ export async function registerAtomicRuntime(
       ...(childWorkspace === undefined ? {} : { receipt: workspaceRecordingReceipt(client, childWorkspace) }),
       ...(enrich === undefined ? {} : { onStopRecorded: (sessionId: string) => enrich.recorded(sessionId) }),
     })
+    flushForRewind = recorder.flushParent
     ctx.finishAtomicShutdown = recorder.finish
   } else {
     pi.on("session_shutdown", async (event, eventCtx) => {
@@ -526,9 +562,42 @@ export async function registerAtomicRuntime(
       edited.delete(surface.id)
     }
     if (quitting || surface === undefined) {
+      disposeWorkspaceService?.()
       for (const controller of lifetimes.values()) controller.abort()
       lifetimes.clear()
       activeSessions.clear()
     }
   })
+}
+
+const standaloneLogger: ComponentLogger = {
+  info(message, details) {
+    if (!process.env.OMO_DEBUG) return
+    if (details === undefined) console.error(message)
+    else console.error(message, details)
+  },
+  warn(message, details) {
+    if (details === undefined) console.warn(message)
+    else console.warn(message, details)
+  },
+  error(message, details) {
+    if (details === undefined) console.error(message)
+    else console.error(message, details)
+  },
+}
+
+/** Standalone Senpi extension entry for detached DAG/workpool RPC children that omit omo.js. */
+export default async function registerStandaloneAtomicExtension(pi: SenpiExtensionAPI): Promise<void> {
+  const cwd = typeof pi.cwd === "string" && pi.cwd.length > 0 ? pi.cwd : process.cwd()
+  const settings = loadSenpiOmoConfig({ cwd }).config.atomic
+  if (settings?.enabled !== true) return
+  const ctx: ComponentContext = {
+    logger: standaloneLogger,
+    config: { getFlag: (name) => pi.getFlag(name) },
+  }
+  await registerAtomicRuntime(pi, ctx, { cwd, settings })
+  if (ctx.finishAtomicShutdown !== undefined) {
+    const finish = ctx.finishAtomicShutdown
+    pi.on("session_shutdown", () => finish())
+  }
 }
