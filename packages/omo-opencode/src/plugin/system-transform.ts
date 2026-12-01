@@ -1,3 +1,4 @@
+import { ATOMIC_WORKFLOW_CUE_OPEN_TAG } from "@oh-my-opencode/atomic-core"
 import type { DefaultModeConfig } from "../config/schema/default-mode"
 import { reconcileSisyphusRuntimePrompt } from "../agents/sisyphus-runtime-prompt-reconciler"
 import { reconcileNativeModelPrompts } from "../agents/native-model-prompt"
@@ -27,6 +28,7 @@ export function createSystemTransformHandler(
   ultraworkRestoration?: UltraworkRestoration | null,
   getToolSnippets?: () => Record<string, string>,
   getSessionToolPermissions?: (sessionID?: string) => Promise<NativePromptContext["toolPermissions"]>,
+  atomicWorkflowCue?: string,
 ): (
   input: { sessionID?: string; model: { id: string; providerID: string; [key: string]: unknown } },
   output: { system: string[] },
@@ -46,6 +48,10 @@ export function createSystemTransformHandler(
       undefined,
       runtimePermissions,
     )
+
+    if (atomicWorkflowCue && !output.system.some((part) => part.includes(ATOMIC_WORKFLOW_CUE_OPEN_TAG))) {
+      output.system.push(atomicWorkflowCue)
+    }
 
     const restoredGuidance = input.sessionID
       ? ultraworkRestoration?.getSystemTransformGuidance?.(input.sessionID, input.model?.id)

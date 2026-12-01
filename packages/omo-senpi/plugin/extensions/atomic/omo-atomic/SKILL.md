@@ -6,7 +6,22 @@ description: Work in an active Atomic repository with OmO's structured VCS, grap
 # Atomic in OmO
 
 Use Atomic, not Git, for ordinary version-control work inside an active Atomic
-repository. Inspect state with `atomic_vcs` (`status`, `diff`, `log`, `change`).
+repository. When Atomic is active, OpenCode injects a static `<atomic-workflow>`
+session cue listing the current view and registered tools; Senpi and Codex
+deliver the same workflow rules through this guide and their tool or CLI
+surfaces.
+
+## Tool boundaries (read-only vs writing agents)
+
+- **Read-only tools** (allowed on read-only agents such as Explore, Librarian,
+  Oracle, Metis and Momus): `atomic_vcs`, `atomic_query`, `atomic_why`,
+  `atomic_session`, `atomic_context`.
+- **Mutating tools** (writing agents only; denied on read-only agents):
+  `atomic_intent`, `atomic_memory`, `atomic_sync`, `atomic_workspace`,
+  `atomic_op`, `atomic_git_bridge` (when `atomic.git_bridge.enabled` is true),
+  and `atomic_distill` (Senpi).
+
+Inspect state with `atomic_vcs` (`status`, `diff`, `log`, `change`).
 `change` returns the recorded provenance (model, tokens, cost, session) and the
 turn's decision ledger; read it to learn why code exists before changing it.
 `atomic_vcs provenance` returns a W3C PROV JSON-LD document for `change_hash`,
@@ -51,7 +66,9 @@ investigations; those skills are not required.
   checklist item.
 - If there is no assigned intent, look for existing work with `list` before
   creating one. Use `start` to associate an intent with this session. Edit its
-  files with normal file-editing tools.
+  files with normal file-editing tools. In OpenCode, delegating a writing
+  subagent without an assigned intent automatically kicks off a lightweight
+  session intent when available; explicit user-created intents are preserved.
 - Use `graph` with `intent_id` and optional `max_nodes` to inspect the
   multi-intent and change lineage graph.
 - Use `author` to create and validate a typed draft. Supply `title`, `kind`,
@@ -92,9 +109,9 @@ Keep durable decisions, lessons and constraints in `atomic_memory`. Include
 URNs when relevant. If attestation fails after creation, inspect and repair the
 returned memory ID instead of creating a duplicate. Use `atomic_memory` with
 `operation: "list"` to see existing memories, `show` to read one, and `verify`
-to check its signature before relying on it. Use `atomic_distill` to preview or
-apply project-only memory distillation into attested vault memories; private
-paths stay in local memory-core and are never distilled.
+to check its signature before relying on it. On Senpi, use `atomic_distill` to
+preview or apply project-only memory distillation into attested vault memories;
+private paths stay in local memory-core and are never distilled.
 
 ## Rewind, batch rewrites and stacks
 
@@ -118,18 +135,24 @@ oldest first, with the later changes each draft would carry and the drafts it
 stands on. It is a dry run and creates no view. Publishing is a separate,
 approved step.
 
-## Recording and recovery
+## Recording, broker transport, enrichment and workspaces
 
 One recorder owns each session. Do not run `atomic add` or `atomic record` to
 duplicate normal turn recording. A settle in a shared checkout can include
 pending changes from multiple sessions, so attribution there is approximate.
 Use an assigned isolated workspace when exact attribution is required.
 
-Use `atomic_workspace` to manage isolated workspaces and runs: `list` shows
+Use `atomic_workspace` to manage isolated workspaces and run views: `list` shows
 tracked workspaces, `inspect` reads one descriptor, `promote` inserts a settled
 workspace into its target view, `finish_run` completes and promotes a settled
 run view, `remediate` prepares a remediation view, and `cleanup` sweeps an
 ended workspace.
+
+The local broker routes Atomic commands according to user-only
+`atomic.broker.transport` (`cli`, `reactor`, or `napi`, falling back to `cli`
+when an alternative is unavailable). When user-only `atomic.enrich.enabled` is
+true, OpenCode and Senpi debounce incremental `atomic query enrich --change <HASH>`
+calls behind stops OmO itself recorded.
 
 If recording is unhealthy, use `atomic_vcs status` to find pending paths. Do
 not promote or discard them. Report the affected checkout and paths to the

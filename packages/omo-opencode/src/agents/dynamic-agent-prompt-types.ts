@@ -8,7 +8,7 @@ export interface AvailableAgent {
 
 export interface AvailableTool {
   name: string
-  category: "lsp" | "search" | "session" | "command" | "other"
+  category: "lsp" | "search" | "session" | "command" | "atomic" | "other"
 }
 
 export interface AvailableSkill {

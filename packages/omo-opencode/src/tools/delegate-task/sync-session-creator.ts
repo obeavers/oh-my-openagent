@@ -25,6 +25,7 @@ export async function createSyncSession(
     parent: input.parentSessionID,
     agent: input.agentToUse,
     isolated: input.atomic.isolated,
+    title: input.description,
   })
   const workspace = child?.kind === "workspace" ? child : undefined
   const parentDirectory = workspace?.cwd ?? parentCwd

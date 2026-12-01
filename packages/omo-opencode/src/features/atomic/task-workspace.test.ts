@@ -14,16 +14,32 @@ function createFixture(options: {
   assignedIntent?: string
   intents?: Array<{ id: string; status: string }>
   intentListError?: Error
+  kickoffResult?: string | undefined
+  kickoffError?: Error
+  omitKickoff?: boolean
 }) {
   const prepareCalls: Array<Record<string, unknown>> = []
+  const kickoffCalls: Array<{ sessionId: string; title: string; directory: string }> = []
+  const intents = [...(options.intents ?? [])]
   const descriptor = unsafeTestValue<AtomicWorkspaceDescriptor>({
     workspace_id: "atomic-0123456789abcdef0123456789abcdef",
     sandbox_dir: "/tmp/sandbox/tree",
   })
+  const kickoffIntent: ActiveAtomicRuntime["kickoffIntent"] = options.omitKickoff
+    ? undefined
+    : async (sessionId, title, directory) => {
+        kickoffCalls.push({ sessionId, title, directory })
+        if (options.kickoffError) throw options.kickoffError
+        if (options.kickoffResult) {
+          intents.push({ id: options.kickoffResult, status: "in_progress" })
+        }
+        return options.kickoffResult
+      }
   const runtime = unsafeTestValue<ActiveAtomicRuntime>({
     leaseSeconds: 600,
     settings: OmoAtomicSettingsSchema.parse({ enabled: true, isolation: { subagents: true } }),
     recordingOwner: async () => "omo",
+    kickoffIntent,
     sessionOperations: async () =>
       unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["sessionOperations"]>>>({
         assignedIntent: () => options.assignedIntent,
@@ -32,7 +48,7 @@ function createFixture(options: {
       client: {
         intentList: async () => {
           if (options.intentListError) throw options.intentListError
-          return options.intents ?? []
+          return intents
         },
       },
     },
@@ -51,14 +67,14 @@ function createFixture(options: {
     runtime,
     unsafeTestValue<Parameters<typeof createAtomicTaskAdmission>[1]>({ client: {}, directory: "/repo" }),
   )
-  return { admit, prepareCalls }
+  return { admit, prepareCalls, kickoffCalls }
 }
 
 describe("createAtomicTaskAdmission", () => {
   test("#given an active team lead delegating an ad-hoc writing task #when admitted #then prepare receives no team runId", async () => {
     // given
     registerTeamSession("ses_lead", { teamRunId: "team-run-fixed-2", memberName: "lead", role: "lead" })
-    const { admit, prepareCalls } = createFixture({
+    const { admit, prepareCalls, kickoffCalls } = createFixture({
       assignedIntent: "INTENT-1",
       intents: [{ id: "INTENT-1", status: "in_progress" }],
     })
@@ -68,6 +84,7 @@ describe("createAtomicTaskAdmission", () => {
 
     // then
     expect(admitted?.kind).toBe("workspace")
+    expect(kickoffCalls).toHaveLength(0)
     expect(prepareCalls).toHaveLength(1)
     expect(prepareCalls[0]).toMatchObject({
       cwd: "/repo",
@@ -80,9 +97,66 @@ describe("createAtomicTaskAdmission", () => {
     expect(String(prepareCalls[0]?.sessionId)).toMatch(/^ses_lead:task:/)
   })
 
+  test("#given no assigned intent #when a writing child is admitted and kickoff succeeds #then auto-kicks off an intent and prepares the workspace", async () => {
+    // given
+    const { admit, prepareCalls, kickoffCalls } = createFixture({
+      assignedIntent: undefined,
+      kickoffResult: "INTENT-AUTO-1",
+    })
+
+    // when
+    const admitted = await admit({
+      cwd: "/repo",
+      parent: "ses_adhoc",
+      agent: "sisyphus-junior",
+      title: "Fix sidebar layout",
+    })
+
+    // then
+    expect(admitted?.kind).toBe("workspace")
+    expect(kickoffCalls).toEqual([{ sessionId: "ses_adhoc", title: "Fix sidebar layout", directory: "/repo" }])
+    expect(prepareCalls).toHaveLength(1)
+    expect(prepareCalls[0]).toMatchObject({
+      cwd: "/repo",
+      workItem: "INTENT-AUTO-1",
+      recorderSessionId: "ses_adhoc",
+    })
+  })
+
+  test("#given no assigned intent and kickoff fails #when a writing child is admitted #then degrades cleanly with invalid_input without preparing", async () => {
+    // given
+    const { admit, prepareCalls, kickoffCalls } = createFixture({
+      assignedIntent: undefined,
+      kickoffError: new AtomicError("command_failed", { operation: "intent new", sideEffectsPossible: false }),
+    })
+
+    // when / then
+    await expect(admit({ cwd: "/repo", parent: "ses_adhoc", agent: "sisyphus-junior" })).rejects.toMatchObject({
+      code: "invalid_input",
+    })
+    expect(kickoffCalls).toHaveLength(1)
+    expect(prepareCalls).toHaveLength(0)
+  })
+
+  test("#given a read-only agent with no assigned intent #when admitted #then returns read-only without calling kickoff", async () => {
+    // given
+    const { admit, prepareCalls, kickoffCalls } = createFixture({
+      assignedIntent: undefined,
+      kickoffResult: "INTENT-UNUSED",
+    })
+
+    // when
+    const admitted = await admit({ cwd: "/repo", parent: "ses_adhoc", agent: "explore" })
+
+    // then
+    expect(admitted).toEqual({ kind: "read-only" })
+    expect(kickoffCalls).toHaveLength(0)
+    expect(prepareCalls).toHaveLength(0)
+  })
+
   test("#given an assigned intent that is not in_progress #when admitted #then admission rejects with invalid_input without preparing", async () => {
     // given
-    const { admit, prepareCalls } = createFixture({
+    const { admit, prepareCalls, kickoffCalls } = createFixture({
       assignedIntent: "INTENT-DONE",
       intents: [{ id: "INTENT-DONE", status: "completed" }],
     })
@@ -91,6 +165,7 @@ describe("createAtomicTaskAdmission", () => {
     await expect(admit({ cwd: "/repo", parent: "ses_lead", agent: "sisyphus-junior" })).rejects.toMatchObject({
       code: "invalid_input",
     })
+    expect(kickoffCalls).toHaveLength(0)
     expect(prepareCalls).toHaveLength(0)
   })
 

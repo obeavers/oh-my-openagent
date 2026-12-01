@@ -9,7 +9,11 @@ import { createMetisAgent } from "./metis"
 import { createAtlasAgent } from "./atlas"
 import { createSisyphusAgent } from "./sisyphus"
 import { createHephaestusAgent } from "./hephaestus"
-import { getAgentToolRestrictions } from "../shared/agent-tool-restrictions"
+import {
+  ATOMIC_MUTATING_TOOL_NAMES,
+  ATOMIC_READ_ONLY_TOOL_NAMES,
+  getAgentToolRestrictions,
+} from "../shared/agent-tool-restrictions"
 
 const TEST_MODEL = "anthropic/claude-sonnet-4-5"
 const TEAM_TOOL_NAMES = [
@@ -249,6 +253,60 @@ describe("read-only agent tool restrictions", () => {
       for (const permission of permissions) {
         expect(permission.grep).toBeUndefined()
         expect(permission.glob).toBeUndefined()
+      }
+    })
+  })
+
+  describe("Atomic tool restrictions for read-only vs writing agents", () => {
+    const READ_ONLY_AGENT_NAMES = ["explore", "librarian", "oracle", "metis", "momus", "multimodal-looker"] as const
+    const WRITING_AGENT_NAMES = ["sisyphus-junior", "sisyphus", "hephaestus", "atlas"] as const
+
+    test("#given read-only agents #when resolving session tool restrictions #then mutating atomic tools are denied and read-only atomic tools remain allowed", () => {
+      // given / when
+      const restrictionsByAgent = READ_ONLY_AGENT_NAMES.map((agentName) => getAgentToolRestrictions(agentName))
+
+      // then
+      for (const restriction of restrictionsByAgent) {
+        for (const mutatingTool of ATOMIC_MUTATING_TOOL_NAMES) {
+          expect(restriction[mutatingTool]).toBe(false)
+        }
+        for (const readOnlyTool of ATOMIC_READ_ONLY_TOOL_NAMES) {
+          expect(restriction[readOnlyTool]).toBeUndefined()
+        }
+      }
+    })
+
+    test("#given read-only agent factories #when building agent configs #then static permissions deny mutating atomic tools and allow read-only atomic tools", () => {
+      // given
+      const agents = [
+        createExploreAgent(TEST_MODEL),
+        createLibrarianAgent(TEST_MODEL),
+        createOracleAgent(TEST_MODEL),
+        createMetisAgent(TEST_MODEL),
+        createMomusAgent(TEST_MODEL),
+      ]
+
+      // when / then
+      for (const agent of agents) {
+        const permission = agent.permission as Record<string, string>
+        for (const mutatingTool of ATOMIC_MUTATING_TOOL_NAMES) {
+          expect(permission[mutatingTool]).toBe("deny")
+        }
+        for (const readOnlyTool of ATOMIC_READ_ONLY_TOOL_NAMES) {
+          expect(permission[readOnlyTool]).toBeUndefined()
+        }
+      }
+    })
+
+    test("#given writing agents #when resolving session tool restrictions #then mutating atomic tools are not denied", () => {
+      // given / when
+      const restrictionsByAgent = WRITING_AGENT_NAMES.map((agentName) => getAgentToolRestrictions(agentName))
+
+      // then
+      for (const restriction of restrictionsByAgent) {
+        for (const mutatingTool of ATOMIC_MUTATING_TOOL_NAMES) {
+          expect(restriction[mutatingTool]).toBeUndefined()
+        }
       }
     })
   })

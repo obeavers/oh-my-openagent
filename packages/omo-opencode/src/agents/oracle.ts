@@ -2,6 +2,7 @@ import { buildNativeAgentPrompt } from "./native-model-prompt"
 import type { AgentConfig } from "@opencode-ai/sdk"
 import type { AgentMode, AgentPromptMetadata } from "./types"
 import { buildClaudeThinkingConfig, isGpt5_5Model, isGpt5_6Model, isGpt6Model, isGptModel } from "./types"
+import { ATOMIC_MUTATING_TOOL_NAMES } from "../shared/agent-tool-restrictions"
 import { createAgentToolRestrictions } from "../shared/permission-compat"
 
 const MODE: AgentMode = "subagent"
@@ -409,7 +410,13 @@ If the follow-up contradicts what you recommended and you still believe the orig
 `
 
 export function createOracleAgent(model: string): AgentConfig {
-  const restrictions = createAgentToolRestrictions(["write", "edit", "apply_patch", "task"])
+  const restrictions = createAgentToolRestrictions([
+    "write",
+    "edit",
+    "apply_patch",
+    "task",
+    ...ATOMIC_MUTATING_TOOL_NAMES,
+  ])
 
   const base = {
     description:

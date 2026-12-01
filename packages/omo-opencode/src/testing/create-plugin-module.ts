@@ -1,4 +1,5 @@
 import type { Hooks, Plugin, PluginModule } from "@opencode-ai/plugin"
+import { buildAtomicWorkflowCue } from "@oh-my-opencode/atomic-core"
 import { isPlainRecord } from "@oh-my-opencode/utils"
 import type { HookName } from "../config"
 import { validatePluginConfig } from "../config/validate"
@@ -23,6 +24,7 @@ import {
   type CompactionAutocontinueHook,
 } from "../plugin/session-compacting"
 import { installAgentSortShim, setAgentSortOrder } from "../shared/agent-sort-shim"
+import { ATOMIC_READ_ONLY_TOOL_NAMES } from "../shared/agent-tool-restrictions"
 import {
   detectDuplicateOmoPlugin,
   detectExternalSkillPlugin,
@@ -371,6 +373,21 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
       availableSkills: toolsResult.availableSkills,
     })
 
+    const atomicReadOnlySet = new Set<string>(ATOMIC_READ_ONLY_TOOL_NAMES)
+    const atomicToolNames = activeAtomic
+      ? Object.keys(toolsResult.filteredTools).filter((name) => name.startsWith("atomic_"))
+      : []
+    const atomicWorkflowCue = activeAtomic
+      ? buildAtomicWorkflowCue({
+          harness: "opencode",
+          view: activeAtomic.ready.currentView,
+          readOnlyTools: atomicToolNames.filter((name) => atomicReadOnlySet.has(name)),
+          mutatingTools: atomicToolNames.filter((name) => !atomicReadOnlySet.has(name)),
+          workspaceActive: activeAtomic.workspaceActive,
+          gitDisplaced: activeAtomic.displaceGit,
+        })
+      : undefined
+
     const pluginInterface = deps.createPluginInterface({
       ...(activeAtomic
         ? {
@@ -378,6 +395,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
               approveOpenCodeCompletion(activeAtomic, { directory: input.directory, sessionId }, args),
           }
         : {}),
+      ...(atomicWorkflowCue ? { atomicWorkflowCue } : {}),
       ctx: input,
       pluginConfig,
       firstMessageVariantGate,
