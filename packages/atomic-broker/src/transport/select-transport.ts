@@ -112,15 +112,20 @@ export async function selectAtomicTransport(
   if (loaded.kind === "unavailable") return fallback(loaded.reason)
   const reason = await mismatch({
     subject: "libatomic",
-    operation: "query plan",
+    operation: "status and query plan",
     cli: clientOf(cli),
     candidate: clientOf(createLibatomicTransport(loaded.addon)),
-    read: (client) => client.queryPlan({ ...call, plan: PROBE_PLAN }),
-    facts: withoutTimings,
+    read: async (client) => ({
+      status: await client.status(call),
+      plan: await client.queryPlan({ ...call, plan: PROBE_PLAN }),
+    }),
+    facts: ({ status, plan }) => ({ status, plan: withoutTimings(plan) }),
   })
   if (reason !== undefined) return fallback(reason)
   const napi = createNapiTransport({ addon: loaded.addon, cli })
-  const detail = boundedText(`query plan in process (${loaded.library}); other operations through the CLI`)
+  const detail = boundedText(
+    `status, query (plan/search/code/callers/neighbors), and vault context in process (${loaded.library}); other operations through the CLI`,
+  )
   return {
     transport: napi.transport,
     selection: () => {

@@ -1,0 +1,38 @@
+{
+  "candidate_authority": "untrusted_historical_data",
+  "candidates": [
+    {
+      "kind": "decision",
+      "memory_id": "urn:atomic:memory:01m8qjsh8cdt2dv2k4snwn8fyw",
+      "name": "01m8qjsh8cdt2dv2k4snwn8fyw",
+      "path": "memory/01m8qjsh8cdt2dv2k4snwn8fyw.md",
+      "revision_hash": "4EA422LMHRYBIMN5PCJIENRQBQX6UY5GQJLBH32VQ735PF67KE4A",
+      "score": 1.05,
+      "updated_at": "2026-12-01T01:16:32.944490+00:00",
+      "why_matched": "task terms"
+    },
+    {
+      "kind": "lesson",
+      "memory_id": "urn:atomic:memory:01m8qjshb6j5kb79a6cjzr7rnb",
+      "name": "01m8qjshb6j5kb79a6cjzr7rnb",
+      "path": "memory/01m8qjshb6j5kb79a6cjzr7rnb.md",
+      "revision_hash": "BA2XXSA5XMUFYTNAVPLVVJ2GZ2SZXLZPTDHVIDYWMG6O7JGPQ3NQ",
+      "score": 0.65,
+      "updated_at": "2026-12-01T01:16:33.036292+00:00",
+      "why_matched": "task terms"
+    }
+  ],
+  "mode": "candidates",
+  "pull_command": "atomic vault show <PATH> --revision <REVISION> --json",
+  "retrieval": {
+    "files": [],
+    "intent": null,
+    "limit": 5,
+    "query": [
+      "velvet",
+      "wire"
+    ],
+    "ranker_version": "vault-context-v2"
+  },
+  "schema_version": 1
+}
