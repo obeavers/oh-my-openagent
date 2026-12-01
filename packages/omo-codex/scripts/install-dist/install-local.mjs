@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:be74b65630bffe3a2eb94ce11f0af1569533f89a6c7ab036d07387c072ad94bd:5de522b3b377f1334fb3e1cf2060444ceea65f10d237a5cc1f50bd1a41804926
+// omo-codex-install:5f1409e7a3a42abf9fb55f440e33b7730f6e1d757b7ba90db10e6514c980e6b4:0589b08c37d85123f4a07bd10eb84b46ad0966eeb3579b6c40479a3bab09455b
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6360,7 +6360,7 @@ var init_atomic = __esm(() => {
   };
   OmoAtomicEnrichLayerSchema = object(OmoAtomicEnrichShape).partial().strict();
   OmoAtomicEnrichSchema = object({
-    enabled: OmoAtomicEnrichShape.enabled.default(false),
+    enabled: OmoAtomicEnrichShape.enabled.default(true),
     debounce_ms: OmoAtomicEnrichShape.debounce_ms.default(5000)
   }).strict();
   OmoAtomicIsolationShape = {
@@ -6375,12 +6375,12 @@ var init_atomic = __esm(() => {
     lease_seconds: number2().int().min(60).max(86400),
     promotion: _enum(["manual", "on_success"])
   };
-  OmoAtomicBrokerTransportSchema = _enum(["cli", "reactor", "napi"]);
+  OmoAtomicBrokerTransportSchema = _enum(["auto", "cli", "reactor", "napi"]);
   OmoAtomicBrokerShape = {
     transport: OmoAtomicBrokerTransportSchema
   };
   OmoAtomicBrokerLayerSchema = strictObject(OmoAtomicBrokerShape).partial();
-  OmoAtomicBrokerSchema = strictObject({ transport: OmoAtomicBrokerShape.transport.default("cli") });
+  OmoAtomicBrokerSchema = strictObject({ transport: OmoAtomicBrokerShape.transport.default("auto") });
   OmoAtomicRemoteIsolationShape = {
     enabled: boolean2(),
     ttl_seconds: number2().int().min(1).max(31536000),
