@@ -93,11 +93,32 @@ export function codexBackendInvocation(connect: typeof connectAtomicBackend = co
 }
 export type CodexBackendInvocation = ReturnType<typeof codexBackendInvocation>
 
+export type CodexRecordingRuntime = {
+  readonly platform?: NodeJS.Platform
+  readonly capabilities?: { readonly recording: boolean }
+  readonly identity?: "present" | "missing"
+  readonly backendMode?: "broker" | "direct"
+  readonly hasRecordingPort?: boolean
+}
+
+export type CodexRecordingState = "disabled" | "external" | "unavailable" | "recording_owner_unknown" | "omo"
+
 export function codexRecordingState(
   policy: ResolvedOmoAtomicPolicy,
   hookInstalledAgents: readonly string[] = [],
-): "disabled" | "recording_owner_unknown" | "omo" {
+  runtime?: CodexRecordingRuntime,
+): CodexRecordingState {
   if (!policy.settings.recording.enabled) return "disabled"
+  if (policy.settings.recording.owner === "external") return "external"
+  if (
+    runtime?.platform === "win32" ||
+    runtime?.capabilities?.recording === false ||
+    runtime?.identity === "missing" ||
+    runtime?.backendMode === "direct" ||
+    runtime?.hasRecordingPort === false
+  ) {
+    return "unavailable"
+  }
   // Explicit owner="omo" opts an interactive Codex thread into broker recording
   // whenever Atomic's native Codex hook is not also installed.
   if (policy.settings.recording.owner === "omo" && !hookInstalledAgents.includes("codex")) return "omo"
