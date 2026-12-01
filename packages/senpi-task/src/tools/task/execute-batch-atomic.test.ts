@@ -67,7 +67,11 @@ describe("executeBatch Atomic parallel run views", () => {
         return { kind: "started", task_id: taskId, run_epoch: 1, name: spec.name ?? taskId, status: "running" }
       },
       get: (taskId) => records.get(taskId),
-      waitFor: async (taskId) => records.get(taskId)!,
+      waitFor: async (taskId) => {
+        const record = records.get(taskId)
+        if (record === undefined) throw new Error(`missing record ${taskId}`)
+        return record
+      },
       startAtomicRun: async (sessionId, runId, kind, expectedChildren) => {
         startedRuns.push({ sessionId, runId, kind, expectedChildren })
         return `omo-run-${runId}`
@@ -103,7 +107,8 @@ describe("executeBatch Atomic parallel run views", () => {
     expect(startedRuns[0]?.runId).toMatch(/^batch-/)
     expect(startedRuns[0]?.kind).toBe("tasks")
     expect(startedRuns[0]?.expectedChildren).toBe(2)
-    const runId = startedRuns[0]!.runId
+    const runId = startedRuns[0]?.runId
+    expect(runId).toBeDefined()
     expect(specs[0]?.atomicRunId).toBe(runId)
     expect(specs[1]?.atomicRunId).toBeUndefined()
     expect(specs[2]?.atomicRunId).toBe(runId)
@@ -154,7 +159,11 @@ describe("executeBatch Atomic parallel run views", () => {
         return { kind: "started", task_id: taskId, run_epoch: 1, name: spec.name ?? taskId, status: "running" }
       },
       get: (taskId) => records.get(taskId),
-      waitFor: async (taskId) => records.get(taskId)!,
+      waitFor: async (taskId) => {
+        const record = records.get(taskId)
+        if (record === undefined) throw new Error(`missing record ${taskId}`)
+        return record
+      },
       startAtomicRun: async (_sessionId, runId) => `omo-run-${runId}`,
       finishAtomicRun: async (run) => {
         finishedRuns.push(run)
