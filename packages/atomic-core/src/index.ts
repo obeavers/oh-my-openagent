@@ -20,6 +20,7 @@ export {
 export {
   ATOMIC_HOOK_VERBS,
   type AtomicAttestedTriageReview,
+  type AtomicTriageReview,
   type AtomicCompatibility,
   type AtomicConformance,
   type AtomicConformanceResult,
@@ -105,10 +106,10 @@ export {
   resolveAtomicRecordingOwner,
 } from "./recording-session"
 export { OMO_ATOMIC_SKILL_PATH } from "./skill"
-export type { AtomicPromotionResult } from "./promotion"
+export type { AtomicPromotionResult, AtomicTriageSummary } from "./promotion"
 export { hasCustomAtomicShapes } from "./publication-policy"
 export { createAtomicWorkspaceService, type AtomicWorkspaceOptions, type AtomicWorkspaceService } from "./workspace"
-export type { AtomicWorkspaceHandoffRequest } from "./workspace-sandbox-handoff"
+export { configuredSandboxHandoff, type AtomicWorkspaceHandoffRequest } from "./workspace-sandbox-handoff"
 export type { AtomicSandboxPointer } from "./contracts/sandbox"
 export type { AtomicWorkspaceRequest } from "./workspace-allocation"
 export type { AtomicWorkspaceAdoption, AtomicWorkspaceAdoptionResult } from "./workspace-adoption"

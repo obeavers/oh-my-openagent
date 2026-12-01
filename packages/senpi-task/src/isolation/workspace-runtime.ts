@@ -1,4 +1,9 @@
-import { AtomicError, type AtomicWorkspaceDescriptor, type AtomicWorkspaceService } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicError,
+  configuredSandboxHandoff,
+  type AtomicWorkspaceDescriptor,
+  type AtomicWorkspaceService,
+} from "@oh-my-opencode/atomic-core"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import type { ExtensionFactory } from "@code-yeongyu/senpi"
 import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
@@ -142,6 +147,7 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
           executor: "pi",
           workItem: source.intent,
           leaseSeconds: atomic.settings.lease_seconds,
+          handoff: configuredSandboxHandoff(atomic.settings),
         })
         const workspace: AtomicTaskWorkspace = {
           provider: "atomic",

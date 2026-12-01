@@ -19,14 +19,15 @@ surfaces.
 - **Mutating tools** (writing agents only; denied on read-only agents):
   `atomic_intent`, `atomic_memory`, `atomic_sync`, `atomic_workspace`,
   `atomic_op`, `atomic_git_bridge` (when `atomic.git_bridge.enabled` is true),
-  and `atomic_distill` (Senpi).
+  and `atomic_distill` (OpenCode and Senpi).
 
 Inspect state with `atomic_vcs` (`status`, `diff`, `log`, `change`).
 `change` returns the recorded provenance (model, tokens, cost, session) and the
 turn's decision ledger; read it to learn why code exists before changing it.
 `atomic_vcs provenance` returns a W3C PROV JSON-LD document for `change_hash`,
 with optional `sign: true` and `identity`. `atomic_vcs candidates` previews
-which changes a view would bring into its target before you ask for a review.
+which changes a view would bring into its target before you ask for a review,
+and `atomic_vcs triage` summarizes triage verdicts and blocking findings.
 Use `atomic_query` to locate code and entities or follow relationships between
 graph nodes. Narrow `code` searches with `path_filter`, `file_type` or
 `case_insensitive` instead of scanning the whole repository. Use Atomic's CLI
@@ -109,9 +110,9 @@ Keep durable decisions, lessons and constraints in `atomic_memory`. Include
 URNs when relevant. If attestation fails after creation, inspect and repair the
 returned memory ID instead of creating a duplicate. Use `atomic_memory` with
 `operation: "list"` to see existing memories, `show` to read one, and `verify`
-to check its signature before relying on it. On Senpi, use `atomic_distill` to
-preview or apply project-only memory distillation into attested vault memories;
-private paths stay in local memory-core and are never distilled.
+to check its signature before relying on it. On OpenCode and Senpi, use
+`atomic_distill` to preview or apply project-only memory distillation into
+attested vault memories; private paths stay local and are never distilled.
 
 ## Rewind, batch rewrites and stacks
 

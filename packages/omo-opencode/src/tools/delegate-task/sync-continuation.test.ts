@@ -22,6 +22,7 @@ const ATOMIC_MUTATING_TOOL_DENIALS = {
   atomic_workspace: false,
   atomic_op: false,
   atomic_git_bridge: false,
+  atomic_distill: false,
 }
 
 type AddTaskArg = Parameters<import("../../features/task-toast-manager/manager").TaskToastManager["addTask"]>[0]

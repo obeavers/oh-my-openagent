@@ -21,6 +21,7 @@ export const ATOMIC_MUTATING_TOOL_NAMES = [
   "atomic_workspace",
   "atomic_op",
   "atomic_git_bridge",
+  "atomic_distill",
 ] as const
 
 const ATOMIC_MUTATING_TOOL_DENYLIST: Record<string, boolean> = Object.fromEntries(

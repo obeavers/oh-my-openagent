@@ -1,8 +1,8 @@
 import type { AtomicClient } from "./client"
 import { workspaceCommands } from "./client-workspace"
-import type { AtomicPublicationReport } from "./contracts"
+import type { AtomicPublicationReport, AtomicTriageReview } from "./contracts"
 import { AtomicError } from "./errors"
-import { promotionVerdict } from "./promotion"
+import { type AtomicTriageSummary, promotionVerdict, summarizeTriageReview, triageBlocker } from "./promotion"
 import { loadRunView, verifyPredecessors } from "./run-view"
 import { fileProjection, sameSet, viewSnapshot } from "./workspace-snapshot"
 import { workspaceError } from "./workspace-paths"
@@ -22,9 +22,13 @@ export type RunPromotionResult =
   | { readonly status: "manual" | "promoted" | "indeterminate" }
   | {
       readonly status: "review_required"
-      readonly reason?: "publication_blocked"
+      readonly reason?: "publication_blocked" | "triage_blocked"
       readonly violations?: AtomicPublicationReport["results"]
       readonly report?: AtomicPublicationReport
+      readonly review?: AtomicTriageReview
+      readonly triage_code?: string
+      readonly triage_review_target?: string
+      readonly triage?: AtomicTriageSummary
     }
 
 export async function finishRunViewDetailed(
@@ -82,14 +86,28 @@ export async function finishRunViewDetailed(
     return { status: "promoted" }
   }
   const transfer = { cwd, view, target: run.lead }
-  const approved = async () =>
-    promotionVerdict(
-      await client.triageReview({ cwd, view, into: run.lead }),
-      { view, target_view: run.lead },
-      run.state,
-      candidates,
-    ) === "approved"
-  if (!(await approved()) || !(await commands.exactInsertSupported({ cwd }))) return { status: "review_required" }
+  const evaluateTriage = async (): Promise<
+    | { readonly approved: true }
+    | { readonly approved: false; readonly result: Extract<RunPromotionResult, { status: "review_required" }> }
+  > => {
+    const review = await client.triageReview({ cwd, view, into: run.lead })
+    if (promotionVerdict(review, { view, target_view: run.lead }, run.state, candidates) === "approved") {
+      return { approved: true }
+    }
+    return {
+      approved: false,
+      result: {
+        status: "review_required",
+        reason: "triage_blocked",
+        review,
+        ...triageBlocker(review),
+        triage: summarizeTriageReview(review),
+      },
+    }
+  }
+  const initialTriage = await evaluateTriage()
+  if (!initialTriage.approved) return initialTriage.result
+  if (!(await commands.exactInsertSupported({ cwd }))) return { status: "review_required" }
   const publication = await client.queryValidatePublication({ cwd: runCwd })
   if (!publication.conforms) {
     await writeDurable(file, { ...run, publication_violations: publication.results })
@@ -103,7 +121,9 @@ export async function finishRunViewDetailed(
   }
   await commands.insertPreview(transfer)
   await loadRunView(client, store, input.runId)
-  if ((await lead())?.state !== target.state || !(await approved())) return { status: "review_required" }
+  if ((await lead())?.state !== target.state) return { status: "review_required" }
+  const finalTriage = await evaluateTriage()
+  if (!finalTriage.approved) return finalTriage.result
   const cleanRun = { ...run, publication_violations: undefined }
   await writeDurable(file, { ...cleanRun, settling: run.state })
   try {

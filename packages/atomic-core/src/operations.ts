@@ -14,6 +14,7 @@ import { prepareHumanAssistedReview } from "./human-assisted-review"
 import type { AtomicOpLedger } from "./op-ledger"
 import { createAtomicOpOperations } from "./op-operations"
 import { atomicOperationInputs as inputs, parseAtomicOperationInput as parse } from "./operation-input"
+import { summarizeTriageReview } from "./promotion"
 import { readAtomicViewStack } from "./view-stack"
 import { readAtomicWhy } from "./why"
 import { discardAtomicRecording } from "./recording-journal"
@@ -95,6 +96,10 @@ export function createAtomicOperations(options: OperationsOptions) {
             return client.change({ ...call, hash: args.change_hash })
           case "candidates":
             return client.triageCandidates({ ...call, view: args.view, into: args.into })
+          case "triage": {
+            const review = await client.triageReview({ ...call, view: args.view, into: args.into })
+            return { summary: summarizeTriageReview(review), review }
+          }
           case "evidence_manifest":
           case "evidence_verify": {
             const evidence = {

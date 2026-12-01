@@ -3,6 +3,7 @@ import { homedir } from "node:os"
 import { resolve } from "node:path"
 import {
   AtomicError,
+  configuredSandboxHandoff,
   createAtomicRecordingGuard,
   type AtomicWorkspaceDescriptor,
   type AtomicWorkspaceService,
@@ -90,6 +91,7 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
           executor: "opencode",
           workItem,
           leaseSeconds: runtime.leaseSeconds,
+          handoff: configuredSandboxHandoff(runtime.settings?.isolation),
         }),
     }
   }

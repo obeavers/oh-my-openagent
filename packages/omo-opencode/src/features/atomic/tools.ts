@@ -1,5 +1,6 @@
 import { AtomicError, atomicOperationMutates, atomicRecordingKeyPattern } from "@oh-my-opencode/atomic-core"
 import { tool, type ToolDefinition } from "@opencode-ai/plugin"
+import { createRuntimeAtomicDistillation, summarizeDistillationPlan } from "./distill"
 import { atomicFailure, executeAtomicOperation } from "./operation-call"
 import type { OpenCodeAtomicRuntime } from "./runtime"
 
@@ -76,7 +77,7 @@ export function createAtomicToolsRecord(
           },
     atomic_vcs: define(
       "atomic_vcs",
-      "Read Atomic status, diff, log, one recorded change with its provenance, signed change provenance (provenance), a view's review candidates, or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
+      "Read Atomic status, diff, log, one recorded change with its provenance, signed change provenance (provenance), a view's review candidates, a triage review summary (triage), or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
       {
         operation: schema.enum([
           "status",
@@ -84,6 +85,7 @@ export function createAtomicToolsRecord(
           "log",
           "change",
           "candidates",
+          "triage",
           "view_split",
           "provenance",
           "evidence_manifest",
@@ -239,5 +241,60 @@ export function createAtomicToolsRecord(
         about: list.optional(),
       },
     ),
+    atomic_distill: tool({
+      description:
+        "Plan or apply distillation of this repository's project notepad notes into the Atomic vault; personal memory never moves.",
+      args: {
+        operation: schema.enum(["plan", "apply"]),
+        intent_id: text.optional(),
+      },
+      async execute(input, ctx) {
+        if (runtime.kind === "uninitialized") return JSON.stringify(atomicFailure(runtime.error))
+        const writes = atomicOperationMutates("atomic_distill", input)
+        if (writes) {
+          if (runtime.mutationRefusal !== undefined) {
+            return JSON.stringify(
+              atomicFailure(
+                new AtomicError(runtime.mutationRefusal, { operation: "atomic_distill", sideEffectsPossible: false }),
+              ),
+            )
+          }
+          await ctx.ask({ permission: "atomic_distill", patterns: [ctx.directory], always: [], metadata: {} })
+        }
+        try {
+          const scope = await runtime.scope(ctx.directory, ctx.abort)
+          if (scope.workspace !== undefined) {
+            throw new AtomicError("invalid_input", {
+              operation: "atomic_distill",
+              sideEffectsPossible: false,
+              message: "Run atomic_distill from the canonical checkout.",
+            })
+          }
+          const distillation = createRuntimeAtomicDistillation(runtime)
+          const intentId =
+            typeof input.intent_id === "string" && input.intent_id.trim() !== "" ? input.intent_id.trim() : undefined
+          if (input.operation === "plan") {
+            return JSON.stringify(summarizeDistillationPlan(await distillation.plan(ctx.sessionID, intentId)))
+          }
+          const release = runtime.workspaceActive
+            ? await (
+                await runtime.workspaceService()
+              ).acquireRecordingLock({
+                checkout: scope.repository,
+                timeoutMs: 5000,
+                signal: ctx.abort ?? AbortSignal.timeout(5000),
+              })
+            : undefined
+          try {
+            return JSON.stringify(await distillation.apply(ctx.sessionID, intentId))
+          } finally {
+            release?.()
+          }
+        } catch (error) {
+          if (!(error instanceof AtomicError)) throw error
+          return JSON.stringify(atomicFailure(error))
+        }
+      },
+    }),
   }
 }

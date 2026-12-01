@@ -18,12 +18,63 @@ export type AtomicPromotionResult =
       readonly report: AtomicPublicationReport
     }
 
-function triageBlocker(review: AtomicTriageReview) {
+export type AtomicTriageSummary = {
+  readonly verdict: string
+  readonly feature: string
+  readonly target: string
+  readonly changes: number
+  readonly files: number
+  readonly criteria_met: number
+  readonly criteria_unmet: number
+  readonly findings_block: number
+  readonly findings_warn: number
+  readonly findings_info: number
+  readonly triage_code?: string
+  readonly triage_review_target?: string
+  readonly findings: readonly {
+    readonly code: string
+    readonly severity: "block" | "warn" | "info"
+    readonly focus: string
+    readonly message: string
+    readonly remedy: string
+    readonly suggested_query?: string
+  }[]
+}
+
+export function triageBlocker(review: AtomicTriageReview) {
   const finding = review.findings.find((item) => item.code === "ORPHAN_CHANGE" || item.severity === "block")
   const triageCode = finding && /^[A-Z][A-Z0-9_]{0,79}$/.test(finding.code) ? finding.code : "REVIEW_BLOCKED"
   const target =
     finding?.code === "UNREVIEWED_CHANGE" ? /:intent:([0-9A-HJKMNP-TV-Z]{26})$/.exec(finding.focus)?.[1] : undefined
   return { triage_code: triageCode, ...(target ? { triage_review_target: target } : {}) }
+}
+
+export function summarizeTriageReview(review: AtomicTriageReview): AtomicTriageSummary {
+  const blocked =
+    review.verdict !== "ready" ||
+    review.summary.findings_block > 0 ||
+    review.findings.some((finding) => finding.code === "ORPHAN_CHANGE" || finding.severity === "block")
+  return {
+    verdict: review.verdict,
+    feature: review.inputs.feature,
+    target: review.inputs.target,
+    changes: review.summary.changes,
+    files: review.summary.files,
+    criteria_met: review.summary.criteria_met,
+    criteria_unmet: review.summary.criteria_unmet,
+    findings_block: review.summary.findings_block,
+    findings_warn: review.summary.findings_warn,
+    findings_info: review.summary.findings_info,
+    ...(blocked ? triageBlocker(review) : {}),
+    findings: review.findings.map(({ code, severity, focus, message, remedy, suggested_query }) => ({
+      code,
+      severity,
+      focus,
+      message,
+      remedy,
+      ...(suggested_query !== undefined ? { suggested_query } : {}),
+    })),
+  }
 }
 
 export function promotionVerdict(

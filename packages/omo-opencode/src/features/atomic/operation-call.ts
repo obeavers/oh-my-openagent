@@ -1,4 +1,5 @@
 import { AtomicError } from "@oh-my-opencode/atomic-core"
+import { createRuntimeAtomicDistillation } from "./distill"
 import type { ActiveAtomicRuntime } from "./runtime"
 
 export function atomicFailure(error: AtomicError) {
@@ -76,6 +77,21 @@ export async function executeAtomicOperation(runtime: OperationRuntime, request:
     }
     if (result && typeof result === "object" && "error" in result && result.error instanceof AtomicError) {
       return JSON.stringify({ ...result, ...atomicFailure(result.error) })
+    }
+    if (
+      name === "atomic_intent" &&
+      runtime.mutationRefusal === undefined &&
+      scope.workspace === undefined &&
+      typeof input === "object" &&
+      input !== null &&
+      "operation" in input &&
+      input.operation === "submit_review" &&
+      "ready" in runtime
+    ) {
+      const submittedId = "intent_id" in input && typeof input.intent_id === "string" ? input.intent_id : currentIntent
+      if (submittedId !== undefined) {
+        await createRuntimeAtomicDistillation(runtime as ActiveAtomicRuntime).onIntentSubmitted(submittedId, sessionID)
+      }
     }
     return JSON.stringify(result ?? null)
   } catch (error) {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { AtomicError } from "@oh-my-opencode/atomic-core"
+import { AtomicError, configuredSandboxHandoff } from "@oh-my-opencode/atomic-core"
 import type { PluginContext } from "../../plugin/types"
 import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { getAgentToolRestrictions } from "../../shared/agent-tool-restrictions"
@@ -71,6 +71,7 @@ export function createAtomicTaskAdmission(runtime: ActiveAtomicRuntime, ctx: Plu
       recorderSessionId: request.parent,
       executor: "opencode",
       leaseSeconds: runtime.leaseSeconds,
+      handoff: configuredSandboxHandoff(runtime.settings?.isolation),
     })
     const workspaceId = descriptor.workspace_id
     let child: string | undefined

@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { readFixture } from "./__fixtures__/replay-spawn"
-import { promoteWorkspace } from "./promotion"
+import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
+import { promoteWorkspace, summarizeTriageReview } from "./promotion"
+import { configuredSandboxHandoff } from "./workspace-sandbox-handoff"
 import { workspaceRoots } from "./workspace-paths"
 import { openWorkspaceStore } from "./workspace-store"
 import { workspaceFixture } from "./workspace-test-fixture"
@@ -118,6 +120,55 @@ for (const fault of ["conflict", "conflict-output", "timeout", "missing-hash", "
     expect(fixture.insertCount()).toBe(1)
   })
 }
+
+test("#given a triage review with blocking orphan findings #when summarizeTriageReview runs #then it surfaces triage_code and structured findings", () => {
+  // given
+  const review = JSON.parse(readFixture("triage-review-json.txt"))
+
+  // when
+  const summary = summarizeTriageReview(review)
+
+  // then
+  expect(summary).toMatchObject({
+    verdict: "blocked",
+    feature: "lingering-forest-6f46",
+    target: "dev",
+    changes: 1,
+    files: 2,
+    findings_block: 2,
+    findings_warn: 0,
+    findings_info: 0,
+    triage_code: "ORPHAN_CHANGE",
+  })
+  expect(summary.findings.map((finding) => finding.code)).toEqual(["ORPHAN_CHANGE", "PUBLICATION_GATE"])
+})
+
+test("#given isolation handoff settings #when configuredSandboxHandoff resolves #then remote or oci is selected and both together fail closed", () => {
+  // given
+  const base = OmoAtomicSettingsSchema.parse({ enabled: true }).isolation
+  const disabled = { ...base, enabled: false, remote: { ...base.remote, enabled: true } }
+  const remote = { ...base, enabled: true, remote: { ...base.remote, enabled: true } }
+  const oci = { ...base, enabled: true, oci: { ...base.oci, enabled: true, out_dir: "/tmp/oci" } }
+  const both = {
+    ...base,
+    enabled: true,
+    remote: { ...base.remote, enabled: true },
+    oci: { ...base.oci, enabled: true, out_dir: "/tmp/oci" },
+  }
+
+  // when / then
+  expect(configuredSandboxHandoff(base)).toBeUndefined()
+  expect(configuredSandboxHandoff(disabled)).toBeUndefined()
+  expect(configuredSandboxHandoff(remote)).toEqual({ kind: "remote" })
+  expect(configuredSandboxHandoff(remote, { agentDid: "did:key:zTest" })).toEqual({
+    kind: "remote",
+    agentDid: "did:key:zTest",
+  })
+  expect(configuredSandboxHandoff(oci)).toEqual({ kind: "oci" })
+  expect(() => configuredSandboxHandoff(both)).toThrow(
+    "Enable either atomic.isolation.remote or atomic.isolation.oci, not both.",
+  )
+})
 
 test.each([
   ["reviewed", "promoted", 1],
