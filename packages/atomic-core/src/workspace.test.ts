@@ -591,3 +591,41 @@ test("resumes only the owned view deletion after the verified tree was removed",
   expect(result).toMatchObject({ kind: "cleaned", descriptor: { phase: "cleaned" } })
   expect(fixture.ids()).toEqual([])
 })
+
+test("#given an active workspace lease timer #when service.dispose is called #then it clears the timer and prevents further renewals", async () => {
+  // given
+  const timers: { callback: () => void; ms: number; active: boolean }[] = []
+  const local = await workspaceFixture({
+    setTimer: (callback, ms) => {
+      const entry = { callback, ms, active: true }
+      timers.push(entry)
+      return entry
+    },
+    clearTimer: (handle) => {
+      const entry = handle as { active: boolean }
+      entry.active = false
+    },
+  })
+  try {
+    await local.prepare("worker")
+    expect(timers.filter((entry) => entry.active)).toHaveLength(1)
+
+    // when
+    local.service.dispose()
+    timers[0]?.callback()
+    await Promise.resolve()
+
+    // then
+    expect(timers.filter((entry) => entry.active)).toHaveLength(0)
+    expect(local.renewCount()).toBe(0)
+    let caught: unknown
+    try {
+      await local.prepare("second")
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toMatchObject({ code: "cancelled" })
+  } finally {
+    await local.dispose()
+  }
+})

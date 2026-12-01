@@ -13,7 +13,7 @@ export type ForkAtomicChildSessionOptions = {
 
 /**
  * Best-effort fork of an Atomic parent session into a child session before child recording starts.
- * Never throws; returns `undefined` when inputs are ineligible, parent has no turns yet, or Atomic refuses.
+ * Never throws; returns `undefined` when inputs are ineligible or Atomic refuses.
  */
 export async function forkAtomicChildSession(
   options: ForkAtomicChildSessionOptions,
@@ -23,14 +23,12 @@ export async function forkAtomicChildSession(
     return undefined
   }
   try {
-    let resolvedTurn: number
-    if (atTurn !== undefined && Number.isSafeInteger(atTurn) && atTurn >= 0) {
-      resolvedTurn = atTurn
-    } else {
-      const [ledger] = await client.sessionShow({ cwd, sessionId: parentSessionId, signal })
-      if (ledger.turn_count <= 0) return undefined
-      resolvedTurn = ledger.turn_count - 1
-    }
+    const [ledger] = await client.sessionShow({ cwd, sessionId: parentSessionId, signal })
+    const maxCommitted = Math.max(0, ledger.turn_count - 1)
+    const resolvedTurn =
+      atTurn !== undefined && Number.isSafeInteger(atTurn) && atTurn >= 0
+        ? Math.min(atTurn, maxCommitted)
+        : maxCommitted
     return await client.sessionFork({
       cwd,
       parentSessionId,

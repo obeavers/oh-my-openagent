@@ -558,6 +558,28 @@ test("#given a parent session with one recorded prompt #when a non-sandbox child
     version,
     environment: {},
     spawn: async ({ args, stdin }) => {
+      if (args[0] === "session" && args[1] === "show") {
+        return {
+          kind: "exited",
+          exitCode: 0,
+          stdout: JSON.stringify([
+            {
+              session_id: "ses_parent",
+              json_path: join(directory, ".atomic", "sessions", "ses_parent.json"),
+              view_name: "dev",
+              parent_view: null,
+              first_provenance: null,
+              latest_provenance: null,
+              turn_count: 2,
+              started_at: 1,
+              ended_at: null,
+              status: "active",
+            },
+            [],
+          ]),
+          stderr: "",
+        }
+      }
       if (args[0] === "session" && args[1] === "fork") {
         calls.push({ kind: "session-fork", args })
         return {

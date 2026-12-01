@@ -293,6 +293,28 @@ describe("Atomic multi-session isolation in Senpi", () => {
       environment: {},
       version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
       spawn: async ({ cwd, args }) => {
+        if (args[0] === "session" && args[1] === "show") {
+          return {
+            kind: "exited",
+            exitCode: 0,
+            stdout: JSON.stringify([
+              {
+                session_id: "parent-sess",
+                json_path: join(repo, ".atomic", "sessions", "parent-sess.json"),
+                view_name: "main",
+                parent_view: null,
+                first_provenance: null,
+                latest_provenance: null,
+                turn_count: 2,
+                started_at: 1,
+                ended_at: null,
+                status: "active",
+              },
+              [],
+            ]),
+            stderr: "",
+          }
+        }
         if (args[0] === "session" && args[1] === "fork") {
           calls.push({ step: "session-fork", cwd, args })
           return {

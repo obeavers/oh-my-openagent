@@ -475,3 +475,113 @@ test("given an initial connect signal that aborts after connection completes whe
     rmSync(root, { recursive: true, force: true })
   }
 })
+test("given a verified omo-remediate checkout when connecting through connectAtomicBackend then it is accepted and serves the remediation tree", async () => {
+  if (process.platform === "win32") return
+  // given
+  const { createHash } = await import("node:crypto")
+  const { root, home, repo, exitListener, daemonExit } = await daemonFixture()
+  const sandboxRoot = join(root, "sandboxes")
+  const repoKey = createHash("sha256").update(repo).digest("hex")
+  const view = "omo-remediate-550e8400-e29b-41d4-a716-446655440000"
+  const remediateTree = join(sandboxRoot, repoKey, view, "tree")
+  mkdirSync(remediateTree, { recursive: true })
+  writeFileSync(join(remediateTree, ".atomic-sandbox"), JSON.stringify({ canonical: repo, view }))
+  writeFileSync(join(remediateTree, "case.json"), JSON.stringify({ row: "H", sessionId: "sess", verb: "stop" }))
+  const binaryPath = join(root, "atomic")
+  const environment = {
+    HOME: home,
+    PATH: process.env.PATH ?? "",
+    TMPDIR: root,
+    OMO_ATOMIC_BROKER_DIR: join(root, "b"),
+  }
+  const customPaths = await brokerPaths({ repository: repo, binaryPath, sandboxRoot, environment })
+  const address = exitListener.address()
+  if (!address || typeof address === "string") throw new Error("missing exit listener")
+  const raw = createBrokerConnection(customPaths, async () => {})
+  let backend: Awaited<ReturnType<typeof connectAtomicBackend>> | undefined
+  try {
+    // when
+    backend = await connectAtomicBackend({
+      cwd: remediateTree,
+      environment,
+      policy: {
+        settings: OmoAtomicSettingsSchema.parse({
+          enabled: true,
+          binary_path: binaryPath,
+          isolation: { enabled: true, sandbox_root: sandboxRoot },
+        }),
+        authorized: true,
+      },
+      platform: process.platform,
+      spawn: spawnAtomicProcess,
+      daemon: {
+        executable: process.execPath,
+        args: [join(import.meta.dirname, "../__fixtures__/cli-child.ts"), String(address.port), "daemon"],
+      },
+    })
+    const scope = await backend.scope(remediateTree)
+
+    // then
+    expect(backend.mode).toBe("broker")
+    expect(backend.probe.kind).toBe("ready")
+    if (backend.probe.kind === "ready") expect(backend.probe.repositoryRoot).toBe(repo)
+    expect(scope.view).toBe("main")
+    expect(scope.cwd).toBe(remediateTree)
+  } finally {
+    await backend?.close({ timeoutMs: 250 })
+    if (existsSync(customPaths.owner)) {
+      const exited = daemonExit()
+      await raw.request("omo/retire", {})
+      const [socket] = await exited
+      socket.destroy()
+    }
+    exitListener.close()
+    raw.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+test("given an unregistered non-remediation directory outside sandboxRoot when connecting through connectAtomicBackend then it rejects with ownership_mismatch", async () => {
+  if (process.platform === "win32") return
+  // given
+  const { root, home, repo, exitListener } = await daemonFixture()
+  const sandboxRoot = join(root, "sandboxes")
+  mkdirSync(sandboxRoot, { recursive: true })
+  const strayTree = join(root, "outside", "stray-checkout", "tree")
+  mkdirSync(strayTree, { recursive: true })
+  writeFileSync(join(strayTree, ".atomic-sandbox"), JSON.stringify({ canonical: repo, view: "stray-view" }))
+  const binaryPath = join(root, "atomic")
+  const environment = {
+    HOME: home,
+    PATH: process.env.PATH ?? "",
+    TMPDIR: root,
+    OMO_ATOMIC_BROKER_DIR: join(root, "b"),
+  }
+  const address = exitListener.address()
+  if (!address || typeof address === "string") throw new Error("missing exit listener")
+  try {
+    // when / then
+    await expect(
+      connectAtomicBackend({
+        cwd: strayTree,
+        environment,
+        policy: {
+          settings: OmoAtomicSettingsSchema.parse({
+            enabled: true,
+            binary_path: binaryPath,
+            isolation: { enabled: true, sandbox_root: sandboxRoot },
+          }),
+          authorized: true,
+        },
+        platform: process.platform,
+        spawn: spawnAtomicProcess,
+        daemon: {
+          executable: process.execPath,
+          args: [join(import.meta.dirname, "../__fixtures__/cli-child.ts"), String(address.port), "daemon"],
+        },
+      }),
+    ).rejects.toMatchObject({ code: "ownership_mismatch" })
+  } finally {
+    exitListener.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})

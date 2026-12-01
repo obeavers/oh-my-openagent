@@ -9,7 +9,7 @@ import { finishRunViewDetailed, type RunCompletion } from "./run-promotion"
 import type { AtomicReadyProbe } from "./probe"
 import { adoptWorkspace, type AtomicWorkspaceAdoption } from "./workspace-adoption"
 import { allocateWorkspace, type AtomicWorkspaceRequest } from "./workspace-allocation"
-import { workspaceLeases } from "./workspace-leases"
+import { type LeaseTimerHandle, workspaceLeases } from "./workspace-leases"
 import { endWorkspaceLifecycle, workspaceLifecycle } from "./workspace-lifecycle"
 import { createWorkspaceCompletion } from "./workspace-completion"
 import { markWorkspace, verifiedSandbox, workspaceOwner } from "./workspace-owner"
@@ -35,6 +35,8 @@ export type AtomicWorkspaceOptions = {
   readonly settleParent?: (scope: { cwd: string; sessionId: string; untracked: readonly string[] }) => Promise<boolean>
   readonly ownerProbe?: OwnerProbe
   readonly isolation?: OmoAtomicSettings["isolation"]
+  readonly setTimer?: (callback: () => void, ms: number) => LeaseTimerHandle
+  readonly clearTimer?: (handle: LeaseTimerHandle) => void
 }
 
 export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptions) {
@@ -120,6 +122,8 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     store,
     warn: options.warn,
     run: (operation) => track(() => locked(operation)),
+    setTimer: options.setTimer,
+    clearTimer: options.clearTimer,
   })
 
   async function stop(id: string, settle: () => Promise<void>, childSessionId?: string | null) {
@@ -408,9 +412,13 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
           return result
         }),
       ),
+    dispose(): void {
+      closing = true
+      leases.dispose()
+    },
     async shutdown(settle: (id: string) => Promise<void>) {
       closing = true
-      leases.close()
+      leases.dispose()
       await Promise.allSettled(pending)
       return Promise.allSettled([...active].map((id) => stop(id, () => settle(id))))
     },

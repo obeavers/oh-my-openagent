@@ -219,3 +219,30 @@ test("given completed merges with updated lead when compacting then terminal mer
   expect(reopened.status()).toBe("ok")
   expect(reopened.state.merges.size).toBe(0)
 })
+test("given a corrupt journal file quarantined during recovery when clean compaction runs then readJournal clears corrupt and preserves forensics under quarantine", async () => {
+  // given
+  const file = path()
+  const dir = join(file, "..")
+  const corruptPayload = "{}\n"
+  writeFileSync(file, corruptPayload)
+  const repaired = await readJournal(file, true)
+  expect(repaired.corrupt).toBe(true)
+  const corruptNames = readdirSync(dir).filter((name) => /^journal\.corrupt-/.test(name))
+  expect(corruptNames).toHaveLength(1)
+  const corruptName = corruptNames[0]
+  if (corruptName === undefined) throw new Error("expected a quarantined corrupt journal file")
+  expect((await readJournal(file)).corrupt).toBe(true)
+
+  // when
+  await compactJournal(file, repaired, { ...owner, kind: "header", v: 1, at: Date.now(), protocol: 1 }, () => {})
+
+  // then
+  expect(repaired.corrupt).toBe(false)
+  expect((await readJournal(file)).corrupt).toBe(false)
+  expect(readdirSync(dir).filter((name) => /^journal\.corrupt-/.test(name))).toEqual([])
+  const quarantineFile = join(dir, "quarantine", corruptName)
+  expect(existsSync(quarantineFile)).toBe(true)
+  expect(readFileSync(quarantineFile, "utf8")).toBe(corruptPayload)
+  const reopened = await openJournal(file, owner, () => {})
+  expect(reopened.status()).toBe("ok")
+})

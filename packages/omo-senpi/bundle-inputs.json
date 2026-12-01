@@ -18,6 +18,7 @@
     "packages/atomic-broker/src/index.ts",
     "packages/atomic-broker/src/protocol/broker-paths.ts",
     "packages/atomic-broker/src/protocol/merge-state.ts",
+    "packages/atomic-broker/src/protocol/remediation-checkout.ts",
     "packages/atomic-broker/src/protocol/wire-error.ts",
     "packages/atomic-broker/src/protocol/wire-schema.ts",
     "packages/atomic-broker/src/run-cli.ts",

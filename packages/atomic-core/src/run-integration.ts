@@ -84,7 +84,7 @@ export async function integrateRunChild(
         )),
       ]
   if (!resuming) {
-    if (queued && hashes.length && source.files.some(([name]) => siblingPaths.has(name)))
+    if (hashes.length && source.files.some(([name]) => siblingPaths.has(name)))
       await previewOverlap(client, store, item, target, hashes)
     await store.save({
       ...item,

@@ -202,7 +202,7 @@ describe("forkAtomicChildSession", () => {
     expect(calls).toBe(0)
   })
 
-  test("#given an explicit non-negative integer atTurn #when forking #then calls sessionFork directly without sessionShow", async () => {
+  test("#given explicit atTurn within committed turns #when forking #then queries sessionShow and preserves atTurn", async () => {
     // given
     const seen: string[] = []
     const expected = parseAtomicSessionFork(readFixture("session-fork.txt"))
@@ -213,7 +213,7 @@ describe("forkAtomicChildSession", () => {
       },
       sessionShow: async () => {
         seen.push("show")
-        return JSON.parse(readFixture("session-show-ledger.json"))
+        return [{ session_id: "ses_parent_fixture", turn_count: 3 }, []] as const
       },
     }
 
@@ -223,12 +223,41 @@ describe("forkAtomicChildSession", () => {
       ...call,
       parentSessionId: "ses_parent_fixture",
       childSessionId: "ses_child_fixture",
-      atTurn: 2,
+      atTurn: 1,
     })
 
     // then
     expect(result).toEqual(expected)
-    expect(seen).toEqual(["fork:2"])
+    expect(seen).toEqual(["show", "fork:1"])
+  })
+
+  test("#given explicit atTurn at or past parent turn_count #when forking #then clamps atTurn to maxCommitted", async () => {
+    // given
+    const seen: string[] = []
+    const expected = parseAtomicSessionFork(readFixture("session-fork.txt"))
+    const client = {
+      sessionFork: async (opts: { atTurn: number }) => {
+        seen.push(`fork:${opts.atTurn}`)
+        return expected
+      },
+      sessionShow: async () => {
+        seen.push("show")
+        return [{ session_id: "ses_parent_fixture", turn_count: 1 }, []] as const
+      },
+    }
+
+    // when
+    const result = await forkAtomicChildSession({
+      client,
+      ...call,
+      parentSessionId: "ses_parent_fixture",
+      childSessionId: "ses_child_fixture",
+      atTurn: 1,
+    })
+
+    // then
+    expect(result).toEqual(expected)
+    expect(seen).toEqual(["show", "fork:0"])
   })
 
   test("#given omitted atTurn #when parent has turns #then resolves turn_count - 1 via sessionShow", async () => {
@@ -259,15 +288,19 @@ describe("forkAtomicChildSession", () => {
     expect(seen).toEqual(["show", "fork:2"])
   })
 
-  test("#given omitted atTurn #when parent has zero recorded turns #then skips fork and returns undefined", async () => {
+  test("#given omitted atTurn #when parent has zero recorded turns #then forks at turn 0", async () => {
     // given
-    let forked = false
+    const seen: string[] = []
+    const expected = parseAtomicSessionFork(readFixture("session-fork.txt"))
     const client = {
-      sessionFork: async () => {
-        forked = true
-        return parseAtomicSessionFork(readFixture("session-fork.txt"))
+      sessionFork: async (opts: { atTurn: number }) => {
+        seen.push(`fork:${opts.atTurn}`)
+        return expected
       },
-      sessionShow: async () => [{ session_id: "ses_parent_fixture", turn_count: 0 }, []] as const,
+      sessionShow: async () => {
+        seen.push("show")
+        return [{ session_id: "ses_parent_fixture", turn_count: 0 }, []] as const
+      },
     }
 
     // when
@@ -279,8 +312,39 @@ describe("forkAtomicChildSession", () => {
     })
 
     // then
+    expect(result).toEqual(expected)
+    expect(seen).toEqual(["show", "fork:0"])
+  })
+
+  test("#given sessionShow throws because parent has not started #when forking #then warns and returns undefined", async () => {
+    // given
+    let forked = false
+    const warnings: Array<{ reason: string; error: unknown }> = []
+    const client = {
+      sessionFork: async () => {
+        forked = true
+        return parseAtomicSessionFork(readFixture("session-fork.txt"))
+      },
+      sessionShow: async () => {
+        throw new AtomicError("command_failed", { operation: "session show", sideEffectsPossible: false })
+      },
+    }
+
+    // when
+    const result = await forkAtomicChildSession({
+      client,
+      ...call,
+      parentSessionId: "ses_parent_fixture",
+      childSessionId: "ses_child_fixture",
+      warn: (reason, error) => warnings.push({ reason, error }),
+    })
+
+    // then
     expect(result).toBeUndefined()
     expect(forked).toBe(false)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]?.reason).toBe("session_fork_failed")
+    expect(warnings[0]?.error).toBeInstanceOf(AtomicError)
   })
 
   test("#given sessionFork fails with version_unsupported #when forking #then warns and returns undefined", async () => {

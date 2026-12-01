@@ -1,7 +1,27 @@
 import { randomUUID } from "node:crypto"
-import { open, rename, unlink } from "node:fs/promises"
-import { dirname } from "node:path"
-import { absent, type Line, type State, laneKey } from "./journal-replay"
+import { mkdir, open, readdir, rename, unlink } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import { absent, CORRUPT_JOURNAL_PATTERN, type Line, type State, laneKey } from "./journal-replay"
+
+async function quarantineCorruptJournals(dir: string) {
+  const files = await readdir(dir).catch((e: unknown) => {
+    if (absent(e)) return []
+    throw e
+  })
+  const corrupt = files.filter((file) => CORRUPT_JOURNAL_PATTERN.test(file))
+  if (corrupt.length === 0) return
+  const quarantineDir = join(dir, "quarantine")
+  await mkdir(quarantineDir, { recursive: true, mode: 0o700 })
+  for (const file of corrupt) {
+    await rename(join(dir, file), join(quarantineDir, file)).catch((e: unknown) => {
+      if (!absent(e)) throw e
+    })
+  }
+  if (process.platform !== "win32") {
+    await using handle = await open(quarantineDir, "r")
+    await handle.sync()
+  }
+}
 const MAX_TERMINAL_LEAD_UPDATES = 256
 export async function compactJournal(
   path: string,
@@ -85,6 +105,7 @@ export async function compactJournal(
       fence()
       await rename(temp, path)
     }
+    await quarantineCorruptJournals(dirname(path))
     if (process.platform !== "win32") {
       await using parent = await open(dirname(path), "r")
       await parent.sync()
@@ -93,6 +114,7 @@ export async function compactJournal(
     for (const runId of prunedLeadUpdates) state.leadUpdates.delete(runId)
     for (const key of prunedLanes) state.lanes.delete(key)
     state.settledBytes = 0
+    state.corrupt = false
   } finally {
     await unlink(temp).catch((e: unknown) => {
       if (!absent(e)) throw e

@@ -194,6 +194,7 @@ function adjustBacklog(state: State, sessionId: string, deltaCount: number, delt
   if (count === 0) state.sessionBacklog.delete(sessionId)
   else state.sessionBacklog.set(sessionId, { count, bytes })
 }
+export const CORRUPT_JOURNAL_PATTERN = /^journal\.corrupt-/
 export const absent = (e: unknown) => e instanceof Error && "code" in e && e.code === "ENOENT"
 export async function readJournal(path: string, repair = false) {
   const state = journalState()
@@ -201,7 +202,7 @@ export async function readJournal(path: string, repair = false) {
     if (absent(e)) return []
     throw e
   })
-  if (files.some((f) => /^journal\.corrupt-/.test(f))) {
+  if (files.some((f) => CORRUPT_JOURNAL_PATTERN.test(f))) {
     state.corrupt = true
     return state
   }
