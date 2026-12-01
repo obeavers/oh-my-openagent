@@ -1,0 +1,26 @@
+[
+  {
+    "id": "urn:atomic:project:CPOEUCB55CRSU4UMYWVUMBHQY4TDYZZLE6TDJH3SHM3ESCKI4ILA:file:src/alpha.ts",
+    "types": [
+      "https://atomic.dev/ns/workflow#File"
+    ],
+    "label": "src/alpha.ts",
+    "source": "content_search",
+    "metadata": {
+      "content_matches": 2,
+      "path": "src/alpha.ts"
+    }
+  },
+  {
+    "id": "urn:atomic:project:CPOEUCB55CRSU4UMYWVUMBHQY4TDYZZLE6TDJH3SHM3ESCKI4ILA:file:src/beta.ts",
+    "types": [
+      "https://atomic.dev/ns/workflow#File"
+    ],
+    "label": "src/beta.ts",
+    "source": "content_search",
+    "metadata": {
+      "content_matches": 2,
+      "path": "src/beta.ts"
+    }
+  }
+]

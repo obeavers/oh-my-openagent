@@ -1,0 +1,55 @@
+{
+  "matches": [
+    {
+      "path": "src/alpha.ts",
+      "line_number": 1,
+      "line_content": "export function greet(name: string) {",
+      "byte_offset": 16,
+      "submatch_start": 16,
+      "submatch_end": 21
+    },
+    {
+      "path": "src/alpha.ts",
+      "line_number": 4,
+      "line_content": "export function callGreet() {",
+      "byte_offset": 83,
+      "submatch_start": 20,
+      "submatch_end": 25
+    },
+    {
+      "path": "src/alpha.ts",
+      "line_number": 5,
+      "line_content": "  return greet('world');",
+      "byte_offset": 102,
+      "submatch_start": 9,
+      "submatch_end": 14
+    },
+    {
+      "path": "src/beta.ts",
+      "line_number": 1,
+      "line_content": "import { greet } from './alpha';",
+      "byte_offset": 9,
+      "submatch_start": 9,
+      "submatch_end": 14
+    },
+    {
+      "path": "src/beta.ts",
+      "line_number": 2,
+      "line_content": "export const hello = () => greet('beta');",
+      "byte_offset": 60,
+      "submatch_start": 27,
+      "submatch_end": 32
+    }
+  ],
+  "total_matches": 5,
+  "dir_facets": [
+    [
+      "src/alpha.ts",
+      3
+    ],
+    [
+      "src/beta.ts",
+      2
+    ]
+  ]
+}

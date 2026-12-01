@@ -13,20 +13,35 @@ import {
   libatomicCapture,
   planReply,
   replayCli,
+  statusReply,
 } from "../__fixtures__/transport-replay"
 import { createLibatomicTransport, createNapiTransport } from "./napi-transport"
-import { readLengthDelimitedField } from "./protobuf-wire"
+import {
+  boolField,
+  lengthDelimitedField,
+  readFields,
+  readLengthDelimitedField,
+  stringField,
+  varintField,
+} from "./protobuf-wire"
 
 const CALL = { cwd: "/tmp/atomic-fixture/shared-opencode" }
 const PLAN = JSON.parse(cliCapture("query-plan-input.json"))
 const never = () => new Promise<Uint8Array>(() => {})
+const hexFixture = (name: string) => Buffer.from(libatomicCapture(name).trim(), "hex")
+const sortById = <T extends { id: string }>(items: readonly T[]): T[] =>
+  [...items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 
-async function harness(reply: Parameters<typeof fakeLibatomic>[0], override?: Parameters<typeof replayCli>[0]) {
+async function harness(
+  reply: Parameters<typeof fakeLibatomic>[0],
+  override?: Parameters<typeof replayCli>[0],
+  libOptions?: Parameters<typeof fakeLibatomic>[1],
+) {
   const replay = replayCli(override)
   const binding = { executable: "/opt/atomic/bin/atomic", environment: {}, spawn: replay.spawn }
   const version = await readAtomicVersion(binding, CALL)
   const cli = createCliTransport(binding)
-  const library = fakeLibatomic(reply)
+  const library = fakeLibatomic(reply, libOptions)
   const napi = createNapiTransport({ addon: library.addon, cli })
   const clientOf = (transport: AtomicTransport) =>
     createAtomicClient({ executable: binding.executable, version, transport })
@@ -47,7 +62,7 @@ async function harness(reply: Parameters<typeof fakeLibatomic>[0], override?: Pa
 describe("napi transport contract", () => {
   test("#given the service reply and the CLI document captured from one 0.22.1 repository #when query plan runs in process #then the client reads the same graph the CLI printed", async () => {
     // given
-    const reply = Buffer.from(libatomicCapture("query-graph-plan-reply.hex").trim(), "hex")
+    const reply = hexFixture("query-graph-plan-reply.hex")
     const printed = JSON.parse(libatomicCapture("query-plan-cli.json"))
     const { client, library, replay } = await harness(() => reply)
 
@@ -70,6 +85,120 @@ describe("napi transport contract", () => {
     expect(replay.requests).toEqual([])
   })
 
+  test("#given the 0.22.1 captured status reply #when status runs in process #then it matches the CLI JSON identically with zero subprocesses", async () => {
+    // given
+    const printed = JSON.parse(libatomicCapture("status-cli.json"))
+    const { client, library, replay } = await harness(
+      (_request, method) => {
+        if (method === "/atomic.RepositoryQueryService/Status") return hexFixture("status-reply.hex")
+        throw new Error(`unexpected method ${method}`)
+      },
+      undefined,
+      { resolveRaw: hexFixture("resolve-repository-reply.hex") },
+    )
+
+    // when
+    const result = await client.status(CALL)
+
+    // then
+    expect(result).toEqual(printed)
+    expect(library.calls.map((c) => c.method)).toEqual([
+      "/atomic.DaemonService/ResolveRepository",
+      "/atomic.RepositoryQueryService/Status",
+    ])
+    const statusReq = readFields(library.calls[1]!.request)
+    const opts = readFields(readLengthDelimitedField(library.calls[1]!.request, 3)!)
+    expect(statusReq[0]?.field).toBe(1)
+    expect(opts.map((f) => [f.field, f.value])).toEqual([
+      [1, 1],
+      [3, 1],
+    ])
+    expect(replay.requests).toEqual([])
+  })
+
+  test("#given the 0.22.1 captured query search, code, callers, and neighbors replies #when run in process #then every response matches the CLI capture", async () => {
+    // given
+    const searchCli = JSON.parse(libatomicCapture("query-search-cli.json"))
+    const codeCli = JSON.parse(libatomicCapture("query-code-cli.json"))
+    const callersCli = JSON.parse(libatomicCapture("query-callers-cli.json"))
+    const neighborsCli = JSON.parse(libatomicCapture("query-neighbors-cli.json"))
+    const { client, library, replay } = await harness((request, method) => {
+      if (method !== "/atomic.KnowledgeService/QueryGraph") throw new Error(`unexpected ${method}`)
+      const fields = readFields(request)
+      if (fields.some((f) => f.field === 4)) return hexFixture("query-search-reply.hex")
+      if (fields.some((f) => f.field === 3)) return hexFixture("query-code-reply.hex")
+      if (fields.some((f) => f.field === 7)) return hexFixture("query-callers-reply.hex")
+      if (fields.some((f) => f.field === 6)) return hexFixture("query-neighbors-reply.hex")
+      throw new Error("unexpected QueryGraph shape")
+    })
+
+    // when
+    const search = await client.querySearch({ ...CALL, query: "greet", limit: 5 })
+    const code = await client.queryCode({
+      ...CALL,
+      pattern: "GREET",
+      limit: 10,
+      pathFilter: "src/",
+      fileType: "ts",
+      caseInsensitive: true,
+    })
+    const callers = await client.queryCallers({ ...CALL, symbol: "greet" })
+    const neighbors = await client.queryNeighbors({ ...CALL, nodeId: searchCli[0].id, depth: 1 })
+
+    // then
+    expect(search).toEqual(searchCli)
+    expect(code).toEqual(codeCli)
+    expect(callers).toEqual(callersCli)
+    expect(sortById(neighbors.nodes)).toEqual(sortById(neighborsCli.nodes))
+    expect(neighbors.edges).toEqual(neighborsCli.edges)
+    expect(replay.requests).toEqual([])
+
+    const graphCalls = library.calls.filter((c) => c.method === "/atomic.KnowledgeService/QueryGraph")
+    expect(graphCalls).toHaveLength(4)
+    expect(readFields(graphCalls[0]!.request).find((f) => f.field === 2)?.value).toBe(5)
+    const contentReq = readFields(readLengthDelimitedField(graphCalls[1]!.request, 3)!)
+    expect(contentReq.map((f) => [f.field, f.wireType === 2 ? f.value.toString("utf8") : f.value])).toEqual([
+      [1, "GREET"],
+      [3, "src/"],
+      [4, "ts"],
+      [6, 1],
+      [7, 10],
+    ])
+    const neighborReq = readFields(readLengthDelimitedField(graphCalls[3]!.request, 6)!)
+    expect(neighborReq.map((f) => [f.field, f.wireType === 2 ? f.value.toString("utf8") : f.value])).toEqual([
+      [1, searchCli[0].id],
+      [3, 1],
+    ])
+  })
+
+  test("#given the 0.22.1 captured vault context and candidates replies #when run in process #then both markdown and candidate payloads match CLI captures identically", async () => {
+    // given
+    const fullCli = JSON.parse(libatomicCapture("vault-context-cli.json"))
+    const candCli = JSON.parse(libatomicCapture("vault-candidates-cli.json"))
+    const { client, library, napi, replay } = await harness((request, method) => {
+      if (method !== "/atomic.VaultService/GetVaultContext") throw new Error(`unexpected ${method}`)
+      const includeBody = readFields(request).find((f) => f.field === 8)?.value
+      return includeBody === 0 ? hexFixture("vault-candidates-reply.hex") : hexFixture("vault-context-reply.hex")
+    })
+
+    // when
+    const full = await client.vaultContext({ ...CALL, query: ["velvet", "wire"], budgetChars: 220 })
+    const candStdout = await napi.transport.execute(
+      {
+        operation: "vault context",
+        args: ["vault", "context", "--json", "--candidates-only", "--", "velvet", "wire"],
+        mutation: false,
+      },
+      CALL,
+    )
+
+    // then
+    expect(full).toEqual(fullCli)
+    expect(JSON.parse(candStdout)).toEqual(candCli)
+    expect(replay.requests).toEqual([])
+    expect(library.calls.filter((c) => c.method === "/atomic.VaultService/GetVaultContext")).toHaveLength(2)
+  })
+
   test("#given the 0.22.1 CLI capture of query plan #when it runs through the cli and the napi transport #then both answer identically", async () => {
     // given
     const { cli, client, library } = await harness(() => planReply(cliCapture("query-plan.json")))
@@ -87,35 +216,78 @@ describe("napi transport contract", () => {
     expect(JSON.parse(readLengthDelimitedField(plan, 1)?.toString() ?? "null")).toEqual(PLAN)
   })
 
-  test("#given operations libatomic cannot answer with the CLI document #when they run through the napi transport #then the CLI answers them unchanged", async () => {
+  test("#given operations libatomic cannot answer with CLI parity #when they run through the napi transport #then the CLI answers them unchanged", async () => {
     // given
     const { cli, client, library, napi, planCommand } = await harness(() => planReply(cliCapture("query-plan.json")))
 
     // when
-    const status = await client.status(CALL)
     const views = await client.viewList(CALL)
-    const flagged = await napi.transport.execute({ ...planCommand, args: [...planCommand.args, "--view=dev"] }, CALL)
+    const entities = await client.queryEntities({ ...CALL, filePath: "src/greet.ts" })
+    const flaggedPlan = await napi.transport.execute(
+      { ...planCommand, args: [...planCommand.args, "--view=dev"] },
+      CALL,
+    )
+    const zeroLimit = await napi.transport.execute(
+      { operation: "query search", args: ["query", "search", "--json", "--limit=0", "--", "greet"], mutation: false },
+      CALL,
+    )
 
     // then
-    expect(status).toEqual(await cli.status(CALL))
     expect(views).toEqual(await cli.viewList(CALL))
-    expect(flagged).toBe(cliCapture("query-plan.json"))
+    expect(entities).toEqual(await cli.queryEntities({ ...CALL, filePath: "src/greet.ts" }))
+    expect(flaggedPlan).toBe(cliCapture("query-plan.json"))
+    expect(zeroLimit).toBe(cliCapture("query-search-json.txt"))
     expect(library.calls).toEqual([])
   })
 })
 
 describe("napi transport failures", () => {
-  test("#given the in-process transport alone #when an operation other than query plan is asked #then it refuses instead of guessing", async () => {
+  test("#given the in-process transport alone #when an unsupported operation or unrecognized flag is asked #then it refuses instead of guessing", async () => {
     // given
     const { library } = await harness(() => planReply(cliCapture("query-plan.json")))
     const inProcess = createLibatomicTransport(library.addon)
 
     // when
-    const outcome = inProcess.execute({ operation: "status", args: [], mutation: false }, CALL)
+    const viewList = inProcess.execute(
+      { operation: "view list", args: ["view", "list", "--json"], mutation: false },
+      CALL,
+    )
+    const entities = inProcess.execute(
+      { operation: "query entities", args: ["query", "entities", "--json", "--", "src/a.ts"], mutation: false },
+      CALL,
+    )
+    const sessionShow = inProcess.execute(
+      { operation: "session show", args: ["session", "show", "--json", "--", "s1"], mutation: false },
+      CALL,
+    )
+    const badStatusArgs = inProcess.execute({ operation: "status", args: ["status", "--short"], mutation: false }, CALL)
 
     // then
-    await expect(outcome).rejects.toMatchObject({ code: "unsupported_capability", sideEffectsPossible: false })
+    for (const outcome of [viewList, entities, sessionShow, badStatusArgs]) {
+      await expect(outcome).rejects.toMatchObject({ code: "unsupported_capability", sideEffectsPossible: false })
+    }
     expect(library.calls).toEqual([])
+  })
+
+  test("#given libatomic returns an unknown status enum #when status runs #then the CLI answers and the failure counts toward demotion", async () => {
+    // given
+    const unknownEntry = lengthDelimitedField(3, Buffer.concat([stringField(1, "a.ts"), varintField(2, 99)]))
+    const badStatus = Buffer.concat([
+      stringField(1, "dev"),
+      lengthDelimitedField(2, lengthDelimitedField(1, Buffer.alloc(32, 1))),
+      unknownEntry,
+    ])
+    const { cli, client, napi, replay } = await harness(() => badStatus)
+    const expected = await cli.status(CALL)
+    replay.requests.length = 0
+
+    // when
+    const actual = await client.status(CALL)
+
+    // then
+    expect(actual).toEqual(expected)
+    expect(replay.requests).toHaveLength(1)
+    expect(napi.demotion()).toBeUndefined()
   })
 
   test("#given libatomic alone fails #when query plan runs #then the CLI answers and the third failure in a row stops in-process use", async () => {
@@ -190,5 +362,33 @@ describe("napi transport failures", () => {
       code: "cancelled",
     })
     expect(napi.demotion()).toBeUndefined()
+  })
+
+  test("#given vault context with empty reply #when decoded in process #then markdown is empty and schema matches", async () => {
+    // given
+    const { client, replay } = await harness((_req, method) => {
+      if (method === "/atomic.VaultService/GetVaultContext") return Buffer.alloc(0)
+      if (method === "/atomic.RepositoryQueryService/Status") return statusReply(cliCapture("status-json.txt"))
+      return Buffer.concat([boolField(1, true)])
+    })
+
+    // when
+    const result = await client.vaultContext({ ...CALL, intentId: "urn:atomic:intent:1", files: ["src/a.ts"] })
+
+    // then
+    expect(result).toEqual({
+      context_markdown: "",
+      memories: [],
+      retrieval: {
+        budget_chars: 8000,
+        files: ["src/a.ts"],
+        intent: "urn:atomic:intent:1",
+        limit: 5,
+        query: [],
+        ranker_version: "vault-context-v2",
+      },
+      schema_version: 1,
+    })
+    expect(replay.requests).toEqual([])
   })
 })
