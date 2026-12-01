@@ -27,10 +27,21 @@ const userMessage = Type.Object({
   message: Type.Object({ role: Type.Literal("user") }),
 })
 
+function readSessionFile(sessionManager: unknown): string | undefined {
+  if (typeof sessionManager !== "object" || sessionManager === null || !("getSessionFile" in sessionManager)) {
+    return undefined
+  }
+  const getter = sessionManager.getSessionFile
+  if (typeof getter !== "function") return undefined
+  const value: unknown = Reflect.apply(getter, sessionManager, [])
+  return typeof value === "string" && value.length > 0 ? value : undefined
+}
+
 export function readAtomicSession(input: unknown) {
   if (!Value.Check(surface, input)) return undefined
   return {
     id: input.sessionManager.getSessionId(),
+    sessionFile: readSessionFile(input.sessionManager),
     cwd: input.cwd,
     agentDir: input.agentDir,
     extensions: input.loadedExtensionPaths,

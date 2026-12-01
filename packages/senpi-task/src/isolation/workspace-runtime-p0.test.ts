@@ -341,4 +341,49 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
     expect(ownsAtomicTaskWorkspace("other-lead", legacyRemediate)).toBe(false)
     expect(ownsAtomicTaskWorkspace(lead, malformedRemediate)).toBe(false)
   })
+
+  test("#given an isolated single task with promotion on_success #when the task succeeds and promotes #then cleanup runs automatically for the promoted workspace", async () => {
+    // given
+    const fixture = tempGitRepo()
+    const atomic = await workspaceFixture()
+    const runner = new WritingRunner()
+    const cleaned: string[] = []
+    try {
+      const { manager, store } = makeIsolationManager({
+        fixture,
+        runner,
+        cwd: atomic.repository,
+        atomicWorkspace: {
+          service: {
+            ...atomic.service,
+            cleanup: async (id: string) => {
+              cleaned.push(id)
+              return await atomic.service.cleanup(id)
+            },
+          },
+          settings: OmoAtomicSettingsSchema.parse({
+            enabled: true,
+            isolation: { enabled: true, tasks: true, subagents: true, promotion: "on_success" },
+          }).isolation,
+          resolveSource: async () => ({ cwd: atomic.repository, intent: atomic.intent }),
+          recorder: () => () => undefined,
+        },
+      })
+
+      // when
+      const started = await manager.start(isolatedSpec({ name: "auto-clean", parent_session_id: "parent-1" }))
+      expect(started.kind).toBe("started")
+      if (started.kind !== "started") throw new Error("expected task to start")
+      const workspaceId = store.load(started.task_id)?.workspace?.descriptor.workspace_id
+      if (workspaceId === undefined) throw new Error("expected atomic workspace descriptor")
+      await atomic.writeChange(workspaceId, store.load(started.task_id)?.child_session_id)
+      runner.settle(started.task_id, { status: "completed", finalResponse: "done" })
+      await manager.waitFor(started.task_id)
+
+      // then
+      expect(cleaned).toEqual([workspaceId])
+    } finally {
+      await atomic.dispose()
+    }
+  })
 })

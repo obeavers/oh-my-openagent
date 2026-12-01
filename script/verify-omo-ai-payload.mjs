@@ -16,6 +16,9 @@ const REQUIRED_ARTIFACTS = [
   "plugin/package.json",
   "plugin/CHANGELOG.md",
   "plugin/extensions/omo.js",
+  "plugin/extensions/omo-atomic.js",
+  "plugin/extensions/omo-atomic-broker.js",
+  "plugin/extensions/atomic/omo-atomic/SKILL.md",
   // The session gateway's SQLite store runs as a worker thread started from this sidecar beside omo.js.
   "plugin/extensions/gateway-store-worker.mjs",
   "plugin/extensions/omo-memory-sync-rpc.js",
@@ -75,7 +78,12 @@ function packedPaths() {
     stdio: ["ignore", "pipe", "inherit"],
     ...npmSpawnOptions(),
   })
-  const [result] = JSON.parse(raw)
+  const parsed = JSON.parse(raw)
+  const result = Array.isArray(parsed)
+    ? parsed[0]
+    : parsed && typeof parsed === "object"
+      ? Object.values(parsed)[0]
+      : undefined
   if (!result) return { paths: [], unpackedSize: 0 }
   return {
     paths: result.files.map((file) => file.path),

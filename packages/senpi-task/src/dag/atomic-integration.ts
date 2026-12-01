@@ -1,8 +1,35 @@
 import { AtomicError, type AtomicWorkspaceDescriptor } from "@oh-my-opencode/atomic-core"
+import { CURATED_READONLY_AGENT_NAMES } from "../agents/builtin"
 import type { TaskRecord } from "../state"
 import { dagNodeTransitionedEvent } from "./events"
 import type { DagRunRecordV1 } from "./manager"
 import type { DagNode, DagNodeId } from "./types"
+
+export function isReadonlyAtomicDagNode(node: Pick<DagNode, "route">): boolean {
+  return node.route.kind !== "category" && CURATED_READONLY_AGENT_NAMES.has(node.route.agent)
+}
+
+export function collectIsolatedPredecessors(
+  run: DagRunRecordV1,
+  dependsOn: readonly DagNodeId[],
+): readonly DagNodeId[] {
+  const result: DagNodeId[] = []
+  const seen = new Set<DagNodeId>()
+  const queue = [...dependsOn]
+  while (queue.length > 0) {
+    const id = queue.shift()
+    if (id === undefined || seen.has(id)) continue
+    seen.add(id)
+    const node = run.nodes.find((candidate) => candidate.id === id)
+    if (node === undefined) continue
+    if (isReadonlyAtomicDagNode(node)) {
+      queue.push(...node.dependsOn)
+      continue
+    }
+    result.push(id)
+  }
+  return result
+}
 
 export type DagIntegrationReceipt = {
   readonly workspace_id: string

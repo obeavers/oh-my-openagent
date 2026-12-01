@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { resolveInheritedExtensionList } from "../runners/rpc/parent-extensions"
 import { workpoolProcessLaunch } from "./workpool-process-launch"
@@ -49,5 +52,30 @@ describe("workpool worker inherited extensions", () => {
     expect(await resolveInheritedExtensionList(resolver)).toEqual(["/first.ts"])
     roots = ["/second.ts"]
     expect(await resolveInheritedExtensionList(resolver)).toEqual(["/second.ts"])
+  })
+
+  test("#given omo.js with a sibling omo-atomic.js #when a workpool worker launches #then omo.js is excluded while omo-atomic.js is kept", async () => {
+    // given
+    const root = mkdtempSync(join(tmpdir(), "senpi-workpool-atomic-ext-"))
+    const extDir = join(root, "extensions")
+    mkdirSync(extDir, { recursive: true })
+    const omoExt = join(extDir, "omo.js")
+    const atomicExt = join(extDir, "omo-atomic.js")
+    writeFileSync(omoExt, "")
+    writeFileSync(atomicExt, "")
+    try {
+      // when
+      const launch = await workpoolProcessLaunch("/state", "st_worker", () => [
+        omoExt,
+        "/installed/provider/extensions/zcode.ts",
+      ])
+
+      // then
+      expect(launch.extensions).not.toContain(omoExt)
+      expect(launch.extensions).toContain(atomicExt)
+      expect(launch.extensions).toContain("/installed/provider/extensions/zcode.ts")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

@@ -346,6 +346,21 @@ async function performDeleteTeam(teamRunId: string, deps: DeleteTeamDeps): Promi
           error: error instanceof Error ? error.message : String(error),
         })
       }
+    } else {
+      try {
+        await deps.manager.discardAtomicRun?.({
+          sessionId: runtimeState.leadSessionId,
+          runId: teamRunId,
+          kind: "teams",
+          workspaceIds: [],
+          preserveRunView: false,
+        })
+      } catch (error) {
+        log("senpi-task team discardAtomicRun failed", {
+          teamRunId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
     }
   }
 

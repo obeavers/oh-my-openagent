@@ -8,6 +8,7 @@ import { pausedAmendmentUnsafe, transitiveDependents } from "./amend-safety"
 export { applyDagRunMutation } from "./run-mutation"
 import { countDagNodes as countNodes } from "./counts"
 
+import { isReadonlyAtomicDagNode } from "./atomic-integration"
 import { dagDefinitionAmendedEvent, dagRunCreatedEvent, type DagRunEventType } from "./events"
 import { dagDefinitionFingerprint, diffNodeFingerprints, type DagNodeFingerprintInputV1 } from "./fingerprint"
 import { compileDag, type DagCompileError, type DagDefinition, type DagNodeInput } from "./graph"
@@ -545,7 +546,8 @@ function startRun(params: DagStartParams, context: StartContext): DagStartResult
       const start = prepare(compiled)
       if (!("persist" in start)) return start
       const intent = await kickoff?.(params.parentSessionId, definition.name)
-      const view = await context.createRunView?.(params.parentSessionId, start.runId, compiled.nodes.length)
+      const isolatedNodeCount = compiled.nodes.filter((node) => !isReadonlyAtomicDagNode(node)).length
+      const view = await context.createRunView?.(params.parentSessionId, start.runId, isolatedNodeCount)
       try {
         return start.persist(intent, view)
       } catch (error) {

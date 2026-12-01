@@ -150,7 +150,7 @@ describe("isolated child spawn", () => {
         expect(terminal.isolation).toBeUndefined()
         expect(terminal.workspace?.descriptor.phase).toBe(expected)
         expect(runner.startedSpecs[0]?.cwd).toBe(join(descriptor.sandbox_dir, "nested"))
-        expect(existsSync(join(descriptor.sandbox_dir, "turn.txt"))).toBe(true)
+        expect(existsSync(join(descriptor.sandbox_dir, "turn.txt"))).toBe(expected !== "promoted")
         expect(existsSync(join(atomic.repository, "turn.txt"))).toBe(expected === "promoted")
       } finally {
         await atomic.dispose()

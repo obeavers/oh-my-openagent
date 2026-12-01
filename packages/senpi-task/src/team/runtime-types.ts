@@ -115,7 +115,10 @@ export type CreateTeamResult = {
 }
 
 export type DeleteTeamDeps = {
-  readonly manager: Pick<TeamRuntimeManagerPort, "cancelTask" | "get" | "endTeamWorkspace" | "finishAtomicRun">
+  readonly manager: Pick<
+    TeamRuntimeManagerPort,
+    "cancelTask" | "get" | "endTeamWorkspace" | "finishAtomicRun" | "discardAtomicRun"
+  >
   // Lifecycle single-writer destruction port. Team deletion routes terminal-resident members
   // through it directly because terminal `cancelTask` is an intentional noop (completed residents
   // stay revivable outside deletion).

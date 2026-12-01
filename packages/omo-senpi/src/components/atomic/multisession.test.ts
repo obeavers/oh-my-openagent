@@ -273,7 +273,7 @@ describe("Atomic multi-session isolation in Senpi", () => {
     expect((finished.details as { outcome: string }).outcome).toBe("promoted")
   })
 
-  test("#given a shared-checkout child #when correlate starts the child #then sessionFork runs with 0-indexed parent turn before session-start", async () => {
+  test("#given a shared-checkout child #when correlate starts the child #then sessionFork runs at the latest parent turn before session-start", async () => {
     // given
     const root = mkdtempSync(join(tmpdir(), "atomic-correlate-fork-"))
     onTestFinished(() => removeTree(root))
@@ -305,7 +305,7 @@ describe("Atomic multi-session isolation in Senpi", () => {
                 parent_view: null,
                 first_provenance: null,
                 latest_provenance: null,
-                turn_count: 2,
+                turn_count: 4,
                 started_at: 1,
                 ended_at: null,
                 status: "active",
@@ -408,14 +408,14 @@ describe("Atomic multi-session isolation in Senpi", () => {
       "session",
       "fork",
       "--no-color",
-      "--at-turn=1",
+      "--at-turn=3",
       "--child=child-sess",
       "--",
       "parent-sess",
     ])
   })
 
-  test("#given an isolated workspace descriptor with recorder_session_id #when recorder runs child session #then sessionFork runs before session-start and degrades cleanly on failure", async () => {
+  test("#given an isolated workspace descriptor with recorder_session_id #when recorder runs child session #then sessionFork is skipped so parent turns do not pollute lifecycle receipts", async () => {
     // given
     const root = mkdtempSync(join(tmpdir(), "atomic-recorder-fork-"))
     onTestFinished(() => removeTree(root))
@@ -558,15 +558,8 @@ describe("Atomic multi-session isolation in Senpi", () => {
       },
     )
 
-    // then: both children record session-start strictly after fork attempt, and failure warns without blocking
-    expect(order).toEqual([
-      "session-show",
-      "session-fork",
-      "record:sandbox-child-1:session-start",
-      "session-show",
-      "session-fork",
-      "record:sandbox-child-2:session-start",
-    ])
-    expect(warnings.some((entry) => entry[0] === "Atomic child session fork skipped")).toBe(true)
+    // then: isolated workspace children skip session-fork and record session-start directly under their lifecycle run
+    expect(order).toEqual(["record:sandbox-child-1:session-start", "record:sandbox-child-2:session-start"])
+    expect(warnings).toEqual([])
   })
 })

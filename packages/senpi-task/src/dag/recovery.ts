@@ -1,6 +1,6 @@
 // allow: SIZE_OK - recovery keeps lease claiming, node reconciliation, and resumed frontier admission in one crash-safety boundary.
 import * as fs from "node:fs"
-import { atomicCompletion } from "./atomic-integration"
+import { atomicCompletion, isReadonlyAtomicDagNode } from "./atomic-integration"
 import { join } from "node:path"
 import type { ResumeCredential } from "../pause/admission-barrier"
 import type { DagScheduler } from "./scheduler"
@@ -314,7 +314,7 @@ async function reconcileNodes(
         continue
       }
     }
-    if (resolved.kind === "start" && journal.snapshot().atomic_run_view) {
+    if (resolved.kind === "start" && journal.snapshot().atomic_run_view && !isReadonlyAtomicDagNode(observed)) {
       // A claim with no child must go through normal run-view admission after recovery.
       journal.append(
         dagNodeTransitionedEvent({
@@ -355,7 +355,7 @@ async function reconcileNodes(
     if (task === undefined) {
       const taskId = observed.taskId
       const result = readDagNodeResult({ store: context.store, runId: journal.snapshot().runId, nodeId: observed.id })
-      if (result !== null && !journal.snapshot().atomic_run_view) {
+      if (result !== null && (!journal.snapshot().atomic_run_view || isReadonlyAtomicDagNode(observed))) {
         reusedOutputs.set(observed.id, result.output)
         transition(journal, observed.id, "completed", pendingErrors)
         continue
@@ -488,8 +488,9 @@ function foldTaskOutcome(
   if (task.status === "completed") {
     pendingTerminalResults.set(nodeId, { record: task })
     const run = journal.snapshot()
-    if (run.atomic_run_view) {
-      const event = atomicCompletion(run, nodeById(run, nodeId), task)
+    const node = nodeById(run, nodeId)
+    if (run.atomic_run_view && !isReadonlyAtomicDagNode(node)) {
+      const event = atomicCompletion(run, node, task)
       if (event) journal.append(event)
       else
         failNode(

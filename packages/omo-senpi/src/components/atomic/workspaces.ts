@@ -271,13 +271,11 @@ export async function registerAtomicWorkspaces(
       child.on("session_start", async (_event, input) => {
         const session = readAtomicSession(input)
         if (!session || session.cwd !== options.cwd || options.resolveOwner(session) !== "omo") return
-        const parentTurn = sessions.get(parentSessionId)?.userTurn()?.number
         await forkAtomicChildSession({
           client,
           cwd: repositoryRoot,
           parentSessionId,
           childSessionId: session.id,
-          atTurn: parentTurn !== undefined && parentTurn > 0 ? parentTurn - 1 : undefined,
           signal: AbortSignal.timeout(options.timeoutMs),
           warn: (reason, error) =>
             ctx.logger.warn("Atomic child session fork skipped", {
@@ -315,7 +313,9 @@ export async function registerAtomicWorkspaces(
     verifyMemberRecording: (descriptor, childSessionId, verifyRecorderStopped) =>
       workspaceRecordingReceipt(client, descriptor).verify(childSessionId, verifyRecorderStopped),
     recorder: (descriptor) => (child) => {
-      const parentSessionId = descriptor.recorder_session_id
+      // Isolated workspaces link parent lineage via atomic agent lifecycle (owner_session_id + work_item_id).
+      // Calling `atomic session fork` here clones parent turns and change hashes into the child session ledger,
+      // polluting `lifecycle end` receipts and failing run-view integration checks.
       registerPiRecording(child, {
         port: options.port,
         logger: ctx.logger,
@@ -326,28 +326,6 @@ export async function registerAtomicWorkspaces(
         timeoutMs: options.timeoutMs,
         resolveOwner: options.resolveOwner,
         awaitShutdown: true,
-        ...(parentSessionId === undefined
-          ? {}
-          : {
-              beforeSessionStart: async (surface) => {
-                const parentTurn = sessions.get(parentSessionId)?.userTurn()?.number
-                await forkAtomicChildSession({
-                  client,
-                  cwd: repositoryRoot,
-                  parentSessionId,
-                  childSessionId: surface.id,
-                  atTurn: parentTurn !== undefined && parentTurn > 0 ? parentTurn - 1 : undefined,
-                  signal: AbortSignal.timeout(options.timeoutMs),
-                  warn: (reason, error) =>
-                    ctx.logger.warn("Atomic child session fork skipped", {
-                      parentSessionId,
-                      sessionId: surface.id,
-                      reason,
-                      code: error instanceof AtomicError ? error.code : "unexpected_error",
-                    }),
-                })
-              },
-            }),
       })
     },
     async resolveSource(cwd, sessionId) {

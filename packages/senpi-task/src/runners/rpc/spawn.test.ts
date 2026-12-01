@@ -386,6 +386,83 @@ describe("buildChildArgs", () => {
     // then
     expect(args).toEqual(["--no-extensions", "--no-ask-user", "--model", "omo-mock/mock-1"])
   })
+
+  test("#given a DAG-owned child dropping omo.js with a sibling omo-atomic.js #when building child args #then omo-atomic.js is kept alongside provider extensions", () => {
+    // given
+    const root = mkdtempSync(join(tmpdir(), "senpi-dag-atomic-ext-"))
+    const extDir = join(root, "extensions")
+    const stateDir = join(root, "state")
+    mkdirSync(extDir, { recursive: true })
+    mkdirSync(join(stateDir, "tasks"), { recursive: true })
+    const omoExt = join(extDir, "omo.js")
+    const atomicExt = join(extDir, "omo-atomic.js")
+    writeFileSync(omoExt, "")
+    writeFileSync(atomicExt, "")
+    writeFileSync(
+      join(stateDir, "tasks", `${baseSpec.task_id}.json`),
+      JSON.stringify({ owner: { kind: "dag", runId: "dag_1", nodeId: "A", fingerprint: "fp" } }),
+    )
+    const dagSpec = { ...baseSpec, state_dir: join(stateDir, "children", baseSpec.task_id) }
+    try {
+      // when
+      const argsFromFile = buildChildArgs({
+        ...dagSpec,
+        extensions: [omoExt, "/extensions/provider.js"],
+      })
+      const argsFromDir = buildChildArgs({
+        ...dagSpec,
+        extensions: [root, "/extensions/provider.js"],
+      })
+      const argsAlreadyPresent = buildChildArgs({
+        ...dagSpec,
+        extensions: [omoExt, atomicExt, "/extensions/provider.js"],
+      })
+
+      // then
+      expect(argsFromFile).toEqual([
+        "--no-extensions",
+        "--no-ask-user",
+        "--extension",
+        "/extensions/provider.js",
+        "--extension",
+        atomicExt,
+      ])
+      expect(argsFromDir).toEqual([
+        "--no-extensions",
+        "--no-ask-user",
+        "--extension",
+        "/extensions/provider.js",
+        "--extension",
+        atomicExt,
+      ])
+      expect(argsAlreadyPresent).toEqual([
+        "--no-extensions",
+        "--no-ask-user",
+        "--extension",
+        atomicExt,
+        "--extension",
+        "/extensions/provider.js",
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("#given a child spec with parent_session_id #when building child env #then OMO_ATOMIC_PARENT_SESSION_ID is propagated and scrubbed when absent", () => {
+    // when
+    const withParent = buildRpcSpawn(
+      { ...baseSpec, parent_session_id: "parent-sess-42" },
+      { ...withExecutable("/usr/local/bin/senpi"), parentEnv: { OMO_ATOMIC_PARENT_SESSION_ID: "stale-parent" } },
+    )
+    const withoutParent = buildRpcSpawn(
+      { ...baseSpec, parent_session_id: undefined },
+      { ...withExecutable("/usr/local/bin/senpi"), parentEnv: { OMO_ATOMIC_PARENT_SESSION_ID: "stale-parent" } },
+    )
+
+    // then
+    expect(withParent.env["OMO_ATOMIC_PARENT_SESSION_ID"]).toBe("parent-sess-42")
+    expect(withoutParent.env["OMO_ATOMIC_PARENT_SESSION_ID"]).toBeUndefined()
+  })
 })
 
 describe("buildRpcSpawn spawn strategy", () => {

@@ -353,3 +353,90 @@ test("#given a failed Atomic DAG node with a settle-only workspace #when sendToN
   const persisted = store.readCheckpoint<DagRunRecordV1 & { readonly leaseHolderPid?: number }>(runId)
   expect(persisted?.leaseHolderPid).toBeUndefined()
 })
+
+test("#given an Atomic DAG with curated read-only nodes #when the frontier runs #then read-only nodes skip isolation and writers inherit transitive isolated predecessors", async () => {
+  // given
+  const admitted = new Map<string, { isolated?: boolean; atomicRunId?: string; predecessors?: readonly string[] }>()
+  class MixedAtomicTasks extends FrontierFakeManager {
+    readonly finished: (readonly string[])[] = []
+    override startOwned(spec: ManagerStartSpec, owner: DagTaskOwner) {
+      admitted.set(owner.nodeId, {
+        isolated: spec.isolated,
+        atomicRunId: spec.atomicRunId,
+        predecessors: spec.predecessorWorkspaces,
+      })
+      return super.startOwned(spec, owner)
+    }
+    override async waitFor(id: string): Promise<TaskRecord> {
+      const t = await super.waitFor(id)
+      const isReadonly = t.owner?.nodeId === "explore1" || t.owner?.nodeId === "explore2"
+      return !t.owner || isReadonly ? t : { ...t, workspace: workspace(t.owner.nodeId, runId) }
+    }
+    async finishAtomicRun(input: Finish) {
+      this.finished.push(input.workspaces)
+      return "manual" as const
+    }
+  }
+  const manager = new MixedAtomicTasks()
+  const exploreNode = (id: string, dependsOn?: readonly string[]) => ({
+    id,
+    subagent_type: "explore",
+    prompt: `inspect ${id}`,
+    ...(dependsOn ? { dependsOn } : {}),
+  })
+  const { scheduler } = frontierFixture(
+    definition([
+      exploreNode("explore1"),
+      node("writerA", ["explore1"]),
+      exploreNode("explore2", ["writerA"]),
+      node("writerB", ["explore2"]),
+    ]),
+    manager,
+    { atomic: true },
+  )
+
+  // when
+  const running = scheduler.run()
+  await manager.whenStarted("explore1")
+  manager.complete("explore1")
+  await manager.whenStarted("writerA")
+  manager.complete("writerA")
+  await manager.whenStarted("explore2")
+  manager.complete("explore2")
+  await manager.whenStarted("writerB")
+  manager.complete("writerB")
+  const result = await running
+
+  // then
+  expect(result.status).toBe("completed")
+  expect(admitted.get("explore1")).toEqual({ isolated: undefined, atomicRunId: undefined, predecessors: undefined })
+  expect(admitted.get("writerA")).toEqual({ isolated: true, atomicRunId: runId, predecessors: [] })
+  expect(admitted.get("explore2")).toEqual({ isolated: undefined, atomicRunId: undefined, predecessors: undefined })
+  expect(admitted.get("writerB")).toEqual({ isolated: true, atomicRunId: runId, predecessors: ["workspace-writerA"] })
+  expect(manager.finished).toEqual([["workspace-writerA", "workspace-writerB"]])
+})
+
+test("#given a DAG with only curated read-only nodes #when createDagManager starts #then createRunView receives expectedChildren 0", async () => {
+  // given
+  const seenExpected: number[] = []
+  const store = createDagFileStore(ownedTaskState(tempProject()))
+  const dagManager = createDagManager({
+    store,
+    newRunId: () => "dag_readonly_only" as DagRunId,
+    createRunView: async (_sessionId, _id, expectedChildren) => {
+      seenExpected.push(expectedChildren)
+      return expectedChildren > 0 ? "omo-run-unexpected" : undefined
+    },
+  })
+
+  // when
+  const started = await dagManager.start({
+    definition: definition([{ id: "scan", subagent_type: "explore", prompt: "inspect repo" }]),
+    parentSessionId: "sess-ro",
+    rootSessionId: "sess-ro",
+  })
+
+  // then
+  expect(seenExpected).toEqual([0])
+  expect(store.readCheckpoint<DagRunRecordV1>(started.snapshot.runId)?.atomic_run_view).toBeUndefined()
+})

@@ -17,7 +17,7 @@ import {
 } from "./scheduler-context"
 import { cancelledSnapshot, disposeSupersededChildren, supersededChildren } from "./scheduler-cancellation"
 import { admitFrontier } from "./scheduler-admission"
-import { nonIntegratedRunWorkspaces, predecessorWorkspace } from "./atomic-integration"
+import { isReadonlyAtomicDagNode, nonIntegratedRunWorkspaces, predecessorWorkspace } from "./atomic-integration"
 import { runRevivalFences } from "./scheduler-pending-revival"
 import { settleOne } from "./scheduler-task-attachment"
 import type { DagNode, DagNodeId, DagPromotion } from "./types"
@@ -31,8 +31,10 @@ export async function runFrontier(context: SchedulerContext): Promise<DagRunReco
   const superseded = supersededChildren(context)
   if (superseded.length > 0) await disposeSupersededChildren(context, superseded)
   const initialSnapshot = context.journal.snapshot()
+  const initialIsolatedNodeCount = initialSnapshot.nodes.filter((node) => !isReadonlyAtomicDagNode(node)).length
   if (
     initialSnapshot.atomic_run_view &&
+    initialIsolatedNodeCount > 0 &&
     initialSnapshot.nodes.every((node) => node.atomic_receipt === undefined) &&
     context.taskManager.ensureAtomicRun !== undefined
   ) {
@@ -40,7 +42,7 @@ export async function runFrontier(context: SchedulerContext): Promise<DagRunReco
       initialSnapshot.parentSessionId,
       initialSnapshot.runId,
       "tasks",
-      initialSnapshot.nodes.length,
+      initialIsolatedNodeCount,
     )
   }
 
@@ -114,27 +116,48 @@ export async function runFrontier(context: SchedulerContext): Promise<DagRunReco
   } else {
     const counts = countNodes(snapshot.nodes)
     if (snapshot.atomic_run_view) {
-      let promotion: DagPromotion = "indeterminate"
-      try {
-        // A cancelled or skipped node leaves a partial run view: only a human may promote it.
-        promotion = snapshot.nodes.every((node) => node.state === "completed")
-          ? ((await context.taskManager.finishAtomicRun?.({
-              sessionId: snapshot.parentSessionId,
-              runId: snapshot.runId,
-              workspaces: snapshot.nodes.map((node) =>
-                predecessorWorkspace(snapshot, node.id, (id) => context.taskManager.get(id)),
-              ),
-            })) ?? "indeterminate")
-          : "review_required"
-      } catch (error) {
-        if (!(error instanceof Error)) throw error
-        context.journal.append({
-          type: "dag.diagnostic.added",
-          diagnostic: { kind: "run_flag", message: error.message, at: new Date(context.now()).toISOString() },
-        })
+      const isolatedNodes = snapshot.nodes.filter((node) => !isReadonlyAtomicDagNode(node))
+      if (isolatedNodes.length === 0) {
+        try {
+          await context.taskManager.discardAtomicRun?.({
+            sessionId: snapshot.parentSessionId,
+            runId: snapshot.runId,
+            kind: "tasks",
+            workspaceIds: [],
+            preserveRunView: false,
+          })
+        } catch (error) {
+          if (!(error instanceof Error)) throw error
+          context.journal.append({
+            type: "dag.diagnostic.added",
+            diagnostic: { kind: "run_flag", message: error.message, at: new Date(context.now()).toISOString() },
+          })
+        }
+        if (context.suspended || context.cancellationStarted) return cancelledSnapshot(context)
+        context.journal.append(dagRunCompletedEvent({ counts }))
+      } else {
+        let promotion: DagPromotion = "indeterminate"
+        try {
+          // A cancelled or skipped node leaves a partial run view: only a human may promote it.
+          promotion = snapshot.nodes.every((node) => node.state === "completed")
+            ? ((await context.taskManager.finishAtomicRun?.({
+                sessionId: snapshot.parentSessionId,
+                runId: snapshot.runId,
+                workspaces: isolatedNodes.map((node) =>
+                  predecessorWorkspace(snapshot, node.id, (id) => context.taskManager.get(id)),
+                ),
+              })) ?? "indeterminate")
+            : "review_required"
+        } catch (error) {
+          if (!(error instanceof Error)) throw error
+          context.journal.append({
+            type: "dag.diagnostic.added",
+            diagnostic: { kind: "run_flag", message: error.message, at: new Date(context.now()).toISOString() },
+          })
+        }
+        if (context.suspended || context.cancellationStarted) return cancelledSnapshot(context)
+        context.journal.append(dagRunCompletedEvent({ counts, atomic_promotion: promotion }))
       }
-      if (context.suspended || context.cancellationStarted) return cancelledSnapshot(context)
-      context.journal.append(dagRunCompletedEvent({ counts, atomic_promotion: promotion }))
     } else context.journal.append(dagRunCompletedEvent({ counts }))
   }
   return context.journal.snapshot()

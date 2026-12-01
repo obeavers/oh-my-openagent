@@ -2,7 +2,7 @@
 // reviving a child of a settled run, the release when no revive happened, and the watcher that folds
 // a revived child's outcome (the write whose reducer gives the lease up).
 import type { TaskRecord, TaskStatus } from "../state"
-import { atomicCompletion } from "./atomic-integration"
+import { atomicCompletion, isReadonlyAtomicDagNode } from "./atomic-integration"
 import { dagNodeTransitionedEvent } from "./events"
 import type { DagRunRecordV1 } from "./manager"
 import {
@@ -168,8 +168,9 @@ function foldRevived(
   }
   const run = currentRecord(options, runId)
   const node = run.nodes.find((candidate) => candidate.id === nodeId)
-  const completion = run.atomic_run_view && node ? atomicCompletion(run, node, settled) : undefined
-  if (run.atomic_run_view && !completion)
+  const requiresAtomicReceipt = Boolean(run.atomic_run_view && node !== undefined && !isReadonlyAtomicDagNode(node))
+  const completion = requiresAtomicReceipt && node !== undefined ? atomicCompletion(run, node, settled) : undefined
+  if (requiresAtomicReceipt && !completion)
     return failRevivedNode(
       options,
       nodeId,
