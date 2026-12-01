@@ -23,6 +23,7 @@ import {
 } from "@oh-my-opencode/atomic-core"
 import type { OmoAtomicBrokerTransport } from "@oh-my-opencode/omo-config-core"
 import { brokerPaths } from "../protocol/broker-paths"
+import { createReactorTransport, locateReactorService, reactorEnvironment } from "../transport/reactor-transport"
 import { selectAtomicTransport } from "../transport/select-transport"
 import { currentTransportHost } from "../transport/transport-prerequisite"
 import { ATOMIC_BROKER_PROTOCOL_VERSION as VERSION } from "../protocol/wire-schema"
@@ -97,12 +98,13 @@ export async function runBrokerDaemon(input: {
       throw new AtomicError("binary_missing", { operation: "broker startup", sideEffectsPossible: false })
     const binding = { executable, environment, spawn: spawnAtomicProcess }
     const version = await readAtomicVersion(createCliTransport(binding), { cwd: paths.repository })
+    const host = currentTransportHost()
     const { transport, selection } = await selectAtomicTransport({
       requested: input.transport ?? "cli",
       binding,
       version,
       repository: paths.repository,
-      host: currentTransportHost(),
+      host,
     })
     const chosen = selection()
     if (chosen.reason !== undefined)
@@ -122,6 +124,20 @@ export async function runBrokerDaemon(input: {
       })
     const exec = createExecHandler({
       transport,
+      resolveReactor: async () => {
+        const current = selection()
+        if (current.active === "reactor" && current.environment !== undefined) {
+          return createReactorTransport(binding, current.environment)
+        }
+        const service = await locateReactorService({
+          service: reactorEnvironment(binding.environment),
+          pathValue: binding.environment["PATH"] ?? binding.environment["Path"],
+          cwd: paths.repository,
+          platform: host.platform,
+          uid: host.uid,
+        })
+        return service.kind === "found" ? createReactorTransport(binding, service.environment) : undefined
+      },
       gate,
       dropScope: scope.invalidate,
       dropContext: context.invalidate,

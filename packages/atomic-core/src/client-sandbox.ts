@@ -15,7 +15,8 @@ export function createSandboxOperations(
 ) {
   const run = createAtomicRunner({ transport, gate: supports })
   // A grant issued by the CLI's embedded service dies with that CLI process. When the client
-  // already uses a reactor or broker transport, reuse it so broker daemon env and circuit breaking stay intact.
+  // uses a reactor or broker transport, reuse it directly so the broker's exec-handler enforces
+  // reactor dispatch (or fails closed when reactor is unavailable) while keeping daemon env and circuit breaking intact.
   const openRemote =
     transport.kind === "reactor" || transport.kind === "broker"
       ? run

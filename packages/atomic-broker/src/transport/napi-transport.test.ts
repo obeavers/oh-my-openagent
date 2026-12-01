@@ -345,21 +345,61 @@ describe("napi transport failures", () => {
     expect(library.calls).toHaveLength(8)
   })
 
-  test("#given libatomic never answers #when the command budget of 1 ms ends #then the call times out without asking the CLI", async () => {
+  test("#given the in-process transport alone never answers #when the command budget of 1 ms ends #then it times out", async () => {
     // given
-    const { napi, planCommand, replay } = await harness(never)
+    const { library, planCommand } = await harness(never)
+    const inProcess = createLibatomicTransport(library.addon)
 
     // when
-    const outcome = napi.transport.execute({ ...planCommand, timeoutMs: 1 }, CALL)
+    const outcome = inProcess.execute({ ...planCommand, timeoutMs: 1 }, CALL)
 
     // then
     await expect(outcome).rejects.toMatchObject({ code: "timeout", sideEffectsPossible: false })
-    expect(replay.requests).toEqual([])
   })
 
-  test("#given libatomic never answers #when the caller aborts #then the call is cancelled", async () => {
+  test("#given libatomic times out #when query plan runs #then failures 1 and 2 fall back to CLI and failure 3 demotes subsequent calls directly to CLI", async () => {
     // given
-    const { napi, planCommand } = await harness(never)
+    const { napi, planCommand, library, replay } = await harness(never)
+    const expected = cliCapture("query-plan.json")
+    const timedPlan = { ...planCommand, timeoutMs: 1 }
+
+    // when
+    const first = await napi.transport.execute(timedPlan, CALL)
+    const demotedAfterFirst = napi.demotion()
+    const second = await napi.transport.execute(timedPlan, CALL)
+    const demotedAfterSecond = napi.demotion()
+    const third = await napi.transport.execute(timedPlan, CALL)
+    const callsAtDemotion = library.calls.length
+    const fourth = await napi.transport.execute(timedPlan, CALL)
+
+    // then
+    expect([first, second, third, fourth]).toEqual([expected, expected, expected, expected])
+    expect(demotedAfterFirst).toBeUndefined()
+    expect(demotedAfterSecond).toBeUndefined()
+    expect(napi.demotion()).toContain("in-process query plan failed 3 times in a row")
+    expect(replay.requests).toHaveLength(4)
+    expect(callsAtDemotion).toBe(6)
+    expect(library.calls).toHaveLength(6)
+  })
+
+  test("#given libatomic times out and the CLI rejects with not_repository #when query plan runs #then the CLI error propagates without demoting libatomic", async () => {
+    // given
+    const notRepo = exited("", 3, cliCapture("not-repository.stderr.txt"))
+    const { napi, planCommand, replay } = await harness(never, (request) =>
+      request.args[0] === "query" ? notRepo : undefined,
+    )
+
+    // when / then
+    await expect(napi.transport.execute({ ...planCommand, timeoutMs: 1 }, CALL)).rejects.toMatchObject({
+      code: "not_repository",
+    })
+    expect(replay.requests).toHaveLength(1)
+    expect(napi.demotion()).toBeUndefined()
+  })
+
+  test("#given libatomic never answers #when the caller aborts #then the call is cancelled without calling the CLI", async () => {
+    // given
+    const { napi, planCommand, replay } = await harness(never)
     const abort = new AbortController()
 
     // when
@@ -371,6 +411,7 @@ describe("napi transport failures", () => {
     await expect(napi.transport.execute(planCommand, { ...CALL, signal: abort.signal })).rejects.toMatchObject({
       code: "cancelled",
     })
+    expect(replay.requests).toEqual([])
     expect(napi.demotion()).toBeUndefined()
   })
 

@@ -37,9 +37,11 @@ export async function workspaceFixture(
   options: {
     readonly isolation?: OmoAtomicSettings["isolation"]
     readonly settleParent?: (scope: { cwd: string; sessionId: string }) => Promise<boolean>
+    readonly setTimer?: import("./workspace").AtomicWorkspaceOptions["setTimer"]
+    readonly clearTimer?: import("./workspace").AtomicWorkspaceOptions["clearTimer"]
   } = {},
 ) {
-  const { isolation, settleParent } = options
+  const { isolation, settleParent, setTimer, clearTimer } = options
   const temp = await realpath(await mkdtemp(join(tmpdir(), "atomic-workspace-")))
   const home = join(temp, "home")
   const repository = join(temp, "repo")
@@ -70,6 +72,7 @@ export async function workspaceFixture(
   let hasConflicts = false
   let reviews = 0
   let inserts = 0
+  let renews = 0
   const validations: { cwd: string; reviews: number }[] = []
   const state = (branch: Branch) =>
     branch.hashes.length > 2
@@ -238,6 +241,7 @@ export async function workspaceFixture(
           return output(created.run)
         }
         case "renew":
+          renews += 1
           return faults.failRenew || member?.run === undefined ? failure("renew interrupted") : output(member.run)
         case "end": {
           if (member?.run === undefined) return failure("missing lifecycle")
@@ -360,6 +364,8 @@ export async function workspaceFixture(
       capabilities: { mutations: true, recording: true },
     },
     settleParent,
+    setTimer,
+    clearTimer,
     recorderHealthy: () => true,
     warn: () => undefined,
     invalidateContext: () => undefined,
@@ -376,6 +382,7 @@ export async function workspaceFixture(
     sandboxRequests,
     branches,
     insertCount: () => inserts,
+    renewCount: () => renews,
     validations,
     ids: () => [...branches.keys()].filter((name) => name !== "dev"),
     prepare: (sessionId = "lead", handoff?: AtomicWorkspaceHandoffRequest) =>

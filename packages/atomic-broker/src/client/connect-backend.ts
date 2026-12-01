@@ -28,6 +28,7 @@ import {
   spawnDaemonProcess,
 } from "@oh-my-opencode/daemon-core"
 import { brokerPaths } from "../protocol/broker-paths"
+import { ownsRemediationCheckout } from "../protocol/remediation-checkout"
 import {
   Scope,
   Health,
@@ -151,17 +152,24 @@ export async function connectAtomicBackend(o: Options): Promise<AtomicBackend> {
   const loc = await locateAtomicRepository(o.cwd)
   if (!loc) return direct(o)
   const sandboxRoot = o.policy.settings.isolation.sandbox_root
+  const home = atomicHome(o.environment)
   if (
     loc.checkout !== loc.repository &&
     !(await ownsRunCheckout({
-      home: atomicHome(o.environment),
+      home,
+      repository: loc.repository,
+      checkout: loc.checkout,
+      sandboxRoot,
+    })) &&
+    !(await ownsRemediationCheckout({
+      home,
       repository: loc.repository,
       checkout: loc.checkout,
       sandboxRoot,
     }))
   ) {
     const registration = await locateRegisteredAtomicWorkspace({
-      home: atomicHome(o.environment),
+      home,
       cwd: o.cwd,
       sandboxRoot,
     })

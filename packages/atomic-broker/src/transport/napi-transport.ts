@@ -88,10 +88,6 @@ export function createNapiTransport(input: { addon: LibatomicAddon; cli: AtomicT
           if (error instanceof AtomicError && error.code === "cancelled") throw error
           failure = error
         }
-        if (failure instanceof AtomicError) {
-          count(command.operation, failure)
-          throw failure
-        }
         const stdout = await input.cli.execute(command, call)
         count(command.operation, failure)
         return stdout

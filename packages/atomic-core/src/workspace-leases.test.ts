@@ -271,4 +271,29 @@ describe("workspaceLeases", () => {
     expect(h.activeTimers()).toHaveLength(0)
     expect(h.warnings.some((message) => message.includes("lease renewal failed"))).toBe(true)
   })
+
+  test("#given an active lease timer #when dispose is called #then timers are cleared and further schedules or renewals are prevented", async () => {
+    // given
+    let renewCalls = 0
+    const h = harness({
+      async renew() {
+        renewCalls += 1
+        return h.receipt
+      },
+    })
+    h.leases.schedule(WORKSPACE_ID, 60)
+    const firstTimer = h.scheduled[0]
+    expect(h.activeTimers()).toHaveLength(1)
+
+    // when
+    h.leases.dispose()
+    h.leases.schedule("atomic-fedcba9876543210fedcba9876543210", 60)
+    firstTimer?.callback()
+    await Promise.resolve()
+
+    // then
+    expect(h.activeTimers()).toHaveLength(0)
+    expect(h.scheduled).toHaveLength(1)
+    expect(renewCalls).toBe(0)
+  })
 })

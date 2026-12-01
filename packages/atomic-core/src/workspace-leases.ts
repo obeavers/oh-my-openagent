@@ -9,7 +9,8 @@ const DEFAULT_MAX_TRANSIENT_RETRIES = 5
 const DEFAULT_RETRY_BASE_MS = 500
 const TRANSIENT_DIAGNOSTIC = /\b(?:busy|locked|lock_timeout|timeout|temporarily unavailable)\b/i
 
-type TimerHandle = ReturnType<typeof setTimeout> | { readonly unref?: () => void }
+export type LeaseTimerHandle = ReturnType<typeof setTimeout> | { readonly unref?: () => void }
+type TimerHandle = LeaseTimerHandle
 
 type LeaseEntry = {
   timer?: TimerHandle
@@ -47,7 +48,7 @@ export function workspaceLeases(options: {
   const maxTransientRetries = options.maxTransientRetries ?? DEFAULT_MAX_TRANSIENT_RETRIES
   const retryBaseMs = options.retryBaseMs ?? DEFAULT_RETRY_BASE_MS
   const leases = new Map<string, LeaseEntry>()
-  let closed = false
+  let disposed = false
 
   function cancel(id: string) {
     const entry = leases.get(id)
@@ -55,13 +56,18 @@ export function workspaceLeases(options: {
     leases.delete(id)
   }
 
+  function dispose(): void {
+    disposed = true
+    for (const id of [...leases.keys()]) cancel(id)
+  }
+
   function arm(id: string, entry: LeaseEntry, delayMs: number) {
-    if (closed || leases.get(id) !== entry) return
+    if (disposed || leases.get(id) !== entry) return
     const timer = setTimer(() => {
-      if (closed || leases.get(id) !== entry || entry.timer !== timer) return
+      if (disposed || leases.get(id) !== entry || entry.timer !== timer) return
       let stopped = false
       void run(async () => {
-        if (closed || leases.get(id) !== entry || entry.timer !== timer) return
+        if (disposed || leases.get(id) !== entry || entry.timer !== timer) return
         const descriptor = await store.load(id)
         if (descriptor.phase !== "running" || descriptor.lifecycle_run_id === undefined) {
           stopped = true
@@ -80,7 +86,7 @@ export function workspaceLeases(options: {
         } catch (error) {
           const remainingMs = entry.lastRenewedAt + entry.leaseSeconds * 1000 - now()
           const willRetry =
-            !closed && isTransientLeaseError(error) && entry.failures + 1 <= maxTransientRetries && remainingMs > 0
+            !disposed && isTransientLeaseError(error) && entry.failures + 1 <= maxTransientRetries && remainingMs > 0
           if (!willRetry) {
             await store.save({ ...descriptor, phase: "retained", retained_reason: "lease_renewal_lost" })
           }
@@ -88,13 +94,13 @@ export function workspaceLeases(options: {
         }
       }).then(
         () => {
-          if (stopped || closed || leases.get(id) !== entry || entry.timer !== timer) return
+          if (stopped || disposed || leases.get(id) !== entry || entry.timer !== timer) return
           entry.failures = 0
           entry.lastRenewedAt = now()
           arm(id, entry, Math.min(60_000, (entry.leaseSeconds * 1000) / 3))
         },
         (error: unknown) => {
-          if (closed || leases.get(id) !== entry || entry.timer !== timer) return
+          if (disposed || leases.get(id) !== entry || entry.timer !== timer) return
           const remainingMs = entry.lastRenewedAt + entry.leaseSeconds * 1000 - now()
           const nextFailures = entry.failures + 1
           if (isTransientLeaseError(error) && nextFailures <= maxTransientRetries && remainingMs > 0) {
@@ -118,7 +124,7 @@ export function workspaceLeases(options: {
   }
 
   function schedule(id: string, leaseSeconds: number) {
-    if (closed || leases.has(id)) return
+    if (disposed || leases.has(id)) return
     const entry: LeaseEntry = { leaseSeconds, lastRenewedAt: now(), failures: 0 }
     leases.set(id, entry)
     arm(id, entry, Math.min(60_000, (leaseSeconds * 1000) / 3))
@@ -127,9 +133,7 @@ export function workspaceLeases(options: {
   return {
     cancel,
     schedule,
-    close() {
-      closed = true
-      for (const id of [...leases.keys()]) cancel(id)
-    },
+    close: dispose,
+    dispose,
   }
 }
