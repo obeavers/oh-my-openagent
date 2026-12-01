@@ -49,7 +49,7 @@ test("#given Codex recording owner settings #when resolving interactive recordin
   expect(codexRecordingState(external)).toBe("external")
   expect(codexRecordingState(auto)).toBe("recording_owner_unknown")
   expect(codexRecordingState(omo, [])).toBe("omo")
-  expect(codexRecordingState(omo, ["codex"])).toBe("recording_owner_unknown")
+  expect(codexRecordingState(omo, ["codex"])).toBe("recording_owner_conflict")
 })
 
 test("#given runtime constraints on Codex recording #when resolving recording state #then win32, missing identity, and direct mode report unavailable while external stays external", () => {

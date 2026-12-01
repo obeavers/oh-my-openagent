@@ -1,25 +1,82 @@
 import type { OwnerProbe } from "@oh-my-opencode/isolation-core/owner"
 import type { AtomicClient } from "./client"
 import type { AtomicCallOptions } from "./client-runner"
-import { type AtomicWorkspaceDescriptor, workspaceId } from "./workspace-descriptor"
+import { RunMergeConflict } from "./run-materialization"
+import { loadRunView, verifyPredecessors } from "./run-view"
+import { type AtomicWorkspaceDescriptor, runViewId, workspaceId } from "./workspace-descriptor"
 import { verifiedSandbox, workspaceOwner } from "./workspace-owner"
 import { absent, workspaceError, workspaceRoots } from "./workspace-paths"
 import { sameSet, viewSnapshot } from "./workspace-snapshot"
-import { openWorkspaceStore } from "./workspace-store"
+import { openWorkspaceStore, type WorkspaceStore } from "./workspace-store"
 
 const OPERATION = "git shim publish"
+const RUN_VIEW_PREFIX = "omo-run-"
+const SETTLED_CHILD_PHASES = new Set<AtomicWorkspaceDescriptor["phase"]>(["integrated", "cleaned", "promoted"])
+
+export type OwnedGitDraft =
+  | { readonly kind: "workspace"; readonly descriptor: AtomicWorkspaceDescriptor }
+  | { readonly kind: "run"; readonly view: string; readonly runId: string; readonly state: string }
 
 function refuse(message: string): never {
   throw workspaceError("ownership_mismatch", OPERATION, message)
 }
 
-/** Publication admits exactly what promotion admits: a settled omo workspace draft whose graph still matches its stop receipt. */
+async function requireOwnedRunDraft(
+  client: AtomicClient,
+  store: WorkspaceStore,
+  view: string,
+): Promise<Extract<OwnedGitDraft, { readonly kind: "run" }>> {
+  const runId = view.slice(RUN_VIEW_PREFIX.length)
+  let loaded: Awaited<ReturnType<typeof loadRunView>>
+  try {
+    loaded = await loadRunView(client, store, runId)
+  } catch (error) {
+    if (absent(error) || error instanceof SyntaxError || error instanceof RunMergeConflict) {
+      refuse("The run view is not a verified omo run draft in this repository.")
+    }
+    throw error
+  }
+  const { run } = loaded
+  if (run.settling !== undefined && (!run.completed || run.settling !== run.state)) {
+    refuse("The run view is currently settling or indeterminate and cannot be published.")
+  }
+  const children: AtomicWorkspaceDescriptor[] = []
+  for (const id of await store.ids()) {
+    const child = await store.load(id)
+    if (child.run_id === runId) children.push(child)
+  }
+  const unsettledChild = children.find(
+    (child) => child.pending_adoption !== undefined || !SETTLED_CHILD_PHASES.has(child.phase),
+  )
+  if (unsettledChild !== undefined) {
+    refuse("Only a settled omo run view with no active child workspaces can be published.")
+  }
+  const integratedIds = children.filter((child) => child.phase === "integrated").map((child) => child.workspace_id)
+  if (integratedIds.length > 0) {
+    await verifyPredecessors(store, run, integratedIds)
+  }
+  if (!run.completed) {
+    if (children.length === 0) {
+      refuse("Only a settled omo run view can be published.")
+    }
+    if (run.expectedChildren !== undefined && children.length < run.expectedChildren) {
+      refuse("The omo run view still has remaining expected children and is not settled.")
+    }
+  }
+  return { kind: "run", view: loaded.view, runId, state: run.state }
+}
+
+/** Publication admits a settled omo workspace draft or settled omo run view whose graph still matches its receipt. */
 export async function requireOwnedGitDraft(
   client: AtomicClient,
   call: AtomicCallOptions & { readonly home: string; readonly view: string; readonly ownerProbe: OwnerProbe },
-): Promise<AtomicWorkspaceDescriptor> {
+): Promise<OwnedGitDraft> {
   const { cwd: repository, home, view } = call
-  if (!workspaceId.safeParse(view).success) refuse("The view is not an omo workspace draft.")
+  if (runViewId.safeParse(view).success) {
+    const store = await openWorkspaceStore(await workspaceRoots({ home, repository }))
+    return requireOwnedRunDraft(client, store, view)
+  }
+  if (!workspaceId.safeParse(view).success) refuse("The view is not an omo workspace or run draft.")
   const store = await openWorkspaceStore(await workspaceRoots({ home, repository }))
   let descriptor: AtomicWorkspaceDescriptor
   try {
@@ -55,5 +112,5 @@ export async function requireOwnedGitDraft(
   ) {
     refuse("The draft changed after it was settled.")
   }
-  return descriptor
+  return { kind: "workspace", descriptor }
 }

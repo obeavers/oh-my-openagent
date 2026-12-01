@@ -271,6 +271,8 @@ describe("Codex Atomic runtime", () => {
       { session_id: sessionId, cwd: sandboxTree, hook_event_name: "SessionStart" },
       policy,
       invocation,
+      false,
+      async () => "skipped",
     )
 
     // when
@@ -315,6 +317,8 @@ describe("Codex Atomic runtime", () => {
       { session_id: sessionId, cwd: sandboxTree, hook_event_name: "SessionStart" },
       policy,
       invocation,
+      false,
+      async () => "skipped",
     )
 
     // when
@@ -332,5 +336,48 @@ describe("Codex Atomic runtime", () => {
 
     // then
     expect(result).toMatchObject({ kind: "refused", reason: "no_session_op" })
+  })
+
+  test("#given SessionStart hook #when Atomic is ready #then bounded sweep is scheduled once and skipped on compact restart", async () => {
+    // given
+    const root = await makeTempDir("omo-codex-session-sweep-hook-")
+    const codexHome = join(root, "codex-home")
+    const repo = join(root, "repo")
+    await mkdir(codexHome, { recursive: true })
+    await mkdir(repo, { recursive: true })
+    process.env["CODEX_HOME"] = codexHome
+    const policy = {
+      authorized: true,
+      settings: OmoAtomicSettingsSchema.parse({ enabled: true }),
+      diagnostics: [],
+    }
+    const client = makeOpClient(repo, "main")
+    const invocation = makeInvocation({ repository: repo, view: "main", mode: "broker", client })
+    const sweptRepos: string[] = []
+
+    // when
+    await runAtomicHook(
+      { session_id: "ses-sweep-1", cwd: repo, hook_event_name: "SessionStart" },
+      policy,
+      invocation,
+      false,
+      async ({ probe }) => {
+        sweptRepos.push(probe.repositoryRoot)
+        return "swept"
+      },
+    )
+    await runAtomicHook(
+      { session_id: "ses-sweep-1", cwd: repo, hook_event_name: "SessionStart", source: "compact" },
+      policy,
+      invocation,
+      false,
+      async ({ probe }) => {
+        sweptRepos.push(probe.repositoryRoot)
+        return "swept"
+      },
+    )
+
+    // then
+    expect(sweptRepos).toEqual([repo])
   })
 })

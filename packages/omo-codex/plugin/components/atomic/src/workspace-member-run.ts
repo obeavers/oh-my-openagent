@@ -15,6 +15,8 @@ export async function runManagedMember(input: {
   readonly owner: { readonly team: string; readonly member: string; readonly session: string }
   readonly repository: string
   readonly view: string
+  readonly runId?: string
+  readonly recorderSessionId?: string
   readonly intent: string
   readonly prompt: string
   readonly nonce: string
@@ -24,8 +26,9 @@ export async function runManagedMember(input: {
   const { service, owner, repository, nonce } = input
   const { descriptor, cwd: sandbox } = await service.prepare({
     cwd: repository,
-    sourceView: input.view,
-    targetView: input.view,
+    ...(input.runId !== undefined
+      ? { runId: input.runId, recorderSessionId: input.recorderSessionId }
+      : { sourceView: input.view, targetView: input.view }),
     sessionId: owner.session,
     executor: "codex",
     workItem: input.intent,

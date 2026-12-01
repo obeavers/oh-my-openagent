@@ -11,13 +11,14 @@ import {
 } from "../../../../../atomic-core/src/index"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
+import { verifyCachedHookInventory } from "./hook-inventory-cache"
 import { capability, startManagedCodex } from "./managed-codex"
 import { supportsAtomicSqlite, unsupportedNodeError } from "./node-runtime"
 import { codexManagedRecordingReceipts, readLaunchReceipt, recordManagedHook } from "./managed-recording"
 import { codexAtomicCliPath, type CodexBackendInvocation } from "./runtime-probe"
 import { runAtomicHook } from "./runtime"
 import { runManagedMember } from "./workspace-member-run"
-import { ownsWorkspaceSession, workspaceOwnerSession } from "./workspace-owner"
+import { ownsWorkspaceSession, teamRunOwnerSession, workspaceOwnerSession } from "./workspace-owner"
 
 const owner = {
   team: z.uuid(),
@@ -52,6 +53,12 @@ const request = z.discriminatedUnion("operation", [
     operation: z.enum(["inspect", "promote", "cleanup"]),
     ...teamLock,
     descriptor: AtomicWorkspaceDescriptorSchema,
+  }),
+  z.strictObject({
+    operation: z.literal("finish_run"),
+    team: owner.team,
+    teamDir: z.string().refine(isAbsolute),
+    workspaces: z.array(z.string().min(1)).min(1).max(64),
   }),
 ])
 
@@ -129,12 +136,14 @@ export async function runWorkspace(
     probe.capabilities.recording &&
     !probe.hookInstalledAgents.includes("codex")
   const { isolation } = policy.settings
+  const resolvedHome = process.env["HOME"] || process.env["USERPROFILE"] || homedir()
   const service = await createAtomicWorkspaceService({
-    home: homedir(),
+    home: resolvedHome,
     isolation,
     sandboxRoot: isolation.sandbox_root,
     timeoutMs: isolation.timeout_ms,
     authorization: probe,
+    integrateRunChild: backend.integrateRunChild,
     recorderHealthy: async ({ sessionId, workspaceId }) =>
       recorderEligible &&
       (await backend.health(workspaceId === undefined ? sessionId : undefined)).healthy &&
@@ -150,6 +159,14 @@ export async function runWorkspace(
       },
     },
   })
+  if (input.operation === "finish_run") {
+    return service.finishRunDetailed({
+      runId: input.team,
+      sessionId: teamRunOwnerSession(input.team),
+      workspaces: input.workspaces,
+      explicit: true,
+    })
+  }
   if (input.operation !== "run") {
     assertWorkspaceOwner(input)
     const actual = await service.load(input.descriptor.workspace_id)
@@ -162,6 +179,10 @@ export async function runWorkspace(
           : {}),
       }
     if (input.operation === "cleanup") return service.cleanup(actual.workspace_id)
+    if (actual.run_id !== undefined) {
+      const descriptor = actual.phase === "integrated" ? actual : await service.integrate(actual.workspace_id)
+      return { kind: "integrated", descriptor } as const
+    }
     return service.promote(actual.workspace_id)
   }
   if (probe.hookInstalledAgents.includes("codex") || policy.settings.recording.owner === "external") {
@@ -170,12 +191,31 @@ export async function runWorkspace(
   if (!recorderEligible) throw capability("An exclusive OmO recorder is required for Codex Atomic isolation.")
   const nonce = randomUUID()
   const bundle = codexAtomicCliPath()
-  const inventory = startManagedCodex({ cwd: repository, nonce, bundle })
-  try {
-    await inventory.initialize()
-    await inventory.checkCwd(repository)
-  } finally {
-    await inventory.close()
+  await verifyCachedHookInventory({
+    repository,
+    bundle,
+    verify: async () => {
+      const inventory = startManagedCodex({ cwd: repository, nonce, bundle })
+      try {
+        await inventory.initialize()
+        await inventory.checkCwd(repository)
+      } finally {
+        await inventory.close()
+      }
+    },
+  })
+  const runId = input.team
+  const runView = `omo-run-${runId}`
+  const runOwner = teamRunOwnerSession(runId)
+  const views = await probe.client.viewList({ cwd: repository })
+  if (!views.views.some((view) => view.name === runView)) {
+    await service.createRun({
+      cwd: repository,
+      runId,
+      sessionId: runOwner,
+      workItem: input.intent,
+      promotion: "manual",
+    })
   }
   const { descriptor, thread, turn, events } = await runManagedMember({
     service,
@@ -183,52 +223,58 @@ export async function runWorkspace(
     owner: { team: input.team, member: input.member, session: workspaceOwnerSession(input, nonce) },
     repository,
     view: probe.currentView,
+    runId,
+    recorderSessionId: runOwner,
     intent: input.intent,
     prompt: input.prompt,
     nonce,
     allocated,
     start: (cwd) => startManagedCodex({ cwd, nonce, bundle }),
   })
-  const stopped = await service.stop(descriptor.workspace_id, async () => {
-    const receipt = await readLaunchReceipt(thread)
-    const port = backend.recording
-    if (!port) throw capability("The managed recorder is unavailable.")
-    const recordingKey = { sessionId: thread, generation: 1 }
-    const budget = { timeoutMs: policy.settings.recording.timeout_ms }
-    const flushed = await port.flush(recordingKey, budget)
-    const status = await probe.client.status({ cwd: descriptor.sandbox_dir })
-    if (
-      !receipt ||
-      receipt.nonce !== nonce ||
-      receipt.workspace !== descriptor.workspace_id ||
-      flushed.pending ||
-      flushed.blocked ||
-      flushed.failure ||
-      flushed.lastStoppedTurnId !== turn ||
-      !status.clean ||
-      status.entries.length ||
-      status.view !== descriptor.view ||
-      (await realpath(status.repository_root)) !== descriptor.sandbox_dir
-    ) {
-      throw capability(
-        `The Codex member is not settled: its Stop receipt or clean sandbox is missing. Hook events: ${JSON.stringify(events)}`,
-      )
-    }
-    // Some app-server builds do not run SessionEnd on archive. We own this
-    // server and know it has closed. The recorder receipt deduplicates a native end.
-    const end = {
-      hook_event_name: "SessionEnd",
-      session_id: thread,
-      cwd: descriptor.sandbox_dir,
-      transcript_path: null,
-      reason: "other",
-    } as const
-    await recordManagedHook(end, policy, invocation, nonce)
-    const ended = await port.flush(recordingKey, budget)
-    if (!ended.ackedVerbs.includes("session-end") || ended.pending || ended.blocked || ended.failure) {
-      throw capability("The closed Codex session has no completed Atomic SessionEnd receipt.")
-    }
-    await runAtomicHook(end, policy, invocation)
-  })
+  const stopped = await service.stop(
+    descriptor.workspace_id,
+    async () => {
+      const receipt = await readLaunchReceipt(thread)
+      const port = backend.recording
+      if (!port) throw capability("The managed recorder is unavailable.")
+      const recordingKey = { sessionId: thread, generation: 1 }
+      const budget = { timeoutMs: policy.settings.recording.timeout_ms }
+      const flushed = await port.flush(recordingKey, budget)
+      const status = await probe.client.status({ cwd: descriptor.sandbox_dir })
+      if (
+        !receipt ||
+        receipt.nonce !== nonce ||
+        receipt.workspace !== descriptor.workspace_id ||
+        flushed.pending ||
+        flushed.blocked ||
+        flushed.failure ||
+        flushed.lastStoppedTurnId !== turn ||
+        !status.clean ||
+        status.entries.length ||
+        status.view !== descriptor.view ||
+        (await realpath(status.repository_root)) !== descriptor.sandbox_dir
+      ) {
+        throw capability(
+          `The Codex member is not settled: its Stop receipt or clean sandbox is missing. Hook events: ${JSON.stringify(events)}`,
+        )
+      }
+      // Some app-server builds do not run SessionEnd on archive. We own this
+      // server and know it has closed. The recorder receipt deduplicates a native end.
+      const end = {
+        hook_event_name: "SessionEnd",
+        session_id: thread,
+        cwd: descriptor.sandbox_dir,
+        transcript_path: null,
+        reason: "other",
+      } as const
+      await recordManagedHook(end, policy, invocation, nonce)
+      const ended = await port.flush(recordingKey, budget)
+      if (!ended.ackedVerbs.includes("session-end") || ended.pending || ended.blocked || ended.failure) {
+        throw capability("The closed Codex session has no completed Atomic SessionEnd receipt.")
+      }
+      await runAtomicHook(end, policy, invocation)
+    },
+    thread,
+  )
   return { descriptor: stopped, thread, turn, hooks: events }
 }

@@ -294,6 +294,7 @@ describe("Atomic doctor", () => {
     // when
     const result = await checkCodexAtomic({
       cwd: directory,
+      platform: "linux",
       policy: policy({ recording: { enabled: true, owner: "omo" } }),
       probe: async () => ready(directory, 0),
     })
@@ -301,6 +302,42 @@ describe("Atomic doctor", () => {
     // then
     expect(result.issues.map((issue) => issue.title)).not.toContain("recording_owner_unknown")
     expect(result.details).toContain("Recording owner: omo (explicit opt-in)")
+  })
+
+  test("#given Codex recording owner is external, unavailable, or conflicts with native hooks #when checkCodexAtomic runs #then each state is formatted distinctly", async () => {
+    // given
+    const directory = await workspace()
+
+    // when
+    const external = await checkCodexAtomic({
+      cwd: directory,
+      platform: "linux",
+      policy: policy({ recording: { enabled: true, owner: "external" } }),
+      probe: async () => ready(directory, 0),
+    })
+    const unavailable = await checkCodexAtomic({
+      cwd: directory,
+      platform: "win32",
+      policy: policy({ recording: { enabled: true, owner: "omo" } }),
+      probe: async () => ready(directory, 0),
+    })
+    const conflict = await checkCodexAtomic({
+      cwd: directory,
+      platform: "linux",
+      policy: policy({ recording: { enabled: true, owner: "omo" } }),
+      probe: async () => ({ ...ready(directory, 0), hookInstalledAgents: ["codex"] }),
+    })
+
+    // then
+    expect(external.details).toContain("Recording owner: external (recording.owner=external)")
+    expect(external.issues.map((issue) => issue.title)).not.toContain("recording_owner_unknown")
+    expect(unavailable.details).toContain(
+      "Recording owner: unavailable (unsupported platform, capability, or missing identity)",
+    )
+    expect(unavailable.issues.map((issue) => issue.title)).not.toContain("recording_owner_unknown")
+    expect(conflict.details).toContain("Recording owner: conflict (recording_owner_conflict)")
+    expect(conflict.issues.map((issue) => issue.title)).toContain("recording_owner_conflict")
+    expect(conflict.issues.map((issue) => issue.title)).not.toContain("recording_owner_unknown")
   })
 
   test("#given custom isolation.sandbox_root #when atomicBrokerDetails resolves broker paths #then sandboxRoot is forwarded to brokerPaths", async () => {

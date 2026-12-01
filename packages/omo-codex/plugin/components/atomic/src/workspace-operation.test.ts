@@ -1,10 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { createHash, randomUUID } from "node:crypto"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { AtomicError } from "../../../../../atomic-core/src/index"
+import type { AtomicBackend } from "../../../../../atomic-broker/src/index"
+import {
+  AtomicError,
+  createAtomicClient,
+  createAtomicContextService,
+  type AtomicWorkspaceDescriptor,
+} from "../../../../../atomic-core/src/index"
 import type { CodexBackendInvocation } from "./runtime-probe"
 import { runWorkspace } from "./workspace-operation"
+import { workspaceOwnerSession } from "./workspace-owner"
 
 const originalHome = process.env["HOME"]
 const originalUserProfile = process.env["USERPROFILE"]
@@ -133,5 +141,110 @@ describe("Codex Atomic workspace-operation isolation policy", () => {
     expect(runFailure).toBeInstanceOf(AtomicError)
     expect(runFailure instanceof AtomicError && runFailure.code).toBe("broker_unavailable")
     expect(calls).toHaveLength(1)
+  })
+
+  test("#given a stopped Codex team workspace bound to a run_id #when promote executes #then it routes through backend.integrateRunChild merge queue", async () => {
+    // given
+    const { team, teamDir } = setupUserConfig({
+      enabled: true,
+      isolation: { enabled: true, teams: true },
+    })
+    const home = process.env["HOME"] ?? ""
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "omo-atomic-ws-promote-repo-")))
+    roots.push(repo)
+    const repoDigest = createHash("sha256").update(repo).digest("hex")
+    const stateDir = join(home, ".omo", "atomic", "state", repoDigest)
+    const wsId = `atomic-${"e".repeat(32)}`
+    const sandboxBase = join(home, ".omo", "atomic", "wt", repoDigest, wsId)
+    const sandboxDir = join(sandboxBase, "tree")
+    mkdirSync(stateDir, { recursive: true })
+    mkdirSync(sandboxDir, { recursive: true })
+    const nonce = randomUUID()
+    const descriptor: AtomicWorkspaceDescriptor = {
+      schema_version: 1,
+      provider: "atomic",
+      workspace_id: wsId,
+      repository_root: repo,
+      source_view: `omo-run-${team}`,
+      view: wsId,
+      target_view: `omo-run-${team}`,
+      base_dir: sandboxBase,
+      sandbox_dir: sandboxDir,
+      relative_cwd: ".",
+      owner: { host: { pid: process.pid } },
+      session_id: workspaceOwnerSession({ team, member: "A" }, nonce),
+      executor: "codex",
+      work_item: "REPO::lead::1",
+      lease_seconds: 600,
+      lifecycle_ended: true,
+      base_state: "A".repeat(52),
+      run_id: team,
+      phase: "stopped",
+      operation_id: randomUUID(),
+    }
+    writeFileSync(join(stateDir, `${wsId}.json`), JSON.stringify(descriptor))
+    const queued: string[] = []
+    const integratedDescriptor: AtomicWorkspaceDescriptor = { ...descriptor, phase: "integrated" }
+    const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
+    const client = createAtomicClient({
+      executable: "atomic",
+      version,
+      environment: {},
+      spawn: async () => ({ kind: "exited", exitCode: 0, stdout: "", stderr: "" }),
+    })
+    const context = createAtomicContextService({
+      client,
+      policy: { enabled: false, limit: 5, budget_chars: 8000, timeout_ms: 1000, cache_ttl_ms: 0 },
+      warn: () => undefined,
+    })
+    const backend: AtomicBackend = {
+      mode: "broker",
+      probe: {
+        kind: "ready",
+        client,
+        executable: "atomic",
+        version,
+        compatibility: client.compatibility,
+        repositoryRoot: repo,
+        currentView: "dev",
+        identity: "present",
+        capabilities: { mutations: true, recording: true },
+        hookInstalledAgents: [],
+      },
+      scope: async (cwd) => ({
+        cwd,
+        repository: repo,
+        view: "dev",
+        state: "A".repeat(52),
+        clean: true,
+        needsReindex: false,
+      }),
+      context: () => context,
+      health: async () => ({
+        healthy: true,
+        broker: "ok",
+        journal: { queued: 0, inFlight: 0, parked: 0, abandoned: 0, refused: 0 },
+      }),
+      integrateRunChild: async (id) => {
+        queued.push(id)
+        return integratedDescriptor
+      },
+      close: async () => undefined,
+    }
+    const invocation: CodexBackendInvocation = {
+      get: async () => backend,
+      close: async () => undefined,
+    }
+
+    // when
+    const result = await runWorkspace(
+      { operation: "promote", team, member: "A", teamDir, descriptor },
+      async () => undefined,
+      invocation,
+    )
+
+    // then
+    expect(queued).toEqual([wsId])
+    expect(result).toEqual({ kind: "integrated", descriptor: integratedDescriptor })
   })
 })

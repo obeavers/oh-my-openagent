@@ -64,6 +64,9 @@ describe("Atomic Codex pointer", () => {
     const unavailable = JSON.parse(
       serializeAtomicPointer({ sessionId: "fixture", recording: "unavailable", stale: false }),
     ).hookSpecificOutput.additionalContext
+    const conflict = JSON.parse(
+      serializeAtomicPointer({ sessionId: "fixture", recording: "recording_owner_conflict", stale: false }),
+    ).hookSpecificOutput.additionalContext
 
     // then
     expect(external).toContain("recording.owner=external")
@@ -71,5 +74,7 @@ describe("Atomic Codex pointer", () => {
     expect(unavailable).toContain("unavailable")
     expect(unavailable).not.toContain("recording_owner_unknown")
     expect(unavailable).not.toContain("OmO records this Codex thread")
+    expect(conflict).toContain("recording_owner_conflict")
+    expect(conflict).not.toContain("recording_owner_unknown")
   })
 })
