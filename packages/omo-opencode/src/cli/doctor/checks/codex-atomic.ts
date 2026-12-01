@@ -50,7 +50,21 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
   const diagnostics = policy.diagnostics
     .filter((diagnostic) => diagnostic.kind === "unauthorized-setting")
     .map((diagnostic) => diagnostic.message)
-  if (!policy.authorized)
+  if (!policy.authorized) {
+    if (diagnostics.length > 0) {
+      return {
+        name,
+        status: "warn",
+        message:
+          "Atomic is disabled because project-level atomic settings require user authorization in ~/.omo/omo.jsonc.",
+        details: diagnostics,
+        issues: diagnostics.map((message) => ({
+          title: "unauthorized_project_atomic",
+          description: `${message}. Move user-only atomic settings to ~/.omo/omo.jsonc to enable them.`,
+          severity: "warning" as const,
+        })),
+      }
+    }
     return {
       name,
       status: "skip",
@@ -58,6 +72,7 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
       details: diagnostics,
       issues: [],
     }
+  }
   const broker = await atomicBrokerDetails(
     cwd,
     policy.settings,
@@ -123,6 +138,20 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
     issues.push({
       title: "broker_unhealthy",
       description: broker.details.join("; "),
+      severity: "warning",
+    })
+  }
+  if (broker.transportFallbackWarning !== undefined) {
+    issues.push({
+      title: "transport_fallback",
+      description: broker.transportFallbackWarning,
+      severity: "warning",
+    })
+  }
+  for (const message of diagnostics) {
+    issues.push({
+      title: "unauthorized_project_atomic",
+      description: `${message}. Move user-only atomic settings to ~/.omo/omo.jsonc to apply them.`,
       severity: "warning",
     })
   }

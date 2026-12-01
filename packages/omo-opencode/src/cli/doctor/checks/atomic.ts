@@ -71,7 +71,22 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
   const policy = deps.policy ?? loadOmoOpenCodeConfigChain(cwd).atomic
   // Each Atomic call gets its own budget, so a slow probe cannot starve the checks after it.
   const budget = () => AbortSignal.timeout(deps.stepTimeoutMs ?? STEP_TIMEOUT_MS)
+  const unauthorizedDiagnostics = policy.diagnostics.filter((diagnostic) => diagnostic.kind === "unauthorized-setting")
   if (!policy.authorized) {
+    if (unauthorizedDiagnostics.length > 0) {
+      return {
+        name,
+        status: "warn",
+        message:
+          "Atomic is disabled because project-level atomic settings require user authorization in ~/.omo/omo.jsonc.",
+        details: unauthorizedDiagnostics.map((diagnostic) => diagnostic.message),
+        issues: unauthorizedDiagnostics.map((diagnostic) => ({
+          title: "unauthorized_project_atomic",
+          description: `${diagnostic.message}. Move user-only atomic settings to ~/.omo/omo.jsonc to enable them.`,
+          severity: "warning" as const,
+        })),
+      }
+    }
     return { name, status: "skip", message: "Atomic is not enabled in the user configuration.", issues: [] }
   }
   const broker = await atomicBrokerDetails(cwd, policy.settings)
@@ -160,6 +175,14 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
     })
   if (!broker.healthy)
     issues.push({ title: "broker_unhealthy", description: broker.details.join("; "), severity: "warning" })
+  if (broker.transportFallbackWarning !== undefined)
+    issues.push({ title: "transport_fallback", description: broker.transportFallbackWarning, severity: "warning" })
+  for (const diagnostic of unauthorizedDiagnostics)
+    issues.push({
+      title: "unauthorized_project_atomic",
+      description: `${diagnostic.message}. Move user-only atomic settings to ~/.omo/omo.jsonc to apply them.`,
+      severity: "warning",
+    })
   const recording = await atomicRecordingDetails(ready.repositoryRoot).catch((error: unknown) => {
     issues.push({ title: "recording_journal_unavailable", description: String(error), severity: "warning" })
     return undefined
@@ -195,6 +218,7 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
     issues,
     details: [
       authorization,
+      ...unauthorizedDiagnostics.map((diagnostic) => diagnostic.message),
       bridge,
       ...(bridgeVerification === undefined ? [] : [bridgeVerification]),
       gitDisplacementDetail(displacement),
