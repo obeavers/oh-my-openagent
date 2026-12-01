@@ -586,7 +586,7 @@ const standaloneLogger: ComponentLogger = {
   },
 }
 
-/** Standalone Senpi extension entry for detached DAG/workpool RPC children that omit omo.js. */
+/** Extension entry for detached DAG/workpool RPC children that omit omo.js. */
 export default async function registerStandaloneAtomicExtension(pi: SenpiExtensionAPI): Promise<void> {
   const cwd = typeof pi.cwd === "string" && pi.cwd.length > 0 ? pi.cwd : process.cwd()
   const settings = loadSenpiOmoConfig({ cwd }).config.atomic
