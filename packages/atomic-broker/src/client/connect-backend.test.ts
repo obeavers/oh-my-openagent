@@ -117,7 +117,7 @@ async function daemonFixture() {
   const address = exitListener.address()
   if (!address || typeof address === "string") throw new Error("missing exit listener")
   const paths = await brokerPaths({ repository: repo, binaryPath, environment })
-  const connect = (transport: "cli" | "reactor" | "napi" = "cli") =>
+  const connect = (transport: "auto" | "cli" | "reactor" | "napi" = "cli") =>
     connectAtomicBackend({
       cwd: repo,
       environment,

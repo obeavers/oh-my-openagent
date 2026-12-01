@@ -38,6 +38,7 @@ export function brokerContext(
   }
   return {
     prepare: local.prepare,
+    prepareState: local.prepareState,
     search: local.search,
     retrieve,
     async inject(p, prepared) {

@@ -17,7 +17,17 @@ function transportLine(
   if (selection === undefined) return "Atomic transport: cli (the running broker predates transport selection)"
   if (selection.requested !== requested)
     return `Atomic transport: ${selection.active} (the running broker was started with ${selection.requested}; ${requested} applies on the next connection)`
-  if (requested === "cli") return "Atomic transport: cli (default)"
+  if (requested === "cli") return "Atomic transport: cli"
+  if (requested === "auto") {
+    if (selection.active === "cli") {
+      return selection.reason !== undefined
+        ? `Atomic transport: cli (auto; ${selection.reason})`
+        : "Atomic transport: cli (auto; libatomic unavailable)"
+    }
+    return running
+      ? `Atomic transport: ${selection.active} (auto; ${selection.detail})`
+      : `Atomic transport: ${selection.active} (auto) once a broker starts and verifies it against the CLI (${selection.detail})`
+  }
   if (selection.active !== requested)
     return `Atomic transport: ${selection.active} (requested ${requested}; ${selection.reason})`
   return running
@@ -39,8 +49,8 @@ export async function atomicBrokerDetails(
     healthy: true,
     details: [
       `Atomic backend: direct (${why})`,
-      requested === "cli"
-        ? "Atomic transport: cli (default)"
+      requested === "cli" || requested === "auto"
+        ? `Atomic transport: cli (${requested === "auto" ? "auto; direct backend" : "explicit"})`
         : `Atomic transport: cli (requested ${requested}; it applies to the broker, which is not in use)`,
     ],
   })

@@ -3,6 +3,7 @@ import {
   createAtomicClient,
   createCliTransport,
   type AtomicClient,
+  type AtomicStatus,
   type AtomicTransport,
 } from "@oh-my-opencode/atomic-core"
 import type { AtomicTransportSelection } from "../protocol/wire-schema"
@@ -39,10 +40,12 @@ async function mismatch<T>(probe: {
   readonly candidate: AtomicClient
   readonly read: (client: AtomicClient) => Promise<T>
   readonly facts: (answer: T) => unknown
+  readonly onExpected?: (answer: T) => void
 }): Promise<string | undefined> {
   let expected: T
   try {
     expected = await probe.read(probe.cli)
+    probe.onExpected?.(expected)
   } catch (error) {
     return `the CLI did not answer ${probe.operation}: ${describeFailure(error)}`
   }
@@ -58,20 +61,28 @@ async function mismatch<T>(probe: {
 }
 
 /**
- * Chooses the broker's transport. A requested transport is used only after it answered a read on this
- * repository exactly as the CLI transport did; every other outcome keeps the CLI transport with the reason.
+ * Chooses the broker's transport. A requested transport is used only after it answered reads on this
+ * repository exactly as the CLI transport did; `auto` quietly falls back to `cli`, while explicit
+ * `reactor` / `napi` fall back to `cli` with the failure reason.
  */
 export async function selectAtomicTransport(
   request: AtomicTransportRequest & { readonly dlopen?: LibatomicDlopen },
-): Promise<{ readonly transport: AtomicTransport; readonly selection: () => AtomicTransportSelection }> {
+): Promise<{
+  readonly transport: AtomicTransport
+  readonly selection: () => AtomicTransportSelection
+  readonly initialStatus?: AtomicStatus
+}> {
   const cli = createCliTransport(request.binding)
   const found = await findTransportPrerequisite(request)
   const call = { cwd: request.repository }
   const clientOf = (transport: AtomicTransport) =>
     createAtomicClient({ ...request.binding, version: request.version, transport })
-  const fallback = (reason: string) => {
-    const selection = { requested: found.requested, active: "cli" as const, reason: boundedText(reason) }
-    return { transport: cli, selection: () => selection }
+  const fallback = (reason: string, initialStatus?: AtomicStatus) => {
+    const selection: AtomicTransportSelection =
+      found.requested === "auto"
+        ? { requested: "auto", active: "cli" }
+        : { requested: found.requested, active: "cli", reason: boundedText(reason) }
+    return { transport: cli, selection: () => selection, initialStatus }
   }
 
   if (found.requested === "cli") return { transport: cli, selection: () => ({ requested: "cli", active: "cli" }) }
@@ -80,6 +91,7 @@ export async function selectAtomicTransport(
     if (found.service.kind === "unavailable") return fallback(found.service.reason)
     const { environment } = found.service
     const transport = createReactorTransport(request.binding, environment)
+    let initialStatus: AtomicStatus | undefined
     // Hooks record through the service's provenance area, where every routed hook failed in gate G2, so the
     // service must answer a provenance read as well as a repository read before any hook is routed to it.
     const reason = await mismatch({
@@ -92,12 +104,16 @@ export async function selectAtomicTransport(
         return { status, provenance: await client.attestSummary({ ...call, view: status.view }) }
       },
       facts: ({ status, provenance }) => [status.repository_root, status.view, status.state, provenance],
+      onExpected: ({ status }) => {
+        initialStatus = status
+      },
     })
-    if (reason !== undefined) return fallback(reason)
+    if (reason !== undefined) return fallback(reason, initialStatus)
     const detail = boundedText(found.service.detail)
     const guarded = createReactorCircuitBreaker({ reactor: transport, cli })
     return {
       transport: guarded.transport,
+      initialStatus,
       selection: () => {
         const demotion = guarded.demotion()
         return demotion === undefined
@@ -110,29 +126,35 @@ export async function selectAtomicTransport(
   if (found.library.kind === "unavailable") return fallback(found.library.reason)
   const loaded = loadLibatomic(found.library, request.dlopen)
   if (loaded.kind === "unavailable") return fallback(loaded.reason)
+  let initialStatus: AtomicStatus | undefined
   const reason = await mismatch({
     subject: "libatomic",
-    operation: "status and query plan",
+    operation: "status, query plan, and vault context",
     cli: clientOf(cli),
     candidate: clientOf(createLibatomicTransport(loaded.addon)),
     read: async (client) => ({
       status: await client.status(call),
       plan: await client.queryPlan({ ...call, plan: PROBE_PLAN }),
+      vault: await client.vaultContext(call),
     }),
-    facts: ({ status, plan }) => ({ status, plan: withoutTimings(plan) }),
+    facts: ({ status, plan, vault }) => ({ status, plan: withoutTimings(plan), vault }),
+    onExpected: ({ status }) => {
+      initialStatus = status
+    },
   })
-  if (reason !== undefined) return fallback(reason)
+  if (reason !== undefined) return fallback(reason, initialStatus)
   const napi = createNapiTransport({ addon: loaded.addon, cli })
   const detail = boundedText(
     `status, query (plan/search/code/callers/neighbors), and vault context in process (${loaded.library}); other operations through the CLI`,
   )
   return {
     transport: napi.transport,
+    initialStatus,
     selection: () => {
       const demotion = napi.demotion()
       return demotion === undefined
-        ? { requested: "napi", active: "napi", detail }
-        : { requested: "napi", active: "cli", reason: boundedText(demotion) }
+        ? { requested: found.requested, active: "napi", detail }
+        : { requested: found.requested, active: "cli", reason: boundedText(demotion) }
     },
   }
 }

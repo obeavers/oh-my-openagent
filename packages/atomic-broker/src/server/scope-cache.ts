@@ -1,18 +1,46 @@
-import type { AtomicClient } from "@oh-my-opencode/atomic-core"
+import type { AtomicClient, AtomicStatus } from "@oh-my-opencode/atomic-core"
+
 const MAX_SCOPE_CACHE_ENTRIES = 256
+const SCOPE_TTL_MS = 2000
+
+function toScope(status: AtomicStatus) {
+  return {
+    repository: status.repository_root,
+    view: status.view,
+    state: status.state,
+    clean: status.clean,
+    needsReindex: status.needs_reindex,
+  }
+}
+
 export function createScopeCache(client: AtomicClient, now = Date.now) {
-  const load = async (cwd: string) => {
-    const s = await client.status({ cwd })
-    return {
-      repository: s.repository_root,
-      view: s.view,
-      state: s.state,
-      clean: s.clean,
-      needsReindex: s.needs_reindex,
+  type ScopeValue = ReturnType<typeof toScope>
+  type Entry = { expires: number; value: Promise<ScopeValue>; raw?: AtomicStatus }
+  const cache = new Map<string, Entry>()
+
+  function evictIfNeeded(currentTime: number) {
+    if (cache.size < MAX_SCOPE_CACHE_ENTRIES) return
+    for (const [key, entry] of cache) {
+      if (entry.expires <= currentTime) cache.delete(key)
+    }
+    while (cache.size >= MAX_SCOPE_CACHE_ENTRIES) {
+      const oldest = cache.keys().next().value
+      if (oldest === undefined) break
+      cache.delete(oldest)
     }
   }
-  const cache = new Map<string, { expires: number; value: ReturnType<typeof load> }>()
+
   return {
+    seed(cwd: string, status: AtomicStatus) {
+      const currentTime = now()
+      evictIfNeeded(currentTime)
+      cache.delete(cwd)
+      cache.set(cwd, { expires: currentTime + SCOPE_TTL_MS, value: Promise.resolve(toScope(status)), raw: status })
+    },
+    peek(cwd: string): AtomicStatus | undefined {
+      const entry = cache.get(cwd)
+      return entry && entry.expires > now() ? entry.raw : undefined
+    },
     read(cwd: string) {
       const currentTime = now()
       const c = cache.get(cwd)
@@ -21,22 +49,19 @@ export function createScopeCache(client: AtomicClient, now = Date.now) {
         cache.set(cwd, c)
         return c.value
       }
-      if (cache.size >= MAX_SCOPE_CACHE_ENTRIES) {
-        for (const [key, entry] of cache) {
-          if (entry.expires <= currentTime) cache.delete(key)
-        }
-        while (cache.size >= MAX_SCOPE_CACHE_ENTRIES) {
-          const oldest = cache.keys().next().value
-          if (oldest === undefined) break
-          cache.delete(oldest)
-        }
+      evictIfNeeded(currentTime)
+      const entry: Entry = {
+        expires: currentTime + SCOPE_TTL_MS,
+        value: client.status({ cwd }).then((status) => {
+          entry.raw = status
+          return toScope(status)
+        }),
       }
-      const value = load(cwd)
-      cache.set(cwd, { expires: currentTime + 2000, value })
-      void value.catch(() => {
-        if (cache.get(cwd)?.value === value) cache.delete(cwd)
+      cache.set(cwd, entry)
+      void entry.value.catch(() => {
+        if (cache.get(cwd)?.value === entry.value) cache.delete(cwd)
       })
-      return value
+      return entry.value
     },
     invalidate(checkout?: string) {
       if (!checkout) {

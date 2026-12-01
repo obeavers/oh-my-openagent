@@ -130,6 +130,57 @@ export function fakeLibatomic(
 export const planReply = (document: string) =>
   lengthDelimitedField(5, Buffer.from(JSON.stringify(JSON.parse(document))))
 
+function doubleField(field: number, value: number): Buffer {
+  const bytes = Buffer.alloc(8)
+  bytes.writeDoubleLE(value, 0)
+  return Buffer.concat([Buffer.from([field * 8 + 1]), bytes])
+}
+
+export function vaultContextReply(document: string): Buffer {
+  const parsed = JSON.parse(document) as {
+    memories: {
+      memory_id: string
+      kg_node_id?: string
+      revision_hash: string
+      content_hash: string
+      path: string
+      name: string
+      kind: string
+      status: string
+      score: number
+      why_matched: string
+      body: string
+      preview: string
+      updated_at: string
+      introduced_by: number
+      recorded: boolean
+      truncated: boolean
+    }[]
+  }
+  const items = parsed.memories.map((item) => {
+    const parts: Buffer[] = [
+      stringField(1, item.memory_id),
+      ...(item.kg_node_id !== undefined ? [stringField(2, item.kg_node_id)] : []),
+      stringField(3, item.revision_hash),
+      stringField(4, item.content_hash),
+      stringField(5, item.path),
+      stringField(6, item.name),
+      stringField(7, item.kind),
+      stringField(8, item.status),
+      doubleField(9, item.score),
+      stringField(10, item.why_matched),
+      stringField(11, item.body),
+      stringField(12, item.preview),
+      stringField(13, item.updated_at),
+      varintField(14, item.introduced_by),
+      boolField(15, item.recorded),
+      boolField(16, item.truncated),
+    ]
+    return lengthDelimitedField(2, Buffer.concat(parts))
+  })
+  return Buffer.concat(items)
+}
+
 export function libatomicRuntime(root: string, manifest: Record<string, unknown> = {}): string {
   const library = Buffer.from("stand-in library")
   writeFileSync(join(root, "atomic"), "", { mode: 0o700 })

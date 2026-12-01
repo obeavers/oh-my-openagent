@@ -3,6 +3,8 @@ import { atomicEditPaths } from "./edited-files"
 import { AtomicError } from "./errors"
 import { readAtomicWhy } from "./why"
 
+const MAX_WARM_PER_SESSION = 128
+
 export async function withinAtomicWhyBudget<T>(
   timeoutMs: number,
   load: (signal: AbortSignal) => Promise<T>,
@@ -36,6 +38,16 @@ const escape = (value: string, limit: number) =>
 
 type WhyClient = Parameters<typeof readAtomicWhy>[0] & Pick<AtomicClient, "vaultContext">
 type EditCall = Parameters<typeof atomicEditPaths>[0]
+type WarmOutcome = { readonly kind: "ok"; readonly card: string | undefined } | { readonly kind: "failed" }
+
+function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+  if (signal.aborted) return Promise.resolve(undefined)
+  return new Promise((resolve, reject) => {
+    const onAbort = () => resolve(undefined)
+    signal.addEventListener("abort", onAbort, { once: true })
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort))
+  })
+}
 
 export async function loadAtomicWhyCard(
   client: WhyClient,
@@ -95,8 +107,63 @@ export function createAtomicWhyInjector(options: {
   readonly warn: (code: string) => void
 }) {
   const sessions = new Map<string, Set<string>>()
+  const warmed = new Map<string, Map<string, Promise<WarmOutcome>>>()
   let warned = false
   return {
+    warm(input: {
+      readonly sessionId: string
+      readonly cwd: string
+      readonly path: string
+      readonly repository?: string
+    }): void {
+      const path =
+        input.repository !== undefined
+          ? atomicEditPaths({
+              repository: input.repository,
+              cwd: input.cwd,
+              tool: "edit",
+              input: { path: input.path },
+            })[0]
+          : input.path
+      if (!path) return
+      if (sessions.get(input.sessionId)?.has(path)) return
+      let sessionWarm = warmed.get(input.sessionId)
+      if (sessionWarm === undefined) {
+        sessionWarm = new Map<string, Promise<WarmOutcome>>()
+        warmed.set(input.sessionId, sessionWarm)
+      }
+      if (sessionWarm.has(path)) return
+      if (sessionWarm.size >= MAX_WARM_PER_SESSION) {
+        const oldest = sessionWarm.keys().next().value
+        if (oldest !== undefined) sessionWarm.delete(oldest)
+      }
+      let failed = false
+      const promise: Promise<WarmOutcome> = withinAtomicWhyBudget(
+        options.timeoutMs,
+        (signal) =>
+          loadAtomicWhyCard(options.client, {
+            cwd: input.cwd,
+            path,
+            signal,
+            vaultBudget: options.vaultBudget,
+          }),
+        () => {
+          failed = true
+        },
+      )
+        .then((card): WarmOutcome => {
+          if (failed) {
+            if (sessionWarm.get(path) === promise) sessionWarm.delete(path)
+            return { kind: "failed" }
+          }
+          return { kind: "ok", card }
+        })
+        .catch((): WarmOutcome => {
+          if (sessionWarm.get(path) === promise) sessionWarm.delete(path)
+          return { kind: "failed" }
+        })
+      sessionWarm.set(path, promise)
+    },
     async before(call: EditCall & { readonly sessionId: string }): Promise<string | undefined> {
       const paths = atomicEditPaths(call)
       if (paths.length === 0) return undefined
@@ -112,6 +179,18 @@ export function createAtomicWhyInjector(options: {
         async (signal) => {
           const cards: string[] = []
           for (const path of fresh) {
+            const sessionWarm = warmed.get(call.sessionId)
+            const warmedPromise = sessionWarm?.get(path)
+            if (warmedPromise !== undefined) {
+              const outcome = await awaitWithSignal(warmedPromise, signal)
+              if (signal.aborted) break
+              if (sessionWarm?.get(path) === warmedPromise) sessionWarm.delete(path)
+              if (outcome?.kind === "ok") {
+                loaded.add(path)
+                if (outcome.card !== undefined) cards.push(outcome.card)
+                continue
+              }
+            }
             const card = await loadAtomicWhyCard(options.client, {
               cwd: call.cwd,
               path,
@@ -134,8 +213,16 @@ export function createAtomicWhyInjector(options: {
       for (const path of fresh) if (!loaded.has(path)) seen.delete(path)
       return cards
     },
+    invalidate(path?: string) {
+      if (path === undefined) {
+        warmed.clear()
+        return
+      }
+      for (const sessionWarm of warmed.values()) sessionWarm.delete(path)
+    },
     forget: (sessionId: string) => {
       sessions.delete(sessionId)
+      warmed.delete(sessionId)
     },
   }
 }

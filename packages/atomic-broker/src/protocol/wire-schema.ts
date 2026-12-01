@@ -104,9 +104,10 @@ export const ContextReply = z.object({
   cacheKey: key,
   cache: z.enum(["hit", "miss"]),
 })
+const ActiveBrokerTransportSchema = z.enum(["cli", "reactor", "napi"])
 const TransportSelection = z.object({
   requested: OmoAtomicBrokerTransportSchema,
-  active: OmoAtomicBrokerTransportSchema,
+  active: ActiveBrokerTransportSchema,
   reason: z.string().optional(),
   detail: z.string().optional(),
   environment: z.record(z.string(), z.string()).optional(),

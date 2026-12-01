@@ -716,7 +716,7 @@ test("#given a parent session with one recorded prompt #when a non-sandbox child
   }
 })
 
-test("#given a sandbox child session #when it binds #then sessionFork runs against repository root before session-start", async () => {
+test("#given a sandbox child session #when it binds #then sessionFork is skipped so parent change hashes do not pollute the lifecycle receipt", async () => {
   // given
   const root = await realpath(await mkdtemp(join(tmpdir(), "omo-atomic-fork-sandbox-")))
   const sandbox = join(root, "sandbox")
@@ -878,23 +878,8 @@ test("#given a sandbox child session #when it binds #then sessionFork runs again
     )
     await hooks.dispose()
 
-    // then
-    expect(order.map((entry) => entry.step)).toEqual([
-      "session-show",
-      "session-fork",
-      "record:session-start",
-      "record:user-prompt",
-    ])
-    expect(order[1]?.cwd).toBe(root)
-    expect(order[1]?.args).toEqual([
-      "session",
-      "fork",
-      "--no-color",
-      "--at-turn=0",
-      "--child=ses_sandbox_child",
-      "--",
-      "ses_lead",
-    ])
+    // then: isolated lifecycle workspaces skip session fork to avoid inheriting parent change_hashes
+    expect(order.map((entry) => entry.step)).toEqual(["record:session-start", "record:user-prompt"])
   } finally {
     await hooks.dispose()
     await rm(root, { recursive: true, force: true })
@@ -1024,7 +1009,11 @@ test("#given a sandbox child with an open turn #when settleTaskWorkspace runs be
     environment: {},
     spawn: async () => ({ kind: "exited", exitCode: 0, stdout: "", stderr: "" }),
   })
-  const settings = OmoAtomicSettingsSchema.parse({ enabled: true, isolation: { promotion: "manual" } })
+  const settings = OmoAtomicSettingsSchema.parse({
+    enabled: true,
+    enrich: { enabled: false },
+    isolation: { promotion: "manual" },
+  })
   const context = createAtomicContextService({ client, policy: settings.context, warn: () => undefined })
   const descriptor = {
     schema_version: 1 as const,

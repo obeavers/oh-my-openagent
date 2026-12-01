@@ -136,9 +136,9 @@ describe("loadOmoConfig atomic authorization", () => {
       },
       git_bridge: { enabled: false },
       displacement: { memory_recall: true, memory_tool: true, git_master: false },
-      broker: { transport: "cli" },
+      broker: { transport: "auto" },
       memory_scope: "project_only",
-      enrich: { enabled: false, debounce_ms: 5000 },
+      enrich: { enabled: true, debounce_ms: 5000 },
     })
   })
 
@@ -224,7 +224,7 @@ describe("loadOmoConfig atomic authorization", () => {
 
   test.each([
     [{ broker: { transport: "napi" } }, "napi"],
-    [{}, "cli"],
+    [{}, "auto"],
   ] as const)(
     "#given the user broker block %j and a project that asks for reactor #when loaded #then the transport is %s and the project key is reported",
     (userBroker, transport) => {
@@ -256,7 +256,7 @@ describe("loadOmoConfig atomic authorization", () => {
     )
     const project = makeFixture(
       { atomic: { enabled: true } },
-      { atomic: { memory_scope: "all", enrich: { enabled: true } } },
+      { atomic: { memory_scope: "all", enrich: { enabled: false } } },
     )
 
     const userResult = load(user, { harness: "senpi" })
@@ -269,7 +269,7 @@ describe("loadOmoConfig atomic authorization", () => {
       ["[native].atomic.enrich"],
     ])
     expect(projectResult.config.atomic?.memory_scope).toBe("project_only")
-    expect(projectResult.config.atomic?.enrich).toEqual({ enabled: false, debounce_ms: 5000 })
+    expect(projectResult.config.atomic?.enrich).toEqual({ enabled: true, debounce_ms: 5000 })
     expect(projectResult.diagnostics.map(({ issuePaths }) => issuePaths)).toEqual([
       ["atomic.memory_scope"],
       ["atomic.enrich"],

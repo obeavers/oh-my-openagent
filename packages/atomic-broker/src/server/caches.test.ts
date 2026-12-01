@@ -44,6 +44,7 @@ function setup() {
       }
       if (c.operation === "intent show") return fixture("intent-show-json.txt")
       if (c.operation === "query entities") return fixture("query-entities-json.txt")
+      if (c.operation === "query callers") return fixture("query-callers-json.txt")
       return ""
     },
   }
@@ -283,4 +284,96 @@ test("given a native failing verb when reading health then it is scoped and clea
   expect((await h.read(session)).healthy).toBe(false)
   h.ok(session, "stop")
   expect((await h.read(session)).healthy).toBe(true)
+})
+
+test("given two different prompts against the same repo state when reading context then layer 1 reuses intentShow and queryEntities and invalidate clears both layers", async () => {
+  // given
+  const c = setup()
+  const scope = await c.scope.read(c.root)
+  const policy = OmoAtomicSettingsSchema.parse({}).context
+  const intentId = "urn:atomic:intent:" + "A".repeat(26)
+  const base = {
+    cwd: c.root,
+    sessionId: "s",
+    policy,
+    files: ["src/greet.ts"],
+    intentId,
+    tiers: ["vault-v1" as const],
+  }
+  const signal = new AbortController().signal
+
+  // when
+  const first = await c.context.read({ ...base, query: "unrelated prompt" }, scope, signal)
+  const second = await c.context.read({ ...base, query: "Check greet" }, scope, signal)
+  const repeat = await c.context.read({ ...base, query: "Check greet" }, scope, signal)
+
+  // then
+  expect(first.cache).toBe("miss")
+  expect(second.cache).toBe("miss")
+  expect(repeat.cache).toBe("hit")
+  expect(first.reference).not.toContain("callGreet")
+  expect(second.reference).toContain("callGreet")
+  expect(c.calls.filter((op) => op === "intent show")).toHaveLength(1)
+  expect(c.calls.filter((op) => op === "query entities")).toHaveLength(1)
+  expect(c.calls.filter((op) => op === "query callers")).toHaveLength(1)
+  expect(c.calls.filter((op) => op === "vault context")).toHaveLength(2)
+
+  // when invalidated
+  c.context.invalidate()
+  const refreshed = await c.context.read({ ...base, query: "Check greet" }, scope, signal)
+
+  // then both layer 1 and layer 2 miss and reload
+  expect(refreshed.cache).toBe("miss")
+  expect(c.calls.filter((op) => op === "intent show")).toHaveLength(2)
+  expect(c.calls.filter((op) => op === "query entities")).toHaveLength(2)
+})
+
+test("given cold-boot probe and scope caches wired together when probing then initial version and status are reused until expiry or refresh", async () => {
+  // given
+  const c = setup()
+  const scope = createScopeCache(c.client, c.now)
+  const probe = createProbeCache(
+    {
+      platform: "linux",
+      repository: c.root,
+      executable: c.executable,
+      transport: {
+        kind: "cli",
+        async execute(cmd) {
+          c.calls.push(cmd.operation)
+          if (cmd.operation === "version") return "atomic 0.22.1"
+          if (cmd.operation === "status") return JSON.stringify(c.status)
+          if (cmd.operation === "identity whoami") return "Current identity: local"
+          if (cmd.operation === "agent status") return JSON.stringify(c.hooks)
+          return ""
+        },
+      },
+      onMismatch: () => {},
+      initialVersion: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
+      peekStatus: scope.peek,
+      onStatus: scope.seed,
+    },
+    c.now,
+  )
+
+  // when: unseeded cold boot -> probe runs status once and seeds scope
+  const firstProbe = await probe.read(c.root)
+  const firstScope = await scope.read(c.root)
+
+  // then: 0 version calls (reused initialVersion), 1 status call shared between probe and scope
+  expect(firstProbe.kind).toBe("ready")
+  expect(firstScope.view).toBe(c.status.view)
+  expect(c.calls.filter((op) => op === "version")).toHaveLength(0)
+  expect(c.calls.filter((op) => op === "status")).toHaveLength(1)
+
+  // when: pre-seeded scope + refresh=true bypasses cached status and initialVersion
+  scope.seed(c.root, c.status)
+  await probe.read(c.root, true)
+  expect(c.calls.filter((op) => op === "version")).toHaveLength(1)
+  expect(c.calls.filter((op) => op === "status")).toHaveLength(2)
+
+  // when: scope expires at 2000ms
+  c.setTime(2000)
+  await scope.read(c.root)
+  expect(c.calls.filter((op) => op === "status")).toHaveLength(3)
 })
