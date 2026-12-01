@@ -14,6 +14,7 @@ import { serializeAtomicCompaction, serializeAtomicPointer } from "./hook-output
 import { resolveManagedSandbox } from "./managed-recording"
 import { codexRecordingState, type CodexBackendInvocation } from "./runtime-probe"
 import { codexAtomicStateRoot, digest, type SessionState, withSession, writePrivate } from "./runtime-state"
+import { runBoundedSessionSweep } from "./session-sweep"
 import { runCodexWhyInjector } from "./why-injector"
 
 type Policy = ResolvedOmoAtomicPolicy
@@ -64,6 +65,7 @@ export async function runAtomicHook(
   policy: Policy,
   invocation: CodexBackendInvocation,
   managedRecording = false,
+  sweep: typeof runBoundedSessionSweep = runBoundedSessionSweep,
 ): Promise<string> {
   if (!policy.authorized || !isAbsolute(hook.cwd)) return ""
   const { hook_event_name: event, session_id: sessionId, turn_id: turnId } = hook
@@ -156,6 +158,9 @@ export async function runAtomicHook(
       }
       await store.clearContext()
       await store.save(state)
+      if (event === "SessionStart" && !compactStart) {
+        await sweep({ probe, policy })
+      }
       return compactStart ? serializeAtomicCompaction("SessionStart", packet) : ""
     }
     const query = hook.prompt?.trim().replace(/\s+/g, " ").slice(0, 4096)

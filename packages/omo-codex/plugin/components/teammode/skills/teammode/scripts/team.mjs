@@ -315,13 +315,14 @@ const handlers = {
       for (const member of targets) {
         if (member.workspace) {
           const result = await workspaceCommand(cwd, memberWorkspaceRequest("promote", team, member))
-          if (result.kind !== "promoted") {
+          if (result.kind !== "promoted" && result.kind !== "integrated") {
             throw new Error(`Atomic promotion blocked for member ${member.id}: ${JSON.stringify(result.findings)}`)
           }
           setMemberWorkspace(team, { id: member.id, workspace: result.descriptor })
           await persist(team, dir)
+          const verb = result.kind === "integrated" ? "integrated" : "promoted"
           process.stdout.write(
-            `member ${member.id}: promoted ${result.descriptor.view} into ${result.descriptor.target_view}\n`,
+            `member ${member.id}: ${verb} ${result.descriptor.view} into ${result.descriptor.target_view}\n`,
           )
           continue
         }
@@ -343,6 +344,24 @@ const handlers = {
         }
         process.stdout.write(`member ${member.id} (${member.worktree.branch}): merged into ${result.into}\n`)
         gitCount++
+      }
+      const runMembers = team.members.filter((member) => member.workspace?.run_id === team.teamId)
+      if (
+        runMembers.length > 0 &&
+        (flags.id === undefined || flags.finish === true) &&
+        runMembers.every((member) => member.workspace.phase === "integrated")
+      ) {
+        const finished = await workspaceCommand(cwd, {
+          operation: "finish_run",
+          team: team.teamId,
+          teamDir: dir,
+          workspaces: runMembers.map((member) => member.workspace.workspace_id),
+        })
+        if (finished.status !== "promoted") {
+          const detail = finished.violations ? `: ${JSON.stringify(finished.violations)}` : ""
+          throw new Error(`Atomic run omo-run-${team.teamId} promotion ${finished.status}${detail}`)
+        }
+        process.stdout.write(`team ${sessionId}: promoted omo-run-${team.teamId} into lead view\n`)
       }
       if (gitCount) process.stdout.write(`integrated ${gitCount} member branch(es) with merge commits\n`)
     })

@@ -8,6 +8,10 @@ function ownerPrefix({ team, member }: TeamMember) {
   return `codex-team:${team}:${digest(member)}:`
 }
 
+export function teamRunOwnerSession(team: string) {
+  return `codex-team-run:${team}`
+}
+
 export function workspaceOwnerSession(owner: TeamMember, nonce: string) {
   return `${ownerPrefix(owner)}${nonce}`
 }

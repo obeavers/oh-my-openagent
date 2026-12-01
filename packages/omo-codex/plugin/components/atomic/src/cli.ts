@@ -19,6 +19,8 @@ import { runAtomicBrokerCli } from "../../../../../atomic-broker/src/index"
 import { codexAtomicEnvironment, codexBackendInvocation } from "./runtime-probe"
 import { recordManagedHook } from "./managed-recording"
 import { runWorkspace } from "./workspace-operation"
+import { approveCodexCompletionOverride, parseCodexCompletionOverrideInput } from "./completion-override"
+import { logCodexHookError } from "./hook-error-log"
 import { completeLoopIntent, kickoffLoopIntent } from "./loop-intent"
 import { filterSqliteExperimentalWarning, supportsAtomicSqlite, unsupportedNodeError } from "./node-runtime"
 
@@ -165,6 +167,32 @@ export async function main(args: readonly string[]): Promise<void> {
       process.stdout.write(`${JSON.stringify({ ok: true, result: null })}\n`)
       return
     }
+    if (command === "completion-override") {
+      if (name !== "--session-id" || extra.length > 0) throw invalidInput()
+      const session = id.safeParse(scope)
+      if (!session.success) throw invalidInput()
+      let rawOverride: unknown
+      if (sessionId === undefined) {
+        rawOverride = await readJson()
+      } else if (sessionId === "--input-json" && inputFlag !== undefined && inline === undefined) {
+        rawOverride = await readJson(inputFlag)
+      } else if (sessionId !== "--input-json" && inputFlag !== undefined && inline === undefined) {
+        rawOverride = `${sessionId} ${inputFlag}`
+      } else {
+        throw invalidInput()
+      }
+      if (!supportsAtomicSqlite()) throw unsupportedNodeError()
+      const parsedOverride = parseCodexCompletionOverrideInput(rawOverride)
+      const result = await approveCodexCompletionOverride({
+        sessionId: session.data,
+        intent: parsedOverride.intent,
+        revision: parsedOverride.revision,
+        policy: readCodexAtomicPolicy(),
+        backend,
+      })
+      process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`)
+      return
+    }
     if (
       command !== "tool" ||
       scope !== "--session-id" ||
@@ -217,7 +245,10 @@ export async function main(args: readonly string[]): Promise<void> {
     )
   } catch (error) {
     if (command === "broker") throw error
-    if (command === "hook") return
+    if (command === "hook") {
+      await logCodexHookError(name ?? "unknown", error)
+      return
+    }
     if (error instanceof AtomicCompletionBlocked) {
       process.stdout.write(
         `${JSON.stringify({ ok: false, error: { code: "completion_blocked", message: error.message } })}\n`,
@@ -233,7 +264,11 @@ export async function main(args: readonly string[]): Promise<void> {
           : new AtomicError("command_failed", { operation: "Codex component", sideEffectsPossible: true })
     const evidence = failure.code === "evidence_view_drift" || failure.code === "evidence_artifact_drift"
     const details =
-      command === "workspace" || command === "loop" || evidence || failure.code === "unsupported_capability"
+      command === "workspace" ||
+      command === "loop" ||
+      command === "completion-override" ||
+      evidence ||
+      failure.code === "unsupported_capability"
         ? { message: failure.message }
         : {}
     process.stdout.write(`${JSON.stringify({ ok: false, error: { ...publicError(failure), ...details } })}\n`)

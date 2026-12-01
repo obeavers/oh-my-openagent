@@ -372,6 +372,7 @@ async function writeSyncSourceFixture(sourceRoot: string): Promise<void> {
     "name: PR source guidance\n\non:\n  pull_request_target:\n",
   )
   await writeExecutableStub(join(pluginSource, "components", "bootstrap", "dist", "cli.js"))
+  await writeExecutableStub(join(pluginSource, "components", "atomic", "dist", "cli.js"))
   await writeExecutableStub(join(pluginSource, "components", "ast-grep-skill", "dist", "cli.js"))
   await mkdir(join(pluginSource, "components", "bootstrap", "scripts"), { recursive: true })
   await writeFile(join(pluginSource, "components", "bootstrap", "scripts", "bootstrap.ps1"), "exit 0\n")

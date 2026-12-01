@@ -139,6 +139,13 @@ async function writePluginFixture(sourceRoot: string, options: WritePluginFixtur
     join(sourceRoot, "packages", "omo-codex", "plugin", "components", "bootstrap", "dist", "cli.js"),
     "#!/usr/bin/env node\n",
   )
+  await mkdir(join(sourceRoot, "packages", "omo-codex", "plugin", "components", "atomic", "dist"), {
+    recursive: true,
+  })
+  await writeFile(
+    join(sourceRoot, "packages", "omo-codex", "plugin", "components", "atomic", "dist", "cli.js"),
+    "#!/usr/bin/env node\n",
+  )
   await mkdir(join(sourceRoot, "packages", "omo-codex", "plugin", "components", "bootstrap", "scripts"), {
     recursive: true,
   })
@@ -634,5 +641,36 @@ describe("sync-lazycodex-marketplace", () => {
     await expect(syncLazycodexMarketplace({ sourceRoot, lazycodexRoot })).rejects.toThrow(
       /missing built LSP daemon dist/,
     )
+  })
+
+  test("#given the atomic component has no package bin #when syncing marketplace #then its dist is copied and required", async () => {
+    // given
+    const sourceRoot = await mkdtemp(join(tmpdir(), "omo-sync-atomic-dist-source-"))
+    const lazycodexRoot = await mkdtemp(join(tmpdir(), "omo-sync-atomic-dist-lazycodex-"))
+    try {
+      await writePluginFixture(sourceRoot)
+
+      // when
+      await syncLazycodexMarketplace({ sourceRoot, lazycodexRoot })
+
+      // then
+      expect(
+        (await stat(join(lazycodexRoot, "plugins", "omo", "components", "atomic", "dist", "cli.js"))).isFile(),
+      ).toBe(true)
+
+      // when atomic dist is removed
+      await rm(join(sourceRoot, "packages", "omo-codex", "plugin", "components", "atomic", "dist"), {
+        recursive: true,
+        force: true,
+      })
+
+      // then sync hard-throws naming the missing atomic component dist
+      await expect(syncLazycodexMarketplace({ sourceRoot, lazycodexRoot })).rejects.toThrow(
+        /missing built atomic component dist/,
+      )
+    } finally {
+      await rm(sourceRoot, { recursive: true, force: true })
+      await rm(lazycodexRoot, { recursive: true, force: true })
+    }
   })
 })

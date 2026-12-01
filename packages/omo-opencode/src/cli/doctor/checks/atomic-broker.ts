@@ -47,6 +47,10 @@ export async function atomicBrokerDetails(
   const requested = settings.broker.transport
   const direct = (why: string) => ({
     healthy: true,
+    transportFallbackWarning:
+      requested !== "cli" && requested !== "auto"
+        ? `Explicitly requested Atomic transport "${requested}" fell back to "cli" (broker is not in use: ${why}).`
+        : undefined,
     details: [
       `Atomic backend: direct (${why})`,
       requested === "cli" || requested === "auto"
@@ -79,10 +83,19 @@ export async function atomicBrokerDetails(
         binaryPath,
         environment: atomicEnvironment(process.env),
       })
+  const transportFallbackWarning =
+    requested !== "cli" &&
+    (requested as string) !== "auto" &&
+    selection !== undefined &&
+    selection.requested === requested &&
+    selection.active !== requested
+      ? `Explicitly requested Atomic transport "${requested}" fell back to "${selection.active}"${"reason" in selection && selection.reason ? ` (${selection.reason})` : ""}.`
+      : undefined
   return {
     healthy: result.running
       ? result.health.healthy
       : !result.corrupt && !counts.queued && !counts.inFlight && !counts.parked && !counts.abandoned,
+    transportFallbackWarning,
     details: [
       result.running
         ? `Atomic backend: broker (pid ${result.pid}, protocol ${result.protocol}, health ${result.health.healthy ? "healthy" : result.health.broker === "ok" ? "unhealthy" : result.health.broker})`

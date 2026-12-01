@@ -235,4 +235,24 @@ describe("runAtomicGitBridge", () => {
     // then: git checkout succeeded and reached ownership check (not binary_missing)
     expect(error.code).toBe("ownership_mismatch")
   })
+
+  test("#given an unregistered omo-run view #when publishing #then input validation passes and ownership check refuses before publishing", async () => {
+    // given
+    const fixture = layout()
+    mkdirSync(fixture.home, { recursive: true })
+    const { spawn, requests } = bridgeSpawn(fixture.repository, { currentBranch: "main", existing: [] })
+
+    // when
+    const error = await rejection(
+      runAtomicGitBridge(options(fixture, spawn), {
+        operation: "publish",
+        view: "omo-run-unregistered-1",
+        branch: "bridge/out",
+      }),
+    )
+
+    // then
+    expect([error.code, error.sideEffectsPossible]).toEqual(["ownership_mismatch", false])
+    expect(atomicArgv(requests)).toEqual([["--version"]])
+  })
 })

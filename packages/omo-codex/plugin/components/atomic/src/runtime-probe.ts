@@ -101,7 +101,8 @@ export type CodexRecordingRuntime = {
   readonly hasRecordingPort?: boolean
 }
 
-export type CodexRecordingState = "disabled" | "external" | "unavailable" | "recording_owner_unknown" | "omo"
+export type CodexRecordingState =
+  "disabled" | "external" | "unavailable" | "recording_owner_conflict" | "recording_owner_unknown" | "omo"
 
 export function codexRecordingState(
   policy: ResolvedOmoAtomicPolicy,
@@ -120,8 +121,10 @@ export function codexRecordingState(
     return "unavailable"
   }
   // Explicit owner="omo" opts an interactive Codex thread into broker recording
-  // whenever Atomic's native Codex hook is not also installed.
-  if (policy.settings.recording.owner === "omo" && !hookInstalledAgents.includes("codex")) return "omo"
+  // unless Atomic's native Codex hook is also installed (an explicit owner conflict).
+  if (policy.settings.recording.owner === "omo") {
+    return hookInstalledAgents.includes("codex") ? "recording_owner_conflict" : "omo"
+  }
   // A separate server's cwd inventory cannot see the calling thread's trusted session hooks.
   return "recording_owner_unknown"
 }

@@ -1,6 +1,7 @@
 import * as z from "zod"
 
 export const workspaceId = z.string().regex(/^atomic-[0-9a-f]{32}$/)
+export const runViewId = z.string().regex(/^omo-run-[a-zA-Z0-9_-]{1,128}$/)
 export const atomicHash = z.string().regex(/^[A-Z2-7]{52}$/)
 export const LifecycleReceiptSchema = z.object({
   sessions: z.array(

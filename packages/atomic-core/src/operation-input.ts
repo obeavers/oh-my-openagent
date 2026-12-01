@@ -5,7 +5,7 @@ import { ATOMIC_INTENT_KINDS, ATOMIC_MEMORY_KINDS } from "./contracts/vault"
 import { AtomicError } from "./errors"
 import { AtomicEvidenceManifestSchema, AtomicEvidencePathSchema } from "./evidence"
 import { atomicIntentAuthorInput, reviewTarget } from "./intent-author"
-import { workspaceId } from "./workspace-descriptor"
+import { runViewId, workspaceId } from "./workspace-descriptor"
 
 const text = z.string().refine((value) => value.trim() !== "" && !value.includes("\0"))
 const listLimit = z.number().int().min(1).max(100).default(20)
@@ -21,7 +21,7 @@ const atomicGitBridgeInput = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("verify") }),
   z.strictObject({
     operation: z.literal("publish"),
-    view: workspaceId,
+    view: z.union([workspaceId, runViewId]),
     branch: z
       .string()
       .regex(/^(?!-|HEAD$|refs\/)[^\s\0]+$/)

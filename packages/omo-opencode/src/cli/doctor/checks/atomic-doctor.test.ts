@@ -294,6 +294,7 @@ describe("Atomic doctor", () => {
     // when
     const result = await checkCodexAtomic({
       cwd: directory,
+      platform: "linux",
       policy: policy({ recording: { enabled: true, owner: "omo" } }),
       probe: async () => ready(directory, 0),
     })
@@ -301,6 +302,42 @@ describe("Atomic doctor", () => {
     // then
     expect(result.issues.map((issue) => issue.title)).not.toContain("recording_owner_unknown")
     expect(result.details).toContain("Recording owner: omo (explicit opt-in)")
+  })
+
+  test("#given Codex recording owner is external, unavailable, or conflicts with native hooks #when checkCodexAtomic runs #then each state is formatted distinctly", async () => {
+    // given
+    const directory = await workspace()
+
+    // when
+    const external = await checkCodexAtomic({
+      cwd: directory,
+      platform: "linux",
+      policy: policy({ recording: { enabled: true, owner: "external" } }),
+      probe: async () => ready(directory, 0),
+    })
+    const unavailable = await checkCodexAtomic({
+      cwd: directory,
+      platform: "win32",
+      policy: policy({ recording: { enabled: true, owner: "omo" } }),
+      probe: async () => ready(directory, 0),
+    })
+    const conflict = await checkCodexAtomic({
+      cwd: directory,
+      platform: "linux",
+      policy: policy({ recording: { enabled: true, owner: "omo" } }),
+      probe: async () => ({ ...ready(directory, 0), hookInstalledAgents: ["codex"] }),
+    })
+
+    // then
+    expect(external.details).toContain("Recording owner: external (recording.owner=external)")
+    expect(external.issues.map((issue) => issue.title)).not.toContain("recording_owner_unknown")
+    expect(unavailable.details).toContain(
+      "Recording owner: unavailable (unsupported platform, capability, or missing identity)",
+    )
+    expect(unavailable.issues.map((issue) => issue.title)).not.toContain("recording_owner_unknown")
+    expect(conflict.details).toContain("Recording owner: conflict (recording_owner_conflict)")
+    expect(conflict.issues.map((issue) => issue.title)).toContain("recording_owner_conflict")
+    expect(conflict.issues.map((issue) => issue.title)).not.toContain("recording_owner_unknown")
   })
 
   test("#given custom isolation.sandbox_root #when atomicBrokerDetails resolves broker paths #then sandboxRoot is forwarded to brokerPaths", async () => {
@@ -490,5 +527,69 @@ describe("Atomic doctor", () => {
     // then
     expect(result.details).toContain("Atomic transport: cli (auto; libatomic unavailable)")
     expect(result.details.join("\n")).not.toContain("undefined")
+    expect(result.transportFallbackWarning).toBeUndefined()
+  })
+
+  test("#given unauthorized project atomic.enabled without user authorization #when doctor runs #then both OpenCode and Codex checks warn instead of silently skipping", async () => {
+    // given
+    const directory = await workspace()
+    const unauthorizedPolicy = {
+      authorized: false,
+      settings: OmoAtomicSettingsSchema.parse({ enabled: false }),
+      diagnostics: [
+        {
+          kind: "unauthorized-setting" as const,
+          message: `Ignored atomic.enabled in ${join(directory, ".omo", "omo.jsonc")}: only the user config may set it`,
+          path: join(directory, ".omo", "omo.jsonc"),
+          issuePaths: ["atomic.enabled"],
+        },
+      ],
+    }
+
+    // when
+    const opencodeResult = await checkAtomic({ cwd: directory, policy: unauthorizedPolicy })
+    const codexResult = await checkCodexAtomic({ cwd: directory, policy: unauthorizedPolicy })
+
+    // then
+    expect(opencodeResult.status).toBe("warn")
+    expect(opencodeResult.issues.map((issue) => issue.title)).toContain("unauthorized_project_atomic")
+    expect(opencodeResult.details?.[0]).toContain("atomic.enabled")
+    expect(codexResult.status).toBe("warn")
+    expect(codexResult.issues.map((issue) => issue.title)).toContain("unauthorized_project_atomic")
+    expect(codexResult.details?.[0]).toContain("atomic.enabled")
+  })
+
+  test("#given explicit napi transport fallback #when atomicBrokerDetails runs #then transportFallbackWarning is emitted", async () => {
+    // given
+    const directory = await workspace()
+    await Bun.write(join(directory, ".atomic", "config.toml"), "")
+    const offline = async () => ({
+      running: false as const,
+      corrupt: false,
+      queued: 0,
+      inFlight: 0,
+      parked: 0,
+      abandoned: 0,
+      uncertain: [],
+      retained: [],
+      queue: { items: [], leadUpdates: [] },
+    })
+
+    // when
+    const result = await atomicBrokerDetails(
+      directory,
+      {
+        binary_path: undefined,
+        broker: OmoAtomicSettingsSchema.parse({ enabled: true, broker: { transport: "napi" } }).broker,
+      },
+      offline,
+      async () => ({ requested: "napi" as const, active: "cli" as const, reason: "libatomic missing" }),
+      "linux",
+    )
+
+    // then
+    expect(result.transportFallbackWarning).toContain("napi")
+    expect(result.transportFallbackWarning).toContain("cli")
+    expect(result.transportFallbackWarning).toContain("libatomic missing")
   })
 })

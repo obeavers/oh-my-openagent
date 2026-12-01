@@ -41,6 +41,11 @@ const RUNTIME_DISTS: readonly RuntimeDist[] = [
     sourcePath: join("dist", "cli-node"),
     destinationPath: join("plugins", "omo", "dist", "cli-node"),
   },
+  {
+    label: "atomic component dist",
+    sourcePath: join("packages", "omo-codex", "plugin", "components", "atomic", "dist"),
+    destinationPath: join("plugins", "omo", "components", "atomic", "dist"),
+  },
 ] as const
 
 const PLUGIN_COMPONENTS_SOURCE_PATH = join("packages", "omo-codex", "plugin", "components")

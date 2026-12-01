@@ -14,6 +14,25 @@ import { atomicPublicationDetails } from "./atomic-publication-details"
 export const CODEX_ATOMIC_CHECK_NAME = "Codex Atomic"
 const RECORDER_UNVERIFIED =
   "Effective recorder collisions cannot be verified in auto mode. Set `atomic.recording.owner` to `omo` for OmO broker recording, or run `atomic agent enable codex` for native Atomic hooks."
+const RECORDER_CONFLICT =
+  "Native Atomic Codex hooks are installed while `atomic.recording.owner` is set to `omo`. Set `atomic.recording.owner` to `external` or remove the native Codex hook."
+
+function formatCodexRecordingOwner(owner: ReturnType<typeof codexRecordingState>): string {
+  switch (owner) {
+    case "disabled":
+      return "disabled"
+    case "external":
+      return "external (recording.owner=external)"
+    case "omo":
+      return "omo (explicit opt-in)"
+    case "unavailable":
+      return "unavailable (unsupported platform, capability, or missing identity)"
+    case "recording_owner_conflict":
+      return "conflict (recording_owner_conflict)"
+    case "recording_owner_unknown":
+      return "unavailable (recording_owner_unknown)"
+  }
+}
 
 export type CodexAtomicDoctorDeps = {
   readonly cwd?: string
@@ -31,7 +50,21 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
   const diagnostics = policy.diagnostics
     .filter((diagnostic) => diagnostic.kind === "unauthorized-setting")
     .map((diagnostic) => diagnostic.message)
-  if (!policy.authorized)
+  if (!policy.authorized) {
+    if (diagnostics.length > 0) {
+      return {
+        name,
+        status: "warn",
+        message:
+          "Atomic is disabled because project-level atomic settings require user authorization in ~/.omo/omo.jsonc.",
+        details: diagnostics,
+        issues: diagnostics.map((message) => ({
+          title: "unauthorized_project_atomic",
+          description: `${message}. Move user-only atomic settings to ~/.omo/omo.jsonc to enable them.`,
+          severity: "warning" as const,
+        })),
+      }
+    }
     return {
       name,
       status: "skip",
@@ -39,6 +72,7 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
       details: diagnostics,
       issues: [],
     }
+  }
   const broker = await atomicBrokerDetails(
     cwd,
     policy.settings,
@@ -89,7 +123,11 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
     }
   }
   const status = await probe.client.status({ cwd }).catch(() => undefined)
-  const owner = codexRecordingState(policy, probe.hookInstalledAgents)
+  const owner = codexRecordingState(policy, probe.hookInstalledAgents, {
+    platform: deps.platform ?? process.platform,
+    capabilities: probe.capabilities,
+    identity: probe.identity,
+  })
   const adoption = status && (await inspectCodexAtomicAdoption(probe.repositoryRoot, status))
   const receipts = await (deps.readReceipts ?? codexManagedRecordingReceipts)(probe.repositoryRoot).catch(
     () => undefined,
@@ -100,6 +138,20 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
     issues.push({
       title: "broker_unhealthy",
       description: broker.details.join("; "),
+      severity: "warning",
+    })
+  }
+  if (broker.transportFallbackWarning !== undefined) {
+    issues.push({
+      title: "transport_fallback",
+      description: broker.transportFallbackWarning,
+      severity: "warning",
+    })
+  }
+  for (const message of diagnostics) {
+    issues.push({
+      title: "unauthorized_project_atomic",
+      description: `${message}. Move user-only atomic settings to ~/.omo/omo.jsonc to apply them.`,
       severity: "warning",
     })
   }
@@ -128,6 +180,13 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
     issues.push({
       title: "recording_owner_unknown",
       description: RECORDER_UNVERIFIED,
+      severity: "warning",
+    })
+  }
+  if (owner === "recording_owner_conflict") {
+    issues.push({
+      title: "recording_owner_conflict",
+      description: RECORDER_CONFLICT,
       severity: "warning",
     })
   }
@@ -165,8 +224,9 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
       `Platform capability: ${probe.capabilities.mutations ? "reads and semantic writes" : "read-only"}`,
       ...(await atomicCapabilityDetails(probe.client, AbortSignal.timeout(5000))),
       ...publication.details,
-      `Recording owner: ${owner === "disabled" ? "disabled" : owner === "omo" ? "omo (explicit opt-in)" : "unavailable (recording_owner_unknown)"}`,
+      `Recording owner: ${formatCodexRecordingOwner(owner)}`,
       ...(owner === "recording_owner_unknown" ? [RECORDER_UNVERIFIED] : []),
+      ...(owner === "recording_owner_conflict" ? [RECORDER_CONFLICT] : []),
       ...(pending === undefined
         ? ["Codex managed recording receipts unavailable."]
         : [

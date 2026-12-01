@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto"
 import type { AgentToolResult, AgentToolUpdateCallback } from "@code-yeongyu/senpi"
+import { CURATED_READONLY_AGENT_NAMES } from "../../agents/builtin"
 
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import { executeBatch } from "./execute-batch"
@@ -125,6 +127,35 @@ export function buildTaskExecute(deps: TaskToolDeps, options: ForegroundWaitOpti
     }
 
     const parentSessionId = ctx.sessionManager.getSessionId()
+    const writingItemIndexes = new Set<number>()
+    let explicitIsolationRequested = false
+    for (const [index, item] of resolved.items.entries()) {
+      if (item.isolated === false) continue
+      if (item.kind === "subagent_type" && CURATED_READONLY_AGENT_NAMES.has(item.subagentType)) continue
+      if (item.isolated === true) explicitIsolationRequested = true
+      writingItemIndexes.add(index)
+    }
+    let atomicRun:
+      | {
+          readonly runId: string
+          readonly runView: string
+          readonly sessionId: string
+          readonly writingItemIndexes: ReadonlySet<number>
+        }
+      | undefined
+    if (writingItemIndexes.size >= 2 && typeof deps.manager.startAtomicRun === "function") {
+      const runId = `batch-${randomUUID().replaceAll("-", "").slice(0, 12)}`
+      try {
+        const runView = await deps.manager.startAtomicRun(parentSessionId, runId, "tasks", writingItemIndexes.size)
+        if (runView !== undefined) {
+          atomicRun = { runId, runView, sessionId: parentSessionId, writingItemIndexes }
+        }
+      } catch (error) {
+        const isMissingIntent =
+          error instanceof Error && "code" in error && (error as { code?: unknown }).code === "invalid_input"
+        if (explicitIsolationRequested || !isMissingIntent) throw error
+      }
+    }
     const skillSummaries = new WeakMap<ResolvedSpawnItem, TaskSkillSummary>()
     const batchResult = await executeBatch({
       manager: deps.manager,
@@ -135,8 +166,9 @@ export function buildTaskExecute(deps: TaskToolDeps, options: ForegroundWaitOpti
       runInBackground: runInBackground === true,
       ...(options.env !== undefined && { env: options.env }),
       ...(options.scheduleDeadline !== undefined && { scheduleDeadline: options.scheduleDeadline }),
+      ...(atomicRun === undefined ? {} : { atomicRun }),
       skillSummaryFor: (item) => skillSummaries.get(item),
-      startItem: async (item) => {
+      startItem: async (item, index) => {
         let itemParams = singleSpawnParams(item, runInBackground)
         const target = item.kind === "category" ? { category: item.category } : { subagentType: item.subagentType }
         if (item.kind === "subagent_type") {
@@ -151,7 +183,11 @@ export function buildTaskExecute(deps: TaskToolDeps, options: ForegroundWaitOpti
         // The default skill discovery inside buildStartSpec reads the senpi barrel synchronously,
         // so the barrel is warmed here (memoized across every spawn in the process).
         await loadSenpiBarrel()
-        const spec = buildStartSpec(itemParams, target, parentSessionId, deps, ctx.cwd, granted?.grant)
+        const baseSpec = buildStartSpec(itemParams, target, parentSessionId, deps, ctx.cwd, granted?.grant)
+        const spec =
+          atomicRun !== undefined && atomicRun.writingItemIndexes.has(index)
+            ? { ...baseSpec, atomicRunId: atomicRun.runId }
+            : baseSpec
         if (spec.skills !== undefined) skillSummaries.set(item, spec.skills)
         return deps.manager.start(spec)
       },
