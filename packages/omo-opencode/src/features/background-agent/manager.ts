@@ -815,6 +815,7 @@ export class BackgroundManager {
           parent: input.parentSessionId,
           agent: input.agent,
           isolated: input.isolated,
+          title: input.description,
         })
     const childDirectory = admission?.kind === "workspace" ? admission.cwd : (input.cwd ?? parentDirectory)
     log(`[background-agent] Parent dir: ${parentSession?.data?.directory}, using: ${childDirectory}`)

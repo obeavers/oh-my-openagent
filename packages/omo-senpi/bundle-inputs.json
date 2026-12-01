@@ -139,6 +139,7 @@
     "packages/atomic-core/src/view-stack.ts",
     "packages/atomic-core/src/why-injector.ts",
     "packages/atomic-core/src/why.ts",
+    "packages/atomic-core/src/workflow-cue.ts",
     "packages/atomic-core/src/workspace-adoption.ts",
     "packages/atomic-core/src/workspace-allocation.ts",
     "packages/atomic-core/src/workspace-completion.ts",

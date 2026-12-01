@@ -2,10 +2,13 @@
 
 import { describe, expect, it } from "bun:test"
 import {
+  buildAtomicToolsSection,
   buildCategorySkillsDelegationGuide,
   buildNonClaudePlannerSection,
   buildParallelDelegationSection,
+  buildToolSelectionTable,
   buildUltraworkSection,
+  categorizeTools,
   type AvailableAgent,
   type AvailableCategory,
   type AvailableSkill,
@@ -103,5 +106,74 @@ describe("buildNonClaudePlannerSection", () => {
     expect(geminiResult).toBe(gptResult)
     expect(geminiResult).not.toBe(claudeResult)
     expect(claudeResult).toBe("")
+  })
+})
+
+describe("categorizeTools and buildAtomicToolsSection", () => {
+  it("#given atomic tool names #when categorized #then assigns category atomic while preserving non-atomic categories", () => {
+    // given
+    const names = [
+      "grep",
+      "glob",
+      "lsp_diagnostics",
+      "session_list",
+      "skill",
+      "atomic_vcs",
+      "atomic_query",
+      "atomic_context",
+      "atomic_intent",
+      "atomic_memory",
+      "atomic_workspace",
+      "atomic_op",
+      "atomic_git_bridge",
+      "custom_tool",
+    ]
+
+    // when
+    const categorized = categorizeTools(names)
+
+    // then
+    expect(categorized).toEqual([
+      { name: "grep", category: "search" },
+      { name: "glob", category: "search" },
+      { name: "lsp_diagnostics", category: "lsp" },
+      { name: "session_list", category: "session" },
+      { name: "skill", category: "command" },
+      { name: "atomic_vcs", category: "atomic" },
+      { name: "atomic_query", category: "atomic" },
+      { name: "atomic_context", category: "atomic" },
+      { name: "atomic_intent", category: "atomic" },
+      { name: "atomic_memory", category: "atomic" },
+      { name: "atomic_workspace", category: "atomic" },
+      { name: "atomic_op", category: "atomic" },
+      { name: "atomic_git_bridge", category: "atomic" },
+      { name: "custom_tool", category: "other" },
+    ])
+  })
+
+  it("#given no atomic tools #when building atomic section or selection table #then emits zero atomic delta", () => {
+    // given
+    const nonAtomicTools = categorizeTools(["grep", "glob", "lsp_symbols"])
+
+    // when
+    const atomicSection = buildAtomicToolsSection(nonAtomicTools)
+    const table = buildToolSelectionTable([], nonAtomicTools)
+
+    // then
+    expect(atomicSection).toBe("")
+    expect(table).not.toContain("atomic_")
+  })
+
+  it("#given atomic tools in availableTools #when building tool selection table #then propagates exact atomic tool names", () => {
+    // given
+    const tools = categorizeTools(["grep", "glob", "atomic_vcs", "atomic_query", "atomic_intent", "atomic_workspace"])
+
+    // when
+    const table = buildToolSelectionTable([], tools)
+
+    // then
+    for (const toolName of ["atomic_vcs", "atomic_query", "atomic_intent", "atomic_workspace"]) {
+      expect(table).toContain(`\`${toolName}\``)
+    }
   })
 })

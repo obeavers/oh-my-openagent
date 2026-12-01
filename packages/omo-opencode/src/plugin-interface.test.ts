@@ -442,3 +442,65 @@ describe("createPluginInterface - chat.params variant injection", () => {
     expect(input.message.variant).toBe("high")
   })
 })
+
+describe("createPluginInterface - atomicWorkflowCue system transform", () => {
+  test("#given atomicWorkflowCue is omitted #when system transform runs #then system prompt is unchanged", async () => {
+    // given
+    const pluginInterface = createPluginInterface({
+      ctx: { directory: tmpdir(), client: { tui: { showToast: async () => {} } } } as never,
+      pluginConfig: {} as never,
+      firstMessageVariantGate: {
+        shouldOverride: () => false,
+        markApplied: () => {},
+        markSessionCreated: () => {},
+        clear: () => {},
+      },
+      managers: {} as never,
+      hooks: {} as never,
+      tools: {},
+    })
+    const output = { system: ["base system prompt"] }
+
+    // when
+    await pluginInterface["experimental.chat.system.transform"]?.(
+      { sessionID: "ses-no-atomic", model: { id: "gpt-5.4", providerID: "openai" } },
+      output,
+    )
+
+    // then
+    expect(output.system).toEqual(["base system prompt"])
+  })
+
+  test("#given atomicWorkflowCue is provided #when system transform runs repeatedly #then injects the cue once idempotently", async () => {
+    // given
+    const cue = '<atomic-workflow harness="opencode" view="main">\natomic_vcs\n</atomic-workflow>'
+    const pluginInterface = createPluginInterface({
+      ctx: { directory: tmpdir(), client: { tui: { showToast: async () => {} } } } as never,
+      pluginConfig: {} as never,
+      firstMessageVariantGate: {
+        shouldOverride: () => false,
+        markApplied: () => {},
+        markSessionCreated: () => {},
+        clear: () => {},
+      },
+      managers: {} as never,
+      hooks: {} as never,
+      tools: {},
+      atomicWorkflowCue: cue,
+    })
+    const output = { system: ["base system prompt"] }
+
+    // when
+    await pluginInterface["experimental.chat.system.transform"]?.(
+      { sessionID: "ses-atomic-cue", model: { id: "gpt-5.4", providerID: "openai" } },
+      output,
+    )
+    await pluginInterface["experimental.chat.system.transform"]?.(
+      { sessionID: "ses-atomic-cue", model: { id: "gpt-5.4", providerID: "openai" } },
+      output,
+    )
+
+    // then
+    expect(output.system.filter((part) => part.includes("<atomic-workflow"))).toEqual([cue])
+  })
+})

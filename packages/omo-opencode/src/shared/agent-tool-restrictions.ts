@@ -6,6 +6,27 @@ import { stripInvisibleAgentCharacters } from "./agent-display-names"
  * true = tool allowed, false = tool denied.
  */
 
+export const ATOMIC_READ_ONLY_TOOL_NAMES = [
+  "atomic_vcs",
+  "atomic_query",
+  "atomic_why",
+  "atomic_session",
+  "atomic_context",
+] as const
+
+export const ATOMIC_MUTATING_TOOL_NAMES = [
+  "atomic_intent",
+  "atomic_memory",
+  "atomic_sync",
+  "atomic_workspace",
+  "atomic_op",
+  "atomic_git_bridge",
+] as const
+
+const ATOMIC_MUTATING_TOOL_DENYLIST: Record<string, boolean> = Object.fromEntries(
+  ATOMIC_MUTATING_TOOL_NAMES.map((toolName) => [toolName, false]),
+)
+
 const TEAM_TOOL_DENYLIST: Record<string, boolean> = {
   team_create: false,
   team_delete: false,
@@ -26,6 +47,7 @@ const EXPLORATION_AGENT_DENYLIST: Record<string, boolean> = {
   edit: false,
   task: false,
   call_omo_agent: false,
+  ...ATOMIC_MUTATING_TOOL_DENYLIST,
 }
 
 const AGENT_RESTRICTIONS: Record<string, Record<string, boolean>> = {
@@ -38,19 +60,23 @@ const AGENT_RESTRICTIONS: Record<string, Record<string, boolean>> = {
     edit: false,
     task: false,
     call_omo_agent: false,
+    ...ATOMIC_MUTATING_TOOL_DENYLIST,
   },
 
   metis: {
     write: false,
     edit: false,
+    ...ATOMIC_MUTATING_TOOL_DENYLIST,
   },
 
   momus: {
     write: false,
     edit: false,
+    ...ATOMIC_MUTATING_TOOL_DENYLIST,
   },
 
   "multimodal-looker": {
+    ...ATOMIC_MUTATING_TOOL_DENYLIST,
     read: true,
   },
 

@@ -41,6 +41,7 @@ export function createPluginInterface(args: {
   atomicHooks?: OpenCodeAtomicHooks
   atomicOverride?: (sessionId: string, args: string) => Promise<string>
   atomicWhy?: ReturnType<typeof createOpenCodeWhyInjector>
+  atomicWorkflowCue?: string
 }): PluginInterface {
   const { ctx, pluginConfig, firstMessageVariantGate, managers, hooks, tools } = args
   const toolSnippets = Object.fromEntries(
@@ -116,6 +117,7 @@ export function createPluginInterface(args: {
       hooks.keywordDetector,
       () => toolSnippets,
       sessionToolPermissions.lookup,
+      args.atomicWorkflowCue,
     ),
 
     config: async (config) => {

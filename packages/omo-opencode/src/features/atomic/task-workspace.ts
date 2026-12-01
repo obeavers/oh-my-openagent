@@ -7,8 +7,13 @@ import { log } from "../../shared/logger"
 import type { ActiveAtomicRuntime } from "./runtime"
 import { closeWorkspaceRecording, registerWorkspaceBootstrap } from "./workspace-recording"
 
+function taskKickoffTitle(title: string | undefined, agentKey: string): string {
+  const trimmed = title?.trim()
+  return trimmed && trimmed.length > 0 ? trimmed : `Ad-hoc ${agentKey} task`
+}
+
 export function createAtomicTaskAdmission(runtime: ActiveAtomicRuntime, ctx: PluginContext) {
-  return async (request: { cwd: string; parent: string; agent: string; isolated?: boolean }) => {
+  return async (request: { cwd: string; parent: string; agent: string; isolated?: boolean; title?: string }) => {
     const key = getAgentConfigKey(request.agent)
     const permissions = getAgentToolRestrictions(key)
     if (key === "multimodal-looker" || (permissions.write === false && permissions.edit === false))
@@ -22,7 +27,19 @@ export function createAtomicTaskAdmission(runtime: ActiveAtomicRuntime, ctx: Plu
     if (!runtime.settings.isolation.subagents && !request.isolated) return
     if ((await runtime.recordingOwner(ctx.client, request.cwd)) !== "omo")
       throw new AtomicError("recording_owner_conflict", { operation: "task workspace", sideEffectsPossible: false })
-    const workItem = (await runtime.sessionOperations(request.parent)).assignedIntent()
+    let workItem = (await runtime.sessionOperations(request.parent)).assignedIntent()
+    if (!workItem && runtime.kickoffIntent) {
+      workItem = await runtime
+        .kickoffIntent(request.parent, taskKickoffTitle(request.title, key), request.cwd, ctx.client)
+        .catch((error: unknown) => {
+          log("[atomic] Task workspace auto-kickoff intent failed", {
+            parent: request.parent,
+            agent: key,
+            code: error instanceof AtomicError ? error.code : "unexpected_error",
+          })
+          return undefined
+        })
+    }
     if (!workItem)
       throw new AtomicError("invalid_input", {
         operation: "task workspace",

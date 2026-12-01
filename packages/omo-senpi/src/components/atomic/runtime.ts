@@ -8,6 +8,7 @@ import {
   AtomicError,
   atomicMutationRefusal,
   atomicRecordingJournalPath,
+  buildAtomicWorkflowCue,
   atomicEnvironment,
   checkAtomicRecordingHealth,
   inspectAtomicRecordingJournal,
@@ -512,10 +513,29 @@ export async function registerAtomicRuntime(
         }),
   })
 
+  const workflowCue = buildAtomicWorkflowCue({
+    harness: "senpi",
+    view: ready.currentView,
+    readOnlyTools: ["atomic_vcs", "atomic_query", "atomic_context", "atomic_sync"],
+    mutatingTools:
+      mutationRefusal === undefined
+        ? [
+            "atomic_intent",
+            "atomic_memory",
+            "atomic_op",
+            ...(distillation !== undefined ? ["atomic_distill"] : []),
+            ...(workspaceOperation !== undefined ? ["atomic_workspace"] : []),
+            ...(settings.git_bridge.enabled ? ["atomic_git_bridge"] : []),
+          ]
+        : [],
+    workspaceActive: workspaceOperation !== undefined,
+    gitDisplaced: ctx.atomicDisplacement?.git_master === true,
+  })
   const warned = new Set<string>()
   pi.on(
     "before_agent_start",
     createAtomicPromptHandler({
+      workflowCue,
       session(eventCtx) {
         const surface = readAtomicSession(eventCtx)
         return surface?.cwd === cwd ? surface : undefined

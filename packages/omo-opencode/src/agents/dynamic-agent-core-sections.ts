@@ -1,6 +1,6 @@
 import type { AvailableAgent, AvailableCategory, AvailableSkill } from "./dynamic-agent-prompt-types"
 import type { AvailableTool } from "./dynamic-agent-prompt-types"
-import { getToolsPromptDisplay } from "./dynamic-agent-tool-categorization"
+import { buildAtomicToolsSection, getToolsPromptDisplay } from "./dynamic-agent-tool-categorization"
 
 /**
  * Builds an explicit agent identity preamble that overrides any base system prompt identity.
@@ -38,8 +38,10 @@ export function buildToolSelectionTable(
 ): string {
   const rows: string[] = ["### Tool & Agent Selection:", ""]
 
-  if (tools.length > 0) {
-    rows.push(`- ${getToolsPromptDisplay(tools)} - **FREE** - Not Complex, Scope Clear, No Implicit Assumptions`)
+  const directDisplay = getToolsPromptDisplay(tools)
+  const atomicSection = buildAtomicToolsSection(tools)
+  if (tools.length > 0 && (directDisplay || !atomicSection)) {
+    rows.push(`- ${directDisplay} - **FREE** - Not Complex, Scope Clear, No Implicit Assumptions`)
   }
 
   const costOrder = { FREE: 0, CHEAP: 1, EXPENSIVE: 2 }
@@ -50,6 +52,11 @@ export function buildToolSelectionTable(
   for (const agent of sortedAgents) {
     const shortDescription = agent.description.split(".")[0] || agent.description
     rows.push(`- \`${agent.name}\` agent - **${agent.metadata.cost}** - ${shortDescription}`)
+  }
+
+  if (atomicSection) {
+    rows.push("")
+    rows.push(atomicSection)
   }
 
   rows.push("")

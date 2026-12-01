@@ -74,7 +74,8 @@ The report covers the authorization source, binary path and version, repository 
 
 | Surface | OpenCode | Senpi | Codex |
 |---|---|---|---|
-| Tools | `atomic_vcs` (incl. `provenance`), `atomic_op`, `atomic_query` (incl. `validate`, `ask`), `atomic_why` (incl. `sign`), `atomic_session`, `atomic_context`, `atomic_sync`, `atomic_intent` (incl. `graph`), `atomic_memory` (plus opt-in `atomic_git_bridge`) | Same tools | Same operations through the `omo-atomic` guide and the bundled CLI (including opt-in `atomic_git_bridge`) |
+| Tools | `atomic_vcs` (incl. `provenance`), `atomic_op`, `atomic_query` (incl. `validate`, `ask`), `atomic_why` (incl. `sign`), `atomic_session`, `atomic_context`, `atomic_sync`, `atomic_intent` (incl. `graph`), `atomic_memory` (plus opt-in `atomic_git_bridge`) | Same tools (plus `atomic_distill`) | Same operations through the `omo-atomic` guide and the bundled CLI (including opt-in `atomic_git_bridge`) |
+| Agent awareness & restrictions | Static `<atomic-workflow>` session cue via system transform; `atomic_*` dynamic tool categorization; read-only agents (`explore`, `librarian`, `oracle`, `metis`, `momus`, `multimodal-looker`) allow read-only Atomic tools (`atomic_vcs`, `atomic_query`, `atomic_why`, `atomic_session`, `atomic_context`) and deny mutating Atomic tools (`atomic_intent`, `atomic_memory`, `atomic_sync`, `atomic_workspace`, `atomic_op`, `atomic_git_bridge`) | `omo-atomic` skill and tool surface | `omo-atomic` guide and bundled CLI |
 | Rewind | `/rewind` command; pre-op markers around `lsp_rename` and ast-grep rewrites | `/rewind` command; the same markers | No `/rewind` and no markers; `atomic_op` only |
 | Vault context | Once per turn through the messages transform | A hidden `omo-atomic:vault-context` message on each user prompt; the system prompt is left as is, and an `omo-atomic` block an older build wrote there is removed | Byte-bounded pointer on `UserPromptSubmit` (at most 4096 bytes) |
 | Recording | OpenCode hook protocol | Pi hook protocol (multi-session isolated per session, bounded `tool_input`/`tool_output` up to 8192 chars) | Codex hook protocol (including trusted `SessionEnd` and explicit `recording.owner: "omo"` interactive opt-in when native hooks are absent) |
@@ -133,7 +134,7 @@ With `atomic.isolation.enabled` (default `true` once Atomic is active), an isola
 
 A sandbox's work only reaches the lead's view through an explicit promotion, and promotion is hard-gated:
 
-1. The lead starts an intent and assigns it before launching members (`atomic_intent new`, then `start`).
+1. The lead starts an intent and assigns it before launching members (`atomic_intent new`, then `start`). For ad-hoc writing task delegations in OpenCode (`task` or background tasks), if no intent is assigned yet, OmO automatically kicks off a lightweight session intent when available while preserving explicit user-created intents.
 2. The member works in its sandbox. Its turns are recorded there, and its intent gains a `::file-ref{path=...}` for each file it touched.
 3. The member session settles: the recorder drains, the sandbox is clean, and the lifecycle run ends.
 4. A **different identity** writes a review intent with `atomic intent new '<title>' --review <work-id>`, marks it done, and attests it. The reviewer has to be a separate signing identity; the same DID can't review its own work.
