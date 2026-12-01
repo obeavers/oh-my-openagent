@@ -88,8 +88,7 @@ export async function executeAtomicOperation(runtime: OperationRuntime, request:
       input.operation === "submit_review" &&
       "ready" in runtime
     ) {
-      const submittedId =
-        "intent_id" in input && typeof input.intent_id === "string" ? input.intent_id : currentIntent
+      const submittedId = "intent_id" in input && typeof input.intent_id === "string" ? input.intent_id : currentIntent
       if (submittedId !== undefined) {
         await createRuntimeAtomicDistillation(runtime as ActiveAtomicRuntime).onIntentSubmitted(submittedId, sessionID)
       }

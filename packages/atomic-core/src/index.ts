@@ -106,12 +106,7 @@ export {
   resolveAtomicRecordingOwner,
 } from "./recording-session"
 export { OMO_ATOMIC_SKILL_PATH } from "./skill"
-export {
-  summarizeTriageReview,
-  triageBlocker,
-  type AtomicPromotionResult,
-  type AtomicTriageSummary,
-} from "./promotion"
+export type { AtomicPromotionResult, AtomicTriageSummary } from "./promotion"
 export { hasCustomAtomicShapes } from "./publication-policy"
 export { createAtomicWorkspaceService, type AtomicWorkspaceOptions, type AtomicWorkspaceService } from "./workspace"
 export { configuredSandboxHandoff, type AtomicWorkspaceHandoffRequest } from "./workspace-sandbox-handoff"

@@ -75,6 +75,16 @@ describe("OpenCode atomic_distill", () => {
             attested.push(input.id)
             return { conforms: true, violations: [] }
           },
+          async vaultSync() {
+            return { synced: true, files_scanned: 0, records_indexed: 0, errors: [] } as unknown as Awaited<
+              ReturnType<Parameters<typeof createOpenCodeAtomicDistillation>[0]["client"]["vaultSync"]>
+            >
+          },
+          async memoryShow() {
+            return { id: "01m8ftn3zh35e1evsx9qj5jkzm" } as unknown as Awaited<
+              ReturnType<Parameters<typeof createOpenCodeAtomicDistillation>[0]["client"]["memoryShow"]>
+            >
+          },
         },
       })
 

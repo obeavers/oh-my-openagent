@@ -73,7 +73,7 @@ export function summarizeDistillationPlan(plan: DistillationPlan) {
 }
 
 export type OpenCodeAtomicDistillationOptions = {
-  readonly client: Pick<AtomicClient, "memoryNew" | "memoryAttest">
+  readonly client: Pick<AtomicClient, "memoryNew" | "memoryAttest" | "vaultSync" | "memoryShow">
   readonly cwd: string
   readonly repository: string
   readonly env?: Readonly<Record<string, string | undefined>>
