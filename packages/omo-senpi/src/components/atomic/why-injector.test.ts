@@ -119,4 +119,76 @@ describe("Atomic why injector multi-session teardown", () => {
     // then
     expect(res.every((entry) => entry === undefined)).toBe(true)
   })
+
+  test("#given a file read before an edit #when the edit runs #then the warmed why card is reused without a second blame call", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    let blameCalls = 0
+    registerSenpiWhyInjector(pi, {
+      cwd: CWD,
+      repository: CWD,
+      timeoutMs: 1000,
+      vaultBudget: 0,
+      warn: () => {},
+      client: {
+        blame: async () => {
+          blameCalls += 1
+          return [
+            {
+              hash: sampleChange.hash,
+              author: "QA",
+              date: "2026-11-29",
+              line: 1,
+              reportedLine: 1,
+              text: "fixture",
+            },
+          ]
+        },
+        change: async () => sampleChange,
+        provenanceTrace: async () => {
+          throw new Error("Expected no graph for this change")
+        },
+        intentShow: async () => {
+          throw new Error("Expected no linked intent for this change")
+        },
+        queryEntities: async () => [],
+        queryNeighbors: async () => ({ nodes: [], edges: [] }),
+        vaultContext: async () => {
+          throw new Error("Expected vault context to remain off")
+        },
+      },
+    })
+
+    // when
+    await pi.dispatch(
+      "tool_call",
+      { toolName: "read", toolCallId: "tc-read", input: { path: "src/warm.ts" } },
+      sessionCtx("sess-warm"),
+    )
+    const readRes = await pi.dispatch(
+      "tool_result",
+      { toolCallId: "tc-read", content: [{ type: "text", text: "contents" }] },
+      sessionCtx("sess-warm"),
+    )
+    await pi.dispatch(
+      "tool_call",
+      { toolName: "edit", toolCallId: "tc-edit", input: { path: "src/warm.ts" } },
+      sessionCtx("sess-warm"),
+    )
+    const editRes = await pi.dispatch(
+      "tool_result",
+      { toolCallId: "tc-edit", content: [{ type: "text", text: "ok-edit" }] },
+      sessionCtx("sess-warm"),
+    )
+
+    // then
+    expect(blameCalls).toBe(1)
+    expect(readRes.every((entry) => entry === undefined)).toBe(true)
+    const injected = editRes.find(
+      (entry): entry is { content: Array<{ type: string; text: string }> } =>
+        typeof entry === "object" && entry !== null && "content" in entry,
+    )
+    expect(injected?.content[0]?.text).toContain(sampleChange.hash.slice(0, 8))
+    expect(injected?.content[1]?.text).toBe("ok-edit")
+  })
 })
