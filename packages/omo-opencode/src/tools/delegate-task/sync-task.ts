@@ -1,3 +1,4 @@
+import { settleTaskWorkspace } from "../../features/atomic/workspace-recording"
 import { handedBackSyncSessions, subagentSessions } from "../../features/claude-code-session-state"
 import { getTaskToastManager } from "../../features/task-toast-manager"
 import type { ModelFallbackInfo } from "../../features/task-toast-manager/types"
@@ -30,6 +31,7 @@ export async function executeSyncTask(
   const toastManager = getTaskToastManager()
   let taskId: string | undefined
   let syncSessionID: string | undefined
+  let syncCompleted = false
   let spawnReservation: Awaited<ReturnType<ExecutorContext["manager"]["reserveSubagentSpawn"]>> | undefined
   let concurrencyAcquired = false
   const concurrencyModel =
@@ -94,6 +96,7 @@ export async function executeSyncTask(
       currentSessionID: string,
       currentModel: DelegatedModelConfig | undefined,
       spawnDepth: number,
+      workspaceId?: string,
     ): Promise<void> => {
       await publishSyncTaskMetadata({
         args,
@@ -103,6 +106,7 @@ export async function executeSyncTask(
         parentContext,
         agentToUse,
         spawnDepth,
+        workspaceId,
       })
     }
 
@@ -123,7 +127,7 @@ export async function executeSyncTask(
         modelInfo,
       })
     }
-    await publishSyncMetadata(sessionID, categoryModel, spawnContext.childDepth)
+    await publishSyncMetadata(sessionID, categoryModel, spawnContext.childDepth, createSessionResult.workspaceId)
 
     const setSyncSessionID = (currentSessionID: string): void => {
       syncSessionID = currentSessionID
@@ -137,7 +141,11 @@ export async function executeSyncTask(
       return await runSyncTaskLoop({
         atomic,
         defaultDirectory: directory,
+        ...(createSessionResult.workspaceId && { workspaceId: createSessionResult.workspaceId }),
         ...(createSessionResult.discard && { discardWorkspace: createSessionResult.discard }),
+        onCompleted: () => {
+          syncCompleted = true
+        },
         args,
         ctx,
         executorCtx: {
@@ -191,10 +199,11 @@ export async function executeSyncTask(
       // session.idle), so handedBackSyncSessions is the signal the enforcer keys on;
       // the abort still cancels the child's opencode-side background jobs.
       if (typeof client?.session?.abort === "function") {
-        void client.session.abort({ path: { id: syncSessionID } }).catch((error: unknown) => {
+        await client.session.abort({ path: { id: syncSessionID } }).catch((error: unknown) => {
           log(`[task] Failed to abort completed sync session:`, error)
         })
       }
+      await settleTaskWorkspace(syncSessionID, syncCompleted ? "completed" : "error")
       scheduleSyncSessionDeletion(client, syncSessionID, taskCleanupDelayMs)
     }
     if (concurrencyAcquired && typeof manager?.releaseSyncSubagentConcurrency === "function") {

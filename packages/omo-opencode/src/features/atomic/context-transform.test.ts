@@ -155,3 +155,27 @@ test("#given a synthetic latest prompt #when OpenCode transforms the history #th
     "prt_msg_internal",
   ])
 })
+
+test("#given a multi-step turn with fresh output.messages #when OpenCode transforms the same user message again #then cached Atomic context is re-injected once without re-fetching", async () => {
+  // given
+  const { transform, requests } = setup()
+  const stepOne = { messages: [message("msg_real", false)] }
+  const stepTwo = { messages: [message("msg_real", false)] }
+
+  // when
+  await transform({}, stepOne)
+  await transform({}, stepTwo)
+  await transform({}, stepTwo)
+
+  // then
+  expect(requests).toHaveLength(1)
+  expect(stepOne.messages.flatMap(({ parts }) => parts.map(({ id }) => id))).toEqual([
+    "prt_synthetic_atomic_ses_context",
+    "prt_msg_real",
+  ])
+  expect(stepTwo.messages.flatMap(({ parts }) => parts.map(({ id }) => id))).toEqual([
+    "prt_synthetic_atomic_ses_context",
+    "prt_msg_real",
+  ])
+  expect(atomicText(stepTwo)).toEqual(atomicText(stepOne))
+})

@@ -6,6 +6,7 @@ export interface BackgroundTaskNotificationTask {
   id: string
   description: string
   status: BackgroundTaskStatus
+  atomicWorkspaceId?: string
   error?: string
   attempts?: BackgroundTaskAttempt[]
 }
@@ -49,7 +50,8 @@ function formatAttemptTimeline(task: BackgroundTaskNotificationTask): string {
 }
 
 function formatTaskSummaryLine(task: BackgroundTaskNotificationTask): string {
-  const baseLine = `- \`${task.id}\`: ${task.description || task.id}`
+  const workspaceSuffix = task.atomicWorkspaceId ? ` (workspace: \`${task.atomicWorkspaceId}\`)` : ""
+  const baseLine = `- \`${task.id}\`: ${task.description || task.id}${workspaceSuffix}`
   const statusSuffix =
     task.status === "completed" ? "" : ` [${task.status.toUpperCase()}]${task.error ? ` - ${task.error}` : ""}`
   const timeline = formatAttemptTimeline(task)
@@ -68,6 +70,7 @@ export function buildBackgroundTaskNotificationText(input: {
   const { task, duration, statusText, allComplete, remainingCount, completedTasks } = input
 
   const safeDescription = (t: BackgroundTaskNotificationTask): string => t.description || t.id
+  const workspaceInfo = task.atomicWorkspaceId ? `\n**Workspace ID:** \`${task.atomicWorkspaceId}\`` : ""
   const errorInfo = task.error ? `\n**Error:** ${task.error}` : ""
 
   if (allComplete) {
@@ -113,7 +116,7 @@ ${resultCollectionInstruction}${hasFailures ? `\n\n**ACTION REQUIRED:** ${failed
 ${header}
 **ID:** \`${task.id}\`
 **Description:** ${safeDescription(task)}
-**Duration:** ${duration}${errorInfo}
+**Duration:** ${duration}${workspaceInfo}${errorInfo}
 
 **${remainingCount} task${remainingCount === 1 ? "" : "s"} still in progress.** You WILL be notified when ALL complete.
 ${isFailure ? "**ACTION REQUIRED:** This task failed. Check the error and decide whether to retry, cancel remaining tasks, or continue." : "Do NOT poll - continue productive work."}

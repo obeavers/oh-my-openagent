@@ -11,6 +11,7 @@ export async function publishSyncTaskMetadata(input: {
   readonly parentContext: ParentContext
   readonly agentToUse: string
   readonly spawnDepth: number
+  readonly workspaceId?: string
 }): Promise<void> {
   await publishToolMetadata(input.ctx, {
     title: input.args.description,
@@ -26,6 +27,7 @@ export async function publishSyncTaskMetadata(input: {
       run_in_background: input.args.run_in_background,
       taskId: input.currentSessionID,
       sessionId: input.currentSessionID,
+      ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
       sync: true,
       spawnDepth: input.spawnDepth,
       command: input.args.command,

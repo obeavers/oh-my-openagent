@@ -22,7 +22,7 @@ export function createAtomicContextTransform(
     "experimental.chat.messages.transform"
   ]
   const pending = new Map<string, { readonly id: string; readonly time: number; readonly abort: AbortController }>()
-  const latest = new Map<string, { readonly id: string; readonly time: number }>()
+  const latest = new Map<string, { readonly id: string; readonly time: number; readonly content?: string }>()
   const warned = new Map<string, Set<string>>()
 
   const transform: Transform = async (input, output) => {
@@ -38,7 +38,20 @@ export function createAtomicContextTransform(
     if (part?.type !== "text" || !part.text.trim()) return
 
     const previous = latest.get(sessionID)
-    if (previous?.id === id || (previous !== undefined && previous.time > time)) return
+    if (previous?.id === id) {
+      const syntheticId = `prt_synthetic_atomic_${sessionID}`
+      if (previous.content !== undefined && !message.parts.some((existing) => existing.id === syntheticId)) {
+        collector.register(sessionID, {
+          source: "atomic",
+          id: "vault-context",
+          priority: "normal",
+          content: previous.content,
+        })
+        await consume?.(input, output)
+      }
+      return
+    }
+    if (previous !== undefined && previous.time > time) return
     const inFlight = pending.get(sessionID)
     if (inFlight?.id === id || (inFlight !== undefined && inFlight.time > time)) return
     inFlight?.abort.abort()
@@ -62,13 +75,17 @@ export function createAtomicContextTransform(
       })
       if (signal.aborted || pending.get(sessionID) !== entry) return
       // Only a completed fetch settles the prompt, so a transient failure retries on the next transform.
-      latest.set(sessionID, { id, time })
-      if (reference === undefined) return
+      if (reference === undefined) {
+        latest.set(sessionID, { id, time })
+        return
+      }
+      const content = formatAtomicContextReference(reference)
+      latest.set(sessionID, { id, time, content })
       collector.register(sessionID, {
         source: "atomic",
         id: "vault-context",
         priority: "normal",
-        content: formatAtomicContextReference(reference),
+        content,
       })
       await consume?.(input, output)
     } catch (error) {

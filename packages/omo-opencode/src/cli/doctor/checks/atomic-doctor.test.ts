@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createAtomicClient, type AtomicProbe, type AtomicSpawnRequest } from "@oh-my-opencode/atomic-core"
+import { brokerPaths, type BrokerPaths } from "@oh-my-opencode/atomic-broker"
+import {
+  atomicEnvironment,
+  createAtomicClient,
+  type AtomicProbe,
+  type AtomicSpawnRequest,
+} from "@oh-my-opencode/atomic-core"
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { checkAtomic } from "./atomic"
 import { atomicBrokerDetails } from "./atomic-broker"
@@ -275,7 +281,10 @@ describe("Atomic doctor", () => {
     expect(result.issues.find((issue) => issue.title === "identity_missing")?.description).toContain(
       "atomic identity new",
     )
-    expect(result.issues.find((issue) => issue.title === "stale_index")?.description).toContain("atomic query reindex")
+    const staleDescription = result.issues.find((issue) => issue.title === "stale_index")?.description ?? ""
+    expect(staleDescription).toContain("atomic query reindex")
+    expect(staleDescription).toContain("stale marker")
+    expect(staleDescription).not.toContain("paused")
   })
 
   test("#given Codex recording owner explicitly set to omo without native hooks #when checkCodexAtomic runs #then recording_owner_unknown is not raised", async () => {
@@ -292,5 +301,110 @@ describe("Atomic doctor", () => {
     // then
     expect(result.issues.map((issue) => issue.title)).not.toContain("recording_owner_unknown")
     expect(result.details).toContain("Recording owner: omo (explicit opt-in)")
+  })
+
+  test("#given custom isolation.sandbox_root #when atomicBrokerDetails resolves broker paths #then sandboxRoot is forwarded to brokerPaths", async () => {
+    // given
+    const directory = await workspace()
+    const customSandboxRoot = await workspace()
+    await Bun.write(join(directory, ".atomic", "config.toml"), "")
+    let inspectedPaths: BrokerPaths | undefined
+    const settings = OmoAtomicSettingsSchema.parse({
+      enabled: true,
+      isolation: { sandbox_root: customSandboxRoot },
+    })
+    const offline = async (paths: BrokerPaths) => {
+      inspectedPaths = paths
+      return {
+        running: false as const,
+        corrupt: false,
+        queued: 0,
+        inFlight: 0,
+        parked: 0,
+        abandoned: 0,
+        uncertain: [],
+        retained: [],
+        queue: { items: [], leadUpdates: [] },
+      }
+    }
+
+    // when
+    await atomicBrokerDetails(
+      directory,
+      settings,
+      offline,
+      async () => ({ requested: "cli" as const, active: "cli" as const }),
+      "linux",
+    )
+
+    // then
+    const environment = atomicEnvironment(process.env)
+    if (process.env.OMO_ATOMIC_BROKER_DIR) environment.OMO_ATOMIC_BROKER_DIR = process.env.OMO_ATOMIC_BROKER_DIR
+    const expectedWithSandbox = await brokerPaths({
+      repository: directory,
+      binaryPath: settings.binary_path,
+      environment,
+      sandboxRoot: customSandboxRoot,
+    })
+    const defaultWithoutSandbox = await brokerPaths({
+      repository: directory,
+      binaryPath: settings.binary_path,
+      environment,
+    })
+    expect(inspectedPaths?.key).toBe(expectedWithSandbox.key)
+    expect(inspectedPaths?.key).not.toBe(defaultWithoutSandbox.key)
+  })
+
+  test("#given a stale Atomic index #when checkAtomic runs #then stale_index explains injection continues with a stale marker", async () => {
+    // given
+    const directory = await workspace()
+    await Bun.write(join(directory, ".atomic", "config.toml"), "")
+    const client = createAtomicClient({
+      executable: join(directory, "atomic"),
+      version,
+      environment: {},
+      spawn: async ({ args }) => {
+        if (args[0] === "status") {
+          return {
+            kind: "exited",
+            exitCode: 0,
+            stdout: JSON.stringify({
+              schema_version: 1,
+              repository_root: directory,
+              view: "dev",
+              state: "A".repeat(52),
+              clean: true,
+              needs_reindex: true,
+              stale_index_count: 1,
+              entries: [],
+            }),
+            stderr: "",
+          }
+        }
+        return { kind: "exited", exitCode: 1, stdout: "", stderr: "" }
+      },
+    })
+    const probe = async (): Promise<Extract<AtomicProbe, { kind: "ready" }>> => ({
+      kind: "ready",
+      client,
+      executable: client.executable,
+      version,
+      compatibility: client.compatibility,
+      repositoryRoot: directory,
+      currentView: "dev",
+      identity: "present",
+      capabilities: { mutations: true, recording: true },
+      hookInstalledAgents: [],
+    })
+
+    // when
+    const result = await checkAtomic({ cwd: directory, policy: policy({}), probe })
+
+    // then
+    const staleIssue = result.issues.find((issue) => issue.title === "stale_index")
+    expect(staleIssue).toBeDefined()
+    expect(staleIssue?.description).toContain("stale marker")
+    expect(staleIssue?.description).toContain("atomic query reindex")
+    expect(staleIssue?.description).not.toContain("paused")
   })
 })

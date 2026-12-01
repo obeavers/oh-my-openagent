@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto"
+import { homedir } from "node:os"
 import { resolve } from "node:path"
-import { AtomicError, type AtomicWorkspaceDescriptor, type AtomicWorkspaceService } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicError,
+  createAtomicRecordingGuard,
+  type AtomicWorkspaceDescriptor,
+  type AtomicWorkspaceService,
+} from "@oh-my-opencode/atomic-core"
 import type { PluginContext } from "../../../plugin/types"
 import { log } from "../../../shared/logger"
 import type { ActiveAtomicRuntime } from "../../atomic/runtime"
@@ -172,5 +178,27 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     return service.finishRun({ runId, sessionId: leadSessionId, workspaces })
   }
 
-  return { startTeam, attach, stop, settleCompleted, finishTeamRun, service: runtime.workspaceService }
+  async function list(leadSessionId: string): Promise<AtomicWorkspaceDescriptor[]> {
+    const guard = await createAtomicRecordingGuard({
+      client: runtime.ready.client,
+      home: homedir(),
+      repository: runtime.ready.repositoryRoot,
+      sandboxRoot: runtime.settings.isolation.sandbox_root,
+    })
+    const owned: AtomicWorkspaceDescriptor[] = []
+    for (const id of await guard.store.ids()) {
+      try {
+        const descriptor = await guard.store.load(id)
+        if (leadOwnsWorkspace(descriptor, leadSessionId)) owned.push(descriptor)
+      } catch (error) {
+        log("[atomic] Skipping unreadable workspace descriptor during list", {
+          workspaceId: id,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    return owned
+  }
+
+  return { startTeam, attach, stop, settleCompleted, finishTeamRun, list, service: runtime.workspaceService }
 }

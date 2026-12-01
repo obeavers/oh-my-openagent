@@ -21,9 +21,9 @@ export function createAtomicWorkspaceTool(options: {
   const { runtime, atomic, config, background } = options
   return tool({
     description:
-      "Inspect, promote, clean up, finalize a run view (finish_run), or open a remediation workspace (remediate) for an owned Atomic workspace.",
+      "List, inspect, promote, clean up, finalize a run view (finish_run), or open a remediation workspace (remediate) for owned Atomic workspaces.",
     args: {
-      operation: tool.schema.enum(["inspect", "promote", "cleanup", "finish_run", "remediate"]),
+      operation: tool.schema.enum(["list", "inspect", "promote", "cleanup", "finish_run", "remediate"]),
       workspace_id: tool.schema.string().regex(workspaceIdPattern).optional(),
       run_id: tool.schema.string().regex(runIdPattern).optional(),
       workspace_ids: tool.schema.array(tool.schema.string().regex(workspaceIdPattern)).optional(),
@@ -33,6 +33,19 @@ export function createAtomicWorkspaceTool(options: {
       try {
         const scope = await runtime.scope(ctx.directory, ctx.abort)
         const service = await atomic.service()
+
+        if (operation === "list") {
+          if (runId !== undefined && !runIdPattern.test(runId)) {
+            throw new AtomicError("invalid_input", {
+              operation: "list",
+              sideEffectsPossible: false,
+              message: "list run_id must be a valid Atomic run identifier.",
+            })
+          }
+          const owned = await atomic.list(ctx.sessionID)
+          const workspaces = runId === undefined ? owned : owned.filter((entry) => entry.run_id === runId)
+          return JSON.stringify({ workspaces })
+        }
 
         if (operation === "finish_run") {
           return await executeFinishRun({ runId, workspaceIds, scope, service, config, ctx })
@@ -46,14 +59,24 @@ export function createAtomicWorkspaceTool(options: {
           throw new AtomicError("invalid_input", { operation, sideEffectsPossible: false })
         }
         const workspace = await service.load(id)
+        if (!leadOwnsWorkspace(workspace, ctx.sessionID)) {
+          throw new AtomicError("unauthorized", {
+            operation,
+            sideEffectsPossible: false,
+            message:
+              operation === "inspect"
+                ? "Only the workspace's lead session can inspect it."
+                : "Only the workspace's lead session can mutate it from canonical.",
+          })
+        }
         if (operation === "inspect")
           return JSON.stringify({
             ...workspace,
-            ...(workspace.run_id && leadOwnsWorkspace(workspace, ctx.sessionID) && runtime.backend.inspectRunChild
+            ...(workspace.run_id && runtime.backend.inspectRunChild
               ? { mergeQueue: await runtime.backend.inspectRunChild(id) }
               : {}),
           })
-        if (scope.workspace || !leadOwnsWorkspace(workspace, ctx.sessionID)) {
+        if (scope.workspace) {
           throw new AtomicError("unauthorized", {
             operation,
             sideEffectsPossible: false,

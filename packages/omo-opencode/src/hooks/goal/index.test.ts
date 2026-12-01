@@ -80,4 +80,40 @@ describe("createGoalHook", () => {
 
     expect(hook.getGoal("s1")?.status).toBe("active")
   })
+
+  test("#given kickoffIntent option #when setGoal starts a goal #then kickoffIntent runs and persists intent_id without clobbering replaced goals", async () => {
+    // given
+    const ctx = makePluginInput()
+    const calls: Array<{ sessionID: string; title: string }> = []
+    let resolveFirst: ((value: string | undefined) => void) | undefined
+    const hook = createGoalHook(ctx, {
+      projectDir: ctx.directory,
+      kickoffIntent: (sessionID, title) => {
+        calls.push({ sessionID, title })
+        if (title === "First goal") {
+          return new Promise<string | undefined>((resolve) => {
+            resolveFirst = resolve
+          })
+        }
+        return Promise.resolve("urn:atomic:intent:01SECOND")
+      },
+    })
+
+    // when
+    hook.setGoal("s1", "First goal")
+    hook.setGoal("s1", "Second goal")
+    await Promise.resolve()
+    await Promise.resolve()
+    resolveFirst?.("urn:atomic:intent:01FIRST")
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // then
+    expect(calls).toEqual([
+      { sessionID: "s1", title: "First goal" },
+      { sessionID: "s1", title: "Second goal" },
+    ])
+    expect(hook.getGoal("s1")?.objective).toBe("Second goal")
+    expect(hook.getGoal("s1")?.intent_id).toBe("urn:atomic:intent:01SECOND")
+  })
 })

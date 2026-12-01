@@ -117,7 +117,7 @@ export async function executeFinishRun(input: {
     metadata: { operation: "finish_run", run_id: runId },
   })
   const outcome = await runWithTeamLock(config, ctx.sessionID, { runId }, () =>
-    service.finishRun({ runId, sessionId: ctx.sessionID, workspaces: resolvedWorkspaces }),
+    service.finishRun({ runId, sessionId: ctx.sessionID, workspaces: resolvedWorkspaces, explicit: true }),
   )
   return JSON.stringify({ run_id: runId, workspaces: resolvedWorkspaces, outcome })
 }

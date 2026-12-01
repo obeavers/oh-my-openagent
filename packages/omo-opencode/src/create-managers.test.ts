@@ -363,4 +363,33 @@ describe("createManagers", () => {
     expect(tuiMirrorConstructedInputs).toHaveLength(0)
     expect(tuiMirrorStartCount).toBe(0)
   })
+
+  it("#given team mode and Atomic dispose callback #when process cleanup runs #then cleanupTeamModeRuns completes before onAtomicDispose", async () => {
+    // given
+    const events: string[] = []
+    const deps = createDeps()
+    deps.cleanupSessionTeamRunsFn = (async () => {
+      events.push("team-cleanup:start")
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      events.push("team-cleanup:end")
+      return { cleanedTeamRunIds: [], removedLayoutTeamRunIds: [], errors: [] }
+    }) as CleanupSessionTeamRunsFn
+    createManagers({
+      ctx: createContext("/tmp/project"),
+      pluginConfig: OhMyOpenCodeConfigSchema.parse({ team_mode: { enabled: true } }),
+      tmuxConfig: createTmuxConfig(false),
+      modelCacheState: createModelCacheState(),
+      backgroundNotificationHookEnabled: false,
+      onAtomicDispose: async () => {
+        events.push("atomic-dispose")
+      },
+      deps,
+    })
+
+    // when
+    await registeredCleanupManagers[0]?.shutdown()
+
+    // then
+    expect(events).toEqual(["team-cleanup:start", "team-cleanup:end", "atomic-dispose"])
+  })
 })

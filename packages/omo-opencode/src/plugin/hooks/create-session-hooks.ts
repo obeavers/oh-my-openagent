@@ -171,6 +171,7 @@ export function createSessionHooks(args: {
             autoStart: pluginConfig.goal?.auto_start ?? false,
             ultrawork: pluginConfig.default_mode?.ultrawork ?? false,
             getSessionExists: async (sessionId) => await sessionExists(sessionId),
+            ...(args.kickoffIntent ? { kickoffIntent: args.kickoffIntent } : {}),
           }),
         )
       : null

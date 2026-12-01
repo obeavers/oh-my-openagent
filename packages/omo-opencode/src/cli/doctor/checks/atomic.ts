@@ -154,7 +154,8 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
   if (status?.needs_reindex)
     issues.push({
       title: "stale_index",
-      description: "Vault context injection is paused until the index is current. Run `atomic query reindex`.",
+      description:
+        "The vault index is stale; vault context injection continues with a stale marker until reindexed. Run `atomic query reindex`.",
       severity: "warning",
     })
   if (!broker.healthy)

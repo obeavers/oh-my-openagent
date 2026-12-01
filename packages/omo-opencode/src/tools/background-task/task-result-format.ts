@@ -30,6 +30,7 @@ export async function formatTaskResult(task: BackgroundTask, client: BackgroundO
     return `Error fetching messages: ${errorMessage}`
   }
 
+  const workspaceLine = task.atomicWorkspaceId ? `\nWorkspace ID: ${task.atomicWorkspaceId}` : ""
   const messages = extractMessages(messagesResult)
   if (!Array.isArray(messages) || messages.length === 0) {
     return `Task Result
@@ -37,7 +38,7 @@ export async function formatTaskResult(task: BackgroundTask, client: BackgroundO
 Task ID: ${task.id}
 Description: ${task.description}
 Duration: ${formatDuration(task.startedAt ?? new Date(), task.completedAt)}
-Session ID: ${task.sessionId}
+Session ID: ${task.sessionId}${workspaceLine}
 
 ---
 
@@ -51,7 +52,7 @@ Session ID: ${task.sessionId}
 Task ID: ${task.id}
 Description: ${task.description}
 Duration: ${formatDuration(task.startedAt ?? new Date(), task.completedAt)}
-Session ID: ${task.sessionId}
+Session ID: ${task.sessionId}${workspaceLine}
 
 ---
 
@@ -74,7 +75,7 @@ Session ID: ${task.sessionId}
 Task ID: ${task.id}
 Description: ${task.description}
 Duration: ${formatDuration(task.startedAt ?? new Date(), task.completedAt)}
-Session ID: ${task.sessionId}
+Session ID: ${task.sessionId}${workspaceLine}
 
 ---
 
@@ -89,7 +90,7 @@ Session error: ${sessionError}`
 Task ID: ${task.id}
 Description: ${task.description}
 Duration: ${duration}
-Session ID: ${task.sessionId}
+Session ID: ${task.sessionId}${workspaceLine}
 
 ---
 
@@ -134,7 +135,7 @@ To retrieve the complete output, re-call this tool with:
 Task ID: ${task.id}
 Description: ${task.description}
 Duration: ${duration}
-Session ID: ${task.sessionId}
+Session ID: ${task.sessionId}${workspaceLine}
 
 ---
 

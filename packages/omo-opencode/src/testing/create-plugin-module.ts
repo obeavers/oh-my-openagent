@@ -11,7 +11,6 @@ import { createManagers } from "../create-managers"
 import { createRuntimeTmuxConfig, isTmuxIntegrationEnabled } from "../create-runtime-tmux-config"
 import { createTools } from "../create-tools"
 import { createRuntimeSkillSourceServer, selectRuntimeSecuritySkills } from "../features/opencode-runtime-skills"
-import { registerManagerForCleanup, unregisterManagerForCleanup } from "../features/background-agent/process-cleanup"
 import { collectDisabledSkillAliases } from "../plugin/skill-context"
 import { initializeOpenClaw } from "../openclaw"
 import { createPluginDispose } from "../plugin-dispose"
@@ -344,6 +343,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
       backgroundNotificationHookEnabled: isHookEnabled("background-notification"),
       runtimeSkillSourceUrl: runtimeSkillSource?.url,
       ...(activeAtomic ? { atomicRuntime: activeAtomic } : {}),
+      ...(atomicHooks === undefined ? {} : { onAtomicDispose: atomicHooks.dispose }),
     })
 
     const toolsResult = await deps.createTools({
@@ -387,9 +387,6 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
       ...(atomicHooks === undefined ? {} : { atomicHooks }),
       ...(atomicWhy === undefined ? {} : { atomicWhy }),
     })
-    const atomicCleanup = atomicHooks === undefined ? undefined : { shutdown: atomicHooks.dispose }
-    if (atomicCleanup !== undefined) registerManagerForCleanup(atomicCleanup)
-
     const dispose = createPluginDispose({
       backgroundManager: managers.backgroundManager,
       skillMcpManager: managers.skillMcpManager,
@@ -420,16 +417,8 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
 
       dispose: async (): Promise<void> => {
         runtimeSkillSource?.stop()
-        if (atomicCleanup === undefined) {
-          await dispose()
-          return
-        }
-        try {
-          await dispose()
-          await atomicCleanup.shutdown()
-        } finally {
-          unregisterManagerForCleanup(atomicCleanup)
-        }
+        await dispose()
+        await atomicHooks?.dispose()
       },
     }
 

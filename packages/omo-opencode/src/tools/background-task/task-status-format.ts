@@ -62,7 +62,7 @@ ${truncated}
 | Agent | ${task.agent} |
 | Status | **${task.status}** |
 | ${durationLabel} | ${duration} |
-| Session ID | \`${task.sessionId}\` |${progressSection}
+| Session ID | \`${task.sessionId}\` |${task.atomicWorkspaceId ? `\n| Workspace ID | \`${task.atomicWorkspaceId}\` |` : ""}${progressSection}
 ${statusNote}
 ## Original Prompt
 

@@ -21,7 +21,12 @@ import { createAtomicContextTransform } from "./context-transform"
 import { rewindAtomicSession } from "./operation-call"
 import { createOpenCodeRecordingFiles } from "./recording-files"
 import type { ActiveAtomicRuntime } from "./runtime"
-import { bindWorkspaceRecording, closeWorkspaceRecording, takeWorkspaceBootstrap } from "./workspace-recording"
+import {
+  bindWorkspaceRecording,
+  closeWorkspaceRecording,
+  takeWorkspaceBootstrap,
+  trackWorkspaceBinding,
+} from "./workspace-recording"
 
 type NativeEvent = Parameters<NonNullable<Hooks["event"]>>[0]["event"]
 type Turn = {
@@ -107,6 +112,7 @@ export function createOpenCodeAtomicHooks(options: {
             .then((response) => response.data)
             .catch(() => undefined)
         : Promise.resolve({ directory: observedDirectory, parentID: observedParent })
+    let sessionRef: Session | undefined
     const directory = info.then((value) => value?.directory)
     const binding =
       recording === undefined
@@ -145,7 +151,11 @@ export function createOpenCodeAtomicHooks(options: {
                   })
                   return undefined
                 }
-                const lane = bindWorkspaceRecording(runtime, session, scope.workspace)
+                const lane = bindWorkspaceRecording(runtime, session, scope.workspace, {
+                  flushQueue: async () => {
+                    await sessionRef?.queue.catch(() => undefined)
+                  },
+                })
                 log("[atomic] Sandbox recording binding", {
                   sessionId,
                   workspaceId: scope.workspace.workspace_id,
@@ -192,7 +202,9 @@ export function createOpenCodeAtomicHooks(options: {
       edited: createAtomicEditedFiles(),
       queue: Promise.resolve(),
     }
+    sessionRef = session
     sessions.set(sessionId, session)
+    if (binding !== undefined) trackWorkspaceBinding(sessionId, binding)
     // A slow or failed lookup is not cached: the next hook for this session binds again.
     function forget() {
       if (sessions.get(sessionId) === session) sessions.delete(sessionId)

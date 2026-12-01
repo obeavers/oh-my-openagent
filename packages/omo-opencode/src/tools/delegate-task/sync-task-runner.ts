@@ -15,7 +15,9 @@ type SyncTaskRunnerInput = {
   readonly atomic?: Parameters<SyncTaskDeps["createSyncSession"]>[1]["atomic"]
   /** The parent's checkout; a retry admits its child from here, never from the superseded sandbox. */
   readonly defaultDirectory: string
+  readonly workspaceId?: string
   readonly discardWorkspace?: () => Promise<void>
+  readonly onCompleted?: () => void
   readonly args: DelegateTaskArgs
   readonly ctx: ToolContextWithMetadata
   readonly executorCtx: ExecutorContext
@@ -37,6 +39,7 @@ type SyncTaskRunnerInput = {
     currentSessionID: string,
     currentModel: DelegatedModelConfig | undefined,
     spawnDepth: number,
+    workspaceId?: string,
   ) => Promise<void>
   readonly cleanupRetrySession: (currentSessionID: string) => void
   readonly setSyncSessionID: (currentSessionID: string) => void
@@ -106,6 +109,7 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
         }
       : undefined
   let activeSessionID = input.sessionID
+  let activeWorkspaceId = input.workspaceId
   let discardWorkspace = input.discardWorkspace
 
   while (true) {
@@ -170,8 +174,10 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
           deliverableTag,
         })
         if (recoveredResult.ok) {
+          input.onCompleted?.()
           return buildRecoveredSyncTaskCompletion({
             activeSessionID,
+            workspaceId: activeWorkspaceId,
             agentToUse,
             args,
             effectiveCategoryModel,
@@ -207,6 +213,7 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
       }
 
       activeSessionID = retrySessionResult.sessionID
+      activeWorkspaceId = retrySessionResult.workspaceId
       directory = retrySessionResult.parentDirectory
       discardWorkspace = retrySessionResult.discard
       setSyncSessionID(activeSessionID)
@@ -220,7 +227,7 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
         toastManager,
         modelInfo,
       })
-      await publishSyncMetadata(activeSessionID, effectiveCategoryModel, spawnDepth)
+      await publishSyncMetadata(activeSessionID, effectiveCategoryModel, spawnDepth, activeWorkspaceId)
       continue
     }
 
@@ -229,10 +236,12 @@ export async function runSyncTaskLoop(input: SyncTaskRunnerInput): Promise<strin
       return result.error
     }
 
-    await publishSyncMetadata(activeSessionID, effectiveCategoryModel, spawnDepth)
+    await publishSyncMetadata(activeSessionID, effectiveCategoryModel, spawnDepth, activeWorkspaceId)
+    input.onCompleted?.()
 
     return buildSyncTaskCompletion({
       activeSessionID,
+      workspaceId: activeWorkspaceId,
       agentToUse,
       args,
       effectiveCategoryModel,
