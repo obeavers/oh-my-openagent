@@ -12,6 +12,7 @@ import {
   replayCli,
   statusReply,
   temporaryRoot,
+  vaultContextReply,
 } from "../__fixtures__/transport-replay"
 import { selectAtomicTransport } from "./select-transport"
 import { inspectAtomicTransport } from "./transport-prerequisite"
@@ -25,10 +26,15 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-function healthyLibatomic(overrides: { status?: () => Uint8Array; plan?: () => Uint8Array } = {}) {
+function healthyLibatomic(
+  overrides: { status?: () => Uint8Array; plan?: () => Uint8Array; vault?: () => Uint8Array } = {},
+) {
   return fakeLibatomic((_request, method) => {
     if (method.endsWith("/Status")) {
       return overrides.status ? overrides.status() : statusReply(cliCapture("status-json.txt"))
+    }
+    if (method.endsWith("/GetVaultContext")) {
+      return overrides.vault ? overrides.vault() : vaultContextReply(cliCapture("vault-context-json.txt"))
     }
     return overrides.plan ? overrides.plan() : planReply(cliCapture("query-plan.json"))
   })
@@ -174,25 +180,43 @@ describe("transport selection", () => {
     },
   )
 
-  test("#given napi is requested and libatomic answers status and the probe plan like the CLI #when selected #then hot paths leave the CLI and other operations stay on it", async () => {
+  test("#given napi is requested and libatomic answers status, query plan, and vault context like the CLI #when selected #then hot paths leave the CLI and other operations stay on it", async () => {
     // given
     const paths = layout()
     const replay = replayCli()
     const library = healthyLibatomic()
 
     // when
-    const { transport, selection, client } = await select("napi", paths, replay, library.addon)
+    const { transport, selection, client, initialStatus } = await select("napi", paths, replay, library.addon)
     const probes = replay.requests.map((request) => request.args.slice(0, 2).join(" "))
     replay.requests.length = 0
     await client.status({ cwd: paths.repository })
     await client.queryPlan({ cwd: paths.repository, plan: JSON.parse(cliCapture("query-plan-input.json")) })
+    await client.vaultContext({ cwd: paths.repository })
     await client.viewList({ cwd: paths.repository })
 
     // then
     expect(transport.kind).toBe("napi")
     expect(selection()).toMatchObject({ requested: "napi", active: "napi" })
-    expect(probes).toEqual(["status --json", "query plan"])
+    expect(initialStatus).toEqual(JSON.parse(cliCapture("status-json.txt")))
+    expect(probes).toEqual(["status --json", "query plan", "vault context"])
     expect(replay.requests.map((request) => request.args.slice(0, 2).join(" "))).toEqual(["view list"])
+  })
+
+  test("#given auto is requested and libatomic passes parity #when selected #then napi activates with requested auto", async () => {
+    // given
+    const paths = layout()
+    const replay = replayCli()
+    const library = healthyLibatomic()
+
+    // when
+    const { transport, selection, initialStatus } = await select("auto", paths, replay, library.addon)
+
+    // then
+    expect(transport.kind).toBe("napi")
+    expect(selection()).toMatchObject({ requested: "auto", active: "napi" })
+    expect(selection().reason).toBeUndefined()
+    expect(initialStatus).toEqual(JSON.parse(cliCapture("status-json.txt")))
   })
 
   test.each([
@@ -215,7 +239,7 @@ describe("transport selection", () => {
       healthyLibatomic({
         status: () => statusReply(cliCapture("status-json.txt").replace("lingering-forest-6f46", "other-view")),
       }).addon,
-      "answered status and query plan differently",
+      "answered status, query plan, and vault context differently",
     ],
     [
       "a libatomic that fails status",
@@ -225,7 +249,7 @@ describe("transport selection", () => {
           throw new Error("Status unavailable")
         },
       }).addon,
-      "did not answer status and query plan: Status unavailable",
+      "did not answer status, query plan, and vault context: Status unavailable",
     ],
     [
       "a libatomic that answers the probe plan differently",
@@ -233,7 +257,7 @@ describe("transport selection", () => {
       healthyLibatomic({
         plan: () => planReply('{"nodes":[],"edges":[],"step_stats":[],"elapsed_ms":0}'),
       }).addon,
-      "answered status and query plan differently",
+      "answered status, query plan, and vault context differently",
     ],
     [
       "a libatomic that fails the probe plan",
@@ -243,7 +267,25 @@ describe("transport selection", () => {
           throw new Error("Operation is not implemented or not supported")
         },
       }).addon,
-      "did not answer status and query plan: Operation is not implemented or not supported",
+      "did not answer status, query plan, and vault context: Operation is not implemented or not supported",
+    ],
+    [
+      "a libatomic that answers vault context differently",
+      {},
+      healthyLibatomic({
+        vault: () => vaultContextReply('{"memories":[]}'),
+      }).addon,
+      "answered status, query plan, and vault context differently",
+    ],
+    [
+      "a libatomic that fails vault context",
+      {},
+      healthyLibatomic({
+        vault: () => {
+          throw new Error("Vault service unavailable")
+        },
+      }).addon,
+      "did not answer status, query plan, and vault context: Vault service unavailable",
     ],
   ] as const)(
     "#given napi is requested with %s #when selected #then the CLI transport stays with that reason",
@@ -267,6 +309,31 @@ describe("transport selection", () => {
     },
   )
 
+  test.each([
+    ["no libatomic next to the executable", { libatomic: false }, undefined],
+    ["a library the runtime cannot load", {}, new Error("dlopen: bad image")],
+    [
+      "a libatomic that answers vault context differently",
+      {},
+      healthyLibatomic({ vault: () => vaultContextReply('{"memories":[]}') }).addon,
+    ],
+  ] as const)(
+    "#given auto is requested with %s #when selected #then the CLI transport stays quietly with no reason",
+    async (_name, options, addon) => {
+      // given
+      const paths = layout(options)
+      const replay = replayCli()
+
+      // when
+      const { transport, selection } = await select("auto", paths, replay, addon)
+
+      // then
+      expect(transport.kind).toBe("cli")
+      expect(selection()).toEqual({ requested: "auto", active: "cli" })
+      expect(selection().reason).toBeUndefined()
+    },
+  )
+
   test("#given the CLI itself cannot answer the probe plan #when napi is selected #then the reason names the CLI and libatomic is not asked", async () => {
     // given
     const paths = layout()
@@ -280,31 +347,36 @@ describe("transport selection", () => {
 
     // then
     expect(transport.kind).toBe("cli")
-    expect(selection().reason).toStartWith("the CLI did not answer status and query plan: command_failed")
+    expect(selection().reason).toStartWith(
+      "the CLI did not answer status, query plan, and vault context: command_failed",
+    )
     expect(library.calls).toEqual([])
   })
 
-  test("#given an active napi transport #when libatomic alone fails three times #then the selection reports the CLI with the failure", async () => {
-    // given
-    const paths = layout()
-    let healthy = true
-    const library = healthyLibatomic({
-      plan: () => {
-        if (healthy) return planReply(cliCapture("query-plan.json"))
-        throw new Error("Internal error: handler panicked")
-      },
-    })
-    const { selection, client } = await select("napi", paths, replayCli(), library.addon)
-    const plan = { cwd: paths.repository, plan: JSON.parse(cliCapture("query-plan-input.json")) }
+  test.each(["napi", "auto"] as const)(
+    "#given an active %s transport #when libatomic alone fails three times #then the selection reports the CLI with the failure",
+    async (requested) => {
+      // given
+      const paths = layout()
+      let healthy = true
+      const library = healthyLibatomic({
+        plan: () => {
+          if (healthy) return planReply(cliCapture("query-plan.json"))
+          throw new Error("Internal error: handler panicked")
+        },
+      })
+      const { selection, client } = await select(requested, paths, replayCli(), library.addon)
+      const plan = { cwd: paths.repository, plan: JSON.parse(cliCapture("query-plan-input.json")) }
 
-    // when
-    healthy = false
-    for (const _attempt of [1, 2, 3]) await client.queryPlan(plan)
+      // when
+      healthy = false
+      for (const _attempt of [1, 2, 3]) await client.queryPlan(plan)
 
-    // then
-    expect(selection()).toMatchObject({ requested: "napi", active: "cli" })
-    expect(selection().reason).toContain("Internal error: handler panicked")
-  })
+      // then
+      expect(selection()).toMatchObject({ requested, active: "cli" })
+      expect(selection().reason).toContain("Internal error: handler panicked")
+    },
+  )
 })
 
 describe("transport inspection without a broker", () => {
@@ -358,5 +430,27 @@ describe("transport inspection without a broker", () => {
 
     // then
     expect(selection).toEqual({ requested: "napi", active: "cli", reason: "the atomic executable was not found" })
+  })
+
+  test("#given auto is requested with or without libatomic #when inspected #then napi reports the library and fallback stays quiet", async () => {
+    // given
+    const present = layout()
+    const absent = layout({ libatomic: false })
+
+    // when
+    const [withLib, withoutLib, missingExe] = await Promise.all([
+      inspect("auto", present),
+      inspect("auto", absent),
+      inspect("auto", { ...present, executable: join(present.runtime, "missing") }),
+    ])
+
+    // then
+    expect(withLib.selection).toEqual({
+      requested: "auto",
+      active: "napi",
+      detail: join(present.runtime, "libatomic.dylib"),
+    })
+    expect(withoutLib.selection).toEqual({ requested: "auto", active: "cli" })
+    expect(missingExe.selection).toEqual({ requested: "auto", active: "cli" })
   })
 })

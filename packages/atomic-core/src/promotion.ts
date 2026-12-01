@@ -127,9 +127,6 @@ export async function promoteWorkspace(
       targetBeforeFiles: [...targetBeforeFiles],
       targetOnly,
     })
-    if (!unchanged(before, await promotionSnapshot(client, descriptor))) {
-      throw workspaceError("promotion_conflict", "promotion", "A view changed during review. Start a new review.")
-    }
     const finalReview = await client.triageReview(reviewCall)
     if (promotionVerdict(finalReview, descriptor, before.source.state, candidates) === "blocked") {
       current = await store.save(

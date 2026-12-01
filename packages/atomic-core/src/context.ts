@@ -3,8 +3,15 @@ import type { OmoAtomicContextSettings } from "@oh-my-opencode/omo-config-core"
 import type { AtomicClient } from "./client"
 import { atomicIntentRevision, atomicParentIntentId } from "./client-intent"
 import { requireRepositoryRelativePath } from "./client-runner"
-import { contextSymbols, renderCodeNeighborhood } from "./context-code"
+import {
+  contextSymbols,
+  loadContextEntities,
+  needsContextEntities,
+  renderCodeNeighborhood,
+  selectContextSymbols,
+} from "./context-code"
 import { renderContextTiers, renderWorkContract } from "./context-tiers"
+import type { AtomicCodeEntity, AtomicIntentDocument } from "./contracts"
 import { AtomicError, type AtomicErrorCode } from "./errors"
 
 export type AtomicContextScope = {
@@ -39,6 +46,14 @@ export type AtomicContextReference = {
 export type AtomicContextDiagnostic = AtomicErrorCode | "stale_index" | "empty_context"
 export type InvalidateAtomicContext = (repository: string) => void
 
+export type AtomicPreparedContextState = {
+  readonly intent: AtomicIntentDocument | undefined
+  readonly parent: AtomicIntentDocument | undefined
+  readonly files: readonly string[]
+  readonly diagnostic?: AtomicContextDiagnostic
+  readonly loadEntities: (signal?: AbortSignal) => Promise<readonly AtomicCodeEntity[] | undefined>
+}
+
 type ContextOptions = {
   readonly client: Pick<AtomicClient, "vaultCandidates" | "intentShow" | "queryEntities" | "queryCallers">
   readonly policy: OmoAtomicContextSettings
@@ -63,10 +78,10 @@ function requestedCap(request: number | undefined, cap: number): number {
 }
 
 /** A cancelled reader never aborts a retrieval shared with another reader. */
-function awaitReference(load: Promise<Context>, signal: AbortSignal | undefined): Promise<Context | undefined> {
+function awaitAbortable<T>(load: Promise<T>, signal: AbortSignal | undefined): Promise<T | undefined> {
   if (signal === undefined) return load
   if (signal.aborted) return Promise.resolve(undefined)
-  return new Promise((resolve, reject) => {
+  return new Promise<T | undefined>((resolve, reject) => {
     const abort = () => resolve(undefined)
     signal.addEventListener("abort", abort, { once: true })
     void load.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort))
@@ -97,7 +112,46 @@ export function createAtomicContextService(options: ContextOptions) {
     }
   }
 
-  async function prepare(request: AtomicContextRequest) {
+  async function prepareState(
+    request: Pick<AtomicContextRequest, "scope" | "intentId" | "files" | "sessionId">,
+  ): Promise<AtomicPreparedContextState> {
+    const { scope, intentId, sessionId } = request
+    const files = [
+      ...new Set((request.files ?? []).map((file) => requireRepositoryRelativePath(file, "vault context"))),
+    ].sort()
+    const call = { cwd: scope.cwd }
+    let stateDiagnostic: AtomicContextDiagnostic | undefined
+    const optionalStateTier = <T>(operation: Promise<T>) =>
+      operation.catch((error: unknown) => {
+        if (!(error instanceof AtomicError)) throw error
+        if (error.code !== "cancelled") {
+          stateDiagnostic ??= error.code
+          warnOnce(sessionId, error.code)
+        }
+        return undefined
+      })
+    const intent =
+      intentId === undefined ? undefined : await optionalStateTier(client.intentShow({ ...call, id: intentId }))
+    const parentId = intent && atomicParentIntentId(intent)
+    const parent =
+      parentId === undefined ? undefined : await optionalStateTier(client.intentShow({ ...call, id: parentId }))
+    let entitiesPromise: Promise<readonly AtomicCodeEntity[] | undefined> | undefined
+    const loadEntities = (signal?: AbortSignal) => {
+      if (files.length === 0) return Promise.resolve<readonly AtomicCodeEntity[]>([])
+      if (entitiesPromise === undefined) {
+        entitiesPromise = loadContextEntities(client, call, files).catch((error: unknown) => {
+          entitiesPromise = undefined
+          if (!(error instanceof AtomicError)) throw error
+          if (error.code !== "cancelled") warnOnce(sessionId, error.code)
+          return undefined
+        })
+      }
+      return awaitAbortable(entitiesPromise, signal)
+    }
+    return { intent, parent, files, diagnostic: stateDiagnostic, loadEntities }
+  }
+
+  async function prepare(request: AtomicContextRequest, sharedState?: AtomicPreparedContextState) {
     const { scope, intentId, sessionId } = request
     const { files, limit, budgetChars } = caps(request)
     const call = { cwd: scope.cwd }
@@ -108,18 +162,35 @@ export function createAtomicContextService(options: ContextOptions) {
         if (error.code !== "cancelled") warnOnce(sessionId, error.code)
         return undefined
       })
-    const intent = intentId === undefined ? undefined : await optionalTier(client.intentShow({ ...read, id: intentId }))
-    const parentId = intent && atomicParentIntentId(intent)
-    const [parent, symbols = []] = await Promise.all([
-      parentId === undefined ? undefined : optionalTier(client.intentShow({ ...read, id: parentId })),
-      optionalTier(
-        contextSymbols(client, read, {
-          files,
-          query: request.query,
-          role: intent?.kind === "review" ? "reviewer" : request.role,
-        }),
-      ),
-    ])
+    let intent: AtomicIntentDocument | undefined
+    let parent: AtomicIntentDocument | undefined
+    let symbols: readonly AtomicCodeEntity[]
+    if (sharedState !== undefined) {
+      intent = sharedState.intent
+      parent = sharedState.parent
+      const role = intent?.kind === "review" ? "reviewer" : request.role
+      if (needsContextEntities({ files, query: request.query, role })) {
+        const entities = await sharedState.loadEntities(request.signal)
+        symbols = entities === undefined ? [] : selectContextSymbols(entities, { query: request.query, role })
+      } else {
+        symbols = []
+      }
+    } else {
+      intent = intentId === undefined ? undefined : await optionalTier(client.intentShow({ ...read, id: intentId }))
+      const parentId = intent && atomicParentIntentId(intent)
+      const [loadedParent, loadedSymbols = []] = await Promise.all([
+        parentId === undefined ? undefined : optionalTier(client.intentShow({ ...read, id: parentId })),
+        optionalTier(
+          contextSymbols(client, read, {
+            files,
+            query: request.query,
+            role: intent?.kind === "review" ? "reviewer" : request.role,
+          }),
+        ),
+      ])
+      parent = loadedParent
+      symbols = loadedSymbols
+    }
     const tiers = ["vault", ...(intent ? ["work"] : []), ...symbols.map(({ file, name }) => ["code", file, name])]
     const key = JSON.stringify([
       2,
@@ -197,7 +268,7 @@ export function createAtomicContextService(options: ContextOptions) {
     }
 
     try {
-      const reference = await awaitReference(pending, signal)
+      const reference: Context | undefined = await awaitAbortable<Context>(pending, signal)
       if (signal?.aborted || generations.get(scope.repository) !== generation) return undefined
       if (reference === undefined || reference.reference === "") {
         if (reference !== undefined) warnOnce(sessionId, "empty_context")
@@ -214,6 +285,7 @@ export function createAtomicContextService(options: ContextOptions) {
   return {
     retrieve,
     prepare,
+    prepareState,
     async search(request: AtomicContextRequest) {
       const { files, limit } = caps(request)
       const candidates = await client.vaultCandidates({

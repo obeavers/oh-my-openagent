@@ -4,25 +4,41 @@ import {
   probeAtomicTransport,
   type AtomicProbeBackend,
   type AtomicProbeSnapshot,
+  type AtomicStatus,
+  type AtomicVersion,
 } from "@oh-my-opencode/atomic-core"
 import { encodeError } from "../protocol/wire-error"
+
 export function createProbeCache(
   input: AtomicProbeBackend & {
     repository: string
     executable: string
     platform: NodeJS.Platform
     onMismatch: () => void
+    initialVersion?: AtomicVersion
+    peekStatus?: (cwd: string) => AtomicStatus | undefined
+    onStatus?: (cwd: string, status: AtomicStatus) => void
   },
   now = Date.now,
 ) {
-  async function load(cwd: string) {
+  let seedVersion: AtomicVersion | undefined = input.initialVersion
+  async function load(cwd: string, refresh: boolean) {
+    const version = refresh ? undefined : seedVersion
+    seedVersion = undefined
+    const status = refresh ? undefined : input.peekStatus?.(cwd)
     try {
       const {
         client: _client,
         kind: _kind,
         currentView: _view,
         ...snapshot
-      } = await probeAtomicTransport({ ...input, cwd })
+      } = await probeAtomicTransport({
+        ...input,
+        cwd,
+        version,
+        status,
+        onStatus: (freshStatus) => input.onStatus?.(cwd, freshStatus),
+      })
       if ((await realpath(snapshot.repositoryRoot)) !== input.repository) {
         input.onMismatch()
         throw new AtomicError("ownership_mismatch", { operation: "probe", sideEffectsPossible: false })
@@ -39,6 +55,7 @@ export function createProbeCache(
     value: ReturnType<typeof load> | undefined
   return {
     invalidate() {
+      seedVersion = undefined
       value = undefined
     },
     async read(cwd: string, refresh = false) {
@@ -49,12 +66,15 @@ export function createProbeCache(
           throw e
         })
         const next = file ? `${file.ino}:${file.size}:${file.mtimeMs}` : "missing"
-        if (next !== stamp) value = undefined
+        if (stamp !== undefined && next !== stamp) {
+          seedVersion = undefined
+          value = undefined
+        }
         stamp = next
       }
       if (refresh || !value || now() >= expires) {
         expires = Infinity
-        const current = load(cwd)
+        const current = load(cwd, refresh)
         value = current
         try {
           const result = await current

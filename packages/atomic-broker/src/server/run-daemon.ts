@@ -99,7 +99,7 @@ export async function runBrokerDaemon(input: {
     const binding = { executable, environment, spawn: spawnAtomicProcess }
     const version = await readAtomicVersion(createCliTransport(binding), { cwd: paths.repository })
     const host = currentTransportHost()
-    const { transport, selection } = await selectAtomicTransport({
+    const { transport, selection, initialStatus } = await selectAtomicTransport({
       requested: input.transport ?? "cli",
       binding,
       version,
@@ -111,8 +111,9 @@ export async function runBrokerDaemon(input: {
       console.error(`[atomic-broker] transport ${chosen.requested} unavailable, using cli: ${chosen.reason}`)
     const client = createAtomicClient({ ...binding, transport, version })
     const gate = createCheckoutGate()
-    const scope = createScopeCache(client),
-      context = createContextCache(client),
+    const scope = createScopeCache(client)
+    if (initialStatus !== undefined) scope.seed(paths.repository, initialStatus)
+    const context = createContextCache(client),
       probe = createProbeCache({
         transport,
         executable,
@@ -121,6 +122,9 @@ export async function runBrokerDaemon(input: {
         repository: paths.repository,
         platform: process.platform,
         onMismatch: retire,
+        initialVersion: version,
+        peekStatus: scope.peek,
+        onStatus: scope.seed,
       })
     const exec = createExecHandler({
       transport,

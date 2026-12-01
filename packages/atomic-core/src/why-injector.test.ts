@@ -168,3 +168,81 @@ test("#given a change linked to multiple intents #when reading why #then all lin
   ])
   expect(result?.intent?.["@id"]).toBe(`urn:atomic:intent:${intentA}`)
 })
+
+test("#given a file warmed on read #when edited later in the same session #then before returns the card with zero extra client calls", async () => {
+  // given
+  let blameCalls = 0
+  const warmedDone = Promise.withResolvers<void>()
+  const { injector } = setup(async () => {
+    blameCalls += 1
+    warmedDone.resolve()
+    return [{ hash: change.hash, author: "QA", date: "2026-11-29", line: 1, reportedLine: 1, text: "fixture" }]
+  }, 1500)
+
+  // when
+  injector.warm({ sessionId: "one", cwd: "/tmp", path: "example.ts" })
+  injector.warm({ sessionId: "one", cwd: "/tmp", path: "example.ts" })
+  await warmedDone.promise
+  const callsAfterWarm = blameCalls
+  const card = await injector.before({ ...edit, sessionId: "one" })
+
+  // then
+  expect(callsAfterWarm).toBe(1)
+  expect(blameCalls).toBe(1)
+  expect(card).toContain("<atomic-why>")
+  expect(card).toContain("example.ts:1")
+})
+
+test("#given an in-flight warm #when before runs concurrently #then both share a single blame fetch", async () => {
+  // given
+  let blameCalls = 0
+  const gate = Promise.withResolvers<void>()
+  const { injector } = setup(async () => {
+    blameCalls += 1
+    await gate.promise
+    return [{ hash: change.hash, author: "QA", date: "2026-11-29", line: 1, reportedLine: 1, text: "fixture" }]
+  }, 1500)
+
+  // when
+  injector.warm({ sessionId: "one", cwd: "/tmp", path: "example.ts" })
+  const pending = injector.before({ ...edit, sessionId: "one" })
+  gate.resolve()
+  const card = await pending
+
+  // then
+  expect(blameCalls).toBe(1)
+  expect(card).toContain("<atomic-why>")
+})
+
+test("#given a warmed session #when forget or invalidate runs #then warmed entries are cleared", async () => {
+  // given
+  let blameCalls = 0
+  let onBlame: (() => void) | undefined
+  const { injector } = setup(async () => {
+    blameCalls += 1
+    onBlame?.()
+    return [{ hash: change.hash, author: "QA", date: "2026-11-29", line: 1, reportedLine: 1, text: "fixture" }]
+  }, 1500)
+
+  // when
+  const firstWarm = Promise.withResolvers<void>()
+  onBlame = () => firstWarm.resolve()
+  injector.warm({ sessionId: "one", cwd: "/tmp", path: "example.ts" })
+  await firstWarm.promise
+  expect(blameCalls).toBe(1)
+  injector.forget("one")
+  const afterForget = await injector.before({ ...edit, sessionId: "one" })
+
+  const secondWarm = Promise.withResolvers<void>()
+  onBlame = () => secondWarm.resolve()
+  injector.warm({ sessionId: "two", cwd: "/tmp", path: "example.ts" })
+  await secondWarm.promise
+  expect(blameCalls).toBe(3)
+  injector.invalidate("example.ts")
+  const afterInvalidate = await injector.before({ ...edit, sessionId: "two" })
+
+  // then
+  expect(afterForget).toContain("<atomic-why>")
+  expect(afterInvalidate).toContain("<atomic-why>")
+  expect(blameCalls).toBe(4)
+})

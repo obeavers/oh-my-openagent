@@ -48,7 +48,7 @@ const OmoAtomicDisplacementShape = {
 const AtomicMemoryScopeSchema = z.enum(["project_only", "all"])
 
 const OmoAtomicEnrichShape = {
-  /** Run `atomic query enrich --change <HASH>` for changes OMO itself recorded (default: false). */
+  /** Run `atomic query enrich --change <HASH>` for changes OMO itself recorded (default: true). */
   enabled: z.boolean(),
   /** Quiet period after a recorded stop before one enrich call covers the burst, in milliseconds (default: 5000). */
   debounce_ms: z.number().int().min(100).max(60_000),
@@ -57,7 +57,7 @@ const OmoAtomicEnrichShape = {
 const OmoAtomicEnrichLayerSchema = z.object(OmoAtomicEnrichShape).partial().strict()
 const OmoAtomicEnrichSchema = z
   .object({
-    enabled: OmoAtomicEnrichShape.enabled.default(false),
+    enabled: OmoAtomicEnrichShape.enabled.default(true),
     debounce_ms: OmoAtomicEnrichShape.debounce_ms.default(5000),
   })
   .strict()
@@ -78,15 +78,15 @@ const OmoAtomicIsolationShape = {
   promotion: z.enum(["manual", "on_success"]),
 }
 
-export const OmoAtomicBrokerTransportSchema = z.enum(["cli", "reactor", "napi"])
+export const OmoAtomicBrokerTransportSchema = z.enum(["auto", "cli", "reactor", "napi"])
 
 const OmoAtomicBrokerShape = {
-  /** How the broker reaches Atomic: `cli` spawns the executable, `reactor` routes it through the Atomic service, `napi` loads libatomic in process. A choice that cannot be verified falls back to `cli` (default: "cli"). */
+  /** How the broker reaches Atomic: `auto` prefers in-process `libatomic` when verified and falls back quietly to `cli`, `cli` spawns the executable, `reactor` routes it through the Atomic service, `napi` requires `libatomic` in process (falling back to `cli` with a reason if unavailable) (default: "auto"). */
   transport: OmoAtomicBrokerTransportSchema,
 }
 
 const OmoAtomicBrokerLayerSchema = z.strictObject(OmoAtomicBrokerShape).partial()
-const OmoAtomicBrokerSchema = z.strictObject({ transport: OmoAtomicBrokerShape.transport.default("cli") })
+const OmoAtomicBrokerSchema = z.strictObject({ transport: OmoAtomicBrokerShape.transport.default("auto") })
 
 const OmoAtomicRemoteIsolationShape = {
   enabled: z.boolean(),

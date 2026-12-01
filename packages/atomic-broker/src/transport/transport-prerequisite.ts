@@ -29,7 +29,7 @@ export type AtomicTransportRequest = {
 export type AtomicTransportPrerequisite =
   | { readonly requested: "cli" }
   | { readonly requested: "reactor"; readonly service: ReactorService }
-  | { readonly requested: "napi"; readonly library: LibatomicLocation }
+  | { readonly requested: "auto" | "napi"; readonly library: LibatomicLocation }
 
 const TEXT_LIMIT = 500
 
@@ -69,9 +69,10 @@ export async function findTransportPrerequisite(request: AtomicTransportRequest)
           uid: request.host.uid,
         }),
       }
+    case "auto":
     case "napi":
       return {
-        requested: "napi",
+        requested: request.requested,
         library: await locateLibatomic({
           executable: request.binding.executable,
           version: request.version.text,
@@ -96,7 +97,10 @@ export async function inspectAtomicTransport(input: {
 }): Promise<AtomicTransportSelection> {
   const { requested, repository } = input
   if (requested === "cli") return { requested, active: "cli" }
-  const fallback = (reason: string) => ({ requested, active: "cli" as const, reason: boundedText(reason) })
+  const fallback = (reason: string): AtomicTransportSelection =>
+    requested === "auto"
+      ? { requested: "auto", active: "cli" }
+      : { requested, active: "cli", reason: boundedText(reason) }
   const host = input.host ?? currentTransportHost()
   const environment = atomicEnvironment(input.environment)
   const executable = await resolveAtomicExecutable({
@@ -122,9 +126,10 @@ export async function inspectAtomicTransport(input: {
       return found.service.kind === "found"
         ? { requested: "reactor", active: "reactor", detail: boundedText(found.service.detail) }
         : fallback(found.service.reason)
+    case "auto":
     case "napi":
       return found.library.kind === "found"
-        ? { requested: "napi", active: "napi", detail: boundedText(found.library.library) }
+        ? { requested: found.requested, active: "napi", detail: boundedText(found.library.library) }
         : fallback(found.library.reason)
     default: {
       const unreachable: never = found

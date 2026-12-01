@@ -29,9 +29,9 @@ const DEFAULT_ATOMIC_SETTINGS: OmoAtomicSettings = {
   },
   git_bridge: { enabled: false },
   displacement: { memory_recall: true, memory_tool: true, git_master: false },
-  broker: { transport: "cli" },
+  broker: { transport: "auto" },
   memory_scope: "project_only",
-  enrich: { enabled: false, debounce_ms: 5000 },
+  enrich: { enabled: true, debounce_ms: 5000 },
 }
 
 describe("atomic settings schema", () => {

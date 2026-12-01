@@ -24,8 +24,9 @@ export async function viewSnapshot(
   view: string,
   receipt?: AtomicWorkspaceDescriptor["stopped_source"],
   fork?: Pick<AtomicWorkspaceDescriptor, "base_state" | "run_base_count" | "source_view">,
+  prefetchedListing?: Awaited<ReturnType<AtomicClient["viewList"]>>,
 ) {
-  const listing = await client.viewList({ cwd })
+  const listing = prefetchedListing ?? (await client.viewList({ cwd }))
   const matches = listing.views.filter((item) => item.name === view)
   const item = matches[0]
   if (
@@ -81,8 +82,9 @@ export async function promotionSnapshot(client: AtomicClient, descriptor: Atomic
       "The target working copy must be clean. OmO does not stash user changes.",
     )
   }
-  const member = await viewSnapshot(client, cwd, descriptor.view, descriptor.stopped_source)
-  const canonical = await viewSnapshot(client, cwd, descriptor.target_view)
+  const listing = await client.viewList({ cwd })
+  const member = await viewSnapshot(client, cwd, descriptor.view, descriptor.stopped_source, undefined, listing)
+  const canonical = await viewSnapshot(client, cwd, descriptor.target_view, undefined, undefined, listing)
   if (source.state !== member.state || target.state !== canonical.state) {
     throw workspaceError(
       "promotion_conflict",
@@ -100,8 +102,11 @@ export async function stoppedSourceProjection(
 ) {
   if (!status.clean || status.entries.length !== 0) return undefined
   const cwd = descriptor.repository_root
-  const source = await viewSnapshot(client, cwd, descriptor.view, undefined, descriptor)
-  const target = new Set((await viewSnapshot(client, cwd, descriptor.target_view)).hashes)
+  const listing = await client.viewList({ cwd })
+  const source = await viewSnapshot(client, cwd, descriptor.view, undefined, descriptor, listing)
+  const target = new Set(
+    (await viewSnapshot(client, cwd, descriptor.target_view, undefined, undefined, listing)).hashes,
+  )
   if (status.state !== source.state) {
     throw workspaceError("promotion_conflict", "stop", "The sandbox and source view states do not agree.")
   }

@@ -461,4 +461,34 @@ describe("Atomic doctor", () => {
       else process.env.OMO_PROFILE = previousProfile
     }
   })
+
+  test("#given auto transport fallback without reason #when atomicBrokerDetails renders #then it prints a clean fallback line without undefined", async () => {
+    // given
+    const directory = await workspace()
+    await Bun.write(join(directory, ".atomic", "config.toml"), "")
+    const offline = async () => ({
+      running: false as const,
+      corrupt: false,
+      queued: 0,
+      inFlight: 0,
+      parked: 0,
+      abandoned: 0,
+      uncertain: [],
+      retained: [],
+      queue: { items: [], leadUpdates: [] },
+    })
+
+    // when
+    const result = await atomicBrokerDetails(
+      directory,
+      { binary_path: undefined, broker: OmoAtomicSettingsSchema.parse({ enabled: true }).broker },
+      offline,
+      async () => ({ requested: "auto" as const, active: "cli" as const }),
+      "linux",
+    )
+
+    // then
+    expect(result.details).toContain("Atomic transport: cli (auto; libatomic unavailable)")
+    expect(result.details.join("\n")).not.toContain("undefined")
+  })
 })

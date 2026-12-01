@@ -238,9 +238,9 @@ describe("validatePluginConfig", () => {
         },
         git_bridge: { enabled: false },
         displacement: { git_master: false, memory_recall: true, memory_tool: true },
-        broker: { transport: "cli" },
+        broker: { transport: "auto" },
         memory_scope: "project_only",
-        enrich: { enabled: false, debounce_ms: 5000 },
+        enrich: { enabled: true, debounce_ms: 5000 },
       })
     })
   })

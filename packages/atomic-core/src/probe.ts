@@ -2,7 +2,7 @@ import type { ResolvedOmoAtomicPolicy } from "@oh-my-opencode/omo-config-core"
 
 import { type AtomicClient, createAtomicClient, readAtomicVersion } from "./client"
 import { type AtomicCallOptions, createAtomicRunner } from "./client-runner"
-import type { AtomicVersion } from "./contracts"
+import type { AtomicStatus, AtomicVersion } from "./contracts"
 import { AtomicError, type AtomicErrorCode } from "./errors"
 import { resolveAtomicExecutable } from "./executable"
 import { createCliTransport, type AtomicTransport } from "./transport"
@@ -91,13 +91,23 @@ async function probeReady(options: AtomicProbeOptions): Promise<AtomicReadyProbe
   return probeAtomicTransport({ ...options, executable: binding.executable, transport: createCliTransport(binding) })
 }
 export async function probeAtomicTransport(
-  options: Pick<AtomicProbeOptions, "cwd" | "signal" | "platform"> & AtomicProbeBackend & { executable: string },
+  options: Pick<AtomicProbeOptions, "cwd" | "signal" | "platform"> &
+    AtomicProbeBackend & {
+      executable: string
+      readonly version?: AtomicVersion
+      readonly status?: AtomicStatus
+      readonly onStatus?: (status: AtomicStatus) => void
+    },
 ): Promise<AtomicReadyProbe> {
   const { executable, transport, spawn, environment } = options
   const call = { cwd: options.cwd, signal: options.signal }
-  const version = await readAtomicVersion(transport, call)
+  const version = options.version ?? (await readAtomicVersion(transport, call))
   const client = createAtomicClient({ executable, spawn, environment, transport, version })
-  const status = await client.status(call)
+  let status = options.status
+  if (status === undefined) {
+    status = await client.status(call)
+    options.onStatus?.(status)
+  }
   const identity = await readIdentity(transport, call)
   const agents = await client.agentStatus(call)
   // Windows stays read-only until upstream Atomic verifies Windows hook, lock, and daemon mutation parity.

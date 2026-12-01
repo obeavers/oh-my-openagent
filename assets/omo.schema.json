@@ -3016,14 +3016,15 @@
         },
         "broker": {
           "default": {
-            "transport": "cli"
+            "transport": "auto"
           },
           "type": "object",
           "properties": {
             "transport": {
-              "default": "cli",
+              "default": "auto",
               "type": "string",
               "enum": [
+                "auto",
                 "cli",
                 "reactor",
                 "napi"
@@ -3042,13 +3043,13 @@
         },
         "enrich": {
           "default": {
-            "enabled": false,
+            "enabled": true,
             "debounce_ms": 5000
           },
           "type": "object",
           "properties": {
             "enabled": {
-              "default": false,
+              "default": true,
               "type": "boolean"
             },
             "debounce_ms": {
@@ -5784,6 +5785,7 @@
                 "transport": {
                   "type": "string",
                   "enum": [
+                    "auto",
                     "cli",
                     "reactor",
                     "napi"
@@ -8534,6 +8536,7 @@
                 "transport": {
                   "type": "string",
                   "enum": [
+                    "auto",
                     "cli",
                     "reactor",
                     "napi"
@@ -11284,6 +11287,7 @@
                 "transport": {
                   "type": "string",
                   "enum": [
+                    "auto",
                     "cli",
                     "reactor",
                     "napi"
@@ -14040,6 +14044,7 @@
                   "transport": {
                     "type": "string",
                     "enum": [
+                      "auto",
                       "cli",
                       "reactor",
                       "napi"
@@ -16790,6 +16795,7 @@
                       "transport": {
                         "type": "string",
                         "enum": [
+                          "auto",
                           "cli",
                           "reactor",
                           "napi"
@@ -19540,6 +19546,7 @@
                       "transport": {
                         "type": "string",
                         "enum": [
+                          "auto",
                           "cli",
                           "reactor",
                           "napi"
@@ -22290,6 +22297,7 @@
                       "transport": {
                         "type": "string",
                         "enum": [
+                          "auto",
                           "cli",
                           "reactor",
                           "napi"
@@ -32416,6 +32424,7 @@
                 "transport": {
                   "type": "string",
                   "enum": [
+                    "auto",
                     "cli",
                     "reactor",
                     "napi"
