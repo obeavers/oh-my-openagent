@@ -32,7 +32,7 @@ async function requireOwnedRunDraft(
     loaded = await loadRunView(client, store, runId)
   } catch (error) {
     if (absent(error) || error instanceof SyntaxError || error instanceof RunMergeConflict) {
-      refuse("The run view is not a verified omo run draft in this repository.")
+      refuse("The run view is not a verified run draft in this repository.")
     }
     throw error
   }
@@ -49,7 +49,7 @@ async function requireOwnedRunDraft(
     (child) => child.pending_adoption !== undefined || !SETTLED_CHILD_PHASES.has(child.phase),
   )
   if (unsettledChild !== undefined) {
-    refuse("Only a settled omo run view with no active child workspaces can be published.")
+    refuse("Only a settled run view with no active child workspaces can be published.")
   }
   const integratedIds = children.filter((child) => child.phase === "integrated").map((child) => child.workspace_id)
   if (integratedIds.length > 0) {
@@ -57,16 +57,16 @@ async function requireOwnedRunDraft(
   }
   if (!run.completed) {
     if (children.length === 0) {
-      refuse("Only a settled omo run view can be published.")
+      refuse("Only a settled run view can be published.")
     }
     if (run.expectedChildren !== undefined && children.length < run.expectedChildren) {
-      refuse("The omo run view still has remaining expected children and is not settled.")
+      refuse("The run view still has remaining expected children and is not settled.")
     }
   }
   return { kind: "run", view: loaded.view, runId, state: run.state }
 }
 
-/** Publication admits a settled omo workspace draft or settled omo run view whose graph still matches its receipt. */
+/** Publication admits a settled omo workspace draft or settled run view whose graph still matches its receipt. */
 export async function requireOwnedGitDraft(
   client: AtomicClient,
   call: AtomicCallOptions & { readonly home: string; readonly view: string; readonly ownerProbe: OwnerProbe },
