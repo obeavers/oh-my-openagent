@@ -9,7 +9,7 @@ import {
   type TeamAtomicWorkspaces,
 } from "../team-mode/team-runtime/atomic-member-workspace"
 import type { ActiveAtomicRuntime } from "./runtime"
-import { bindWorkspaceRecording, closeWorkspaceRecording } from "./workspace-recording"
+import { bindWorkspaceRecording, closeWorkspaceRecording, settleTaskWorkspace } from "./workspace-recording"
 import { createAtomicWorkspaceTool } from "./workspace-tool"
 
 function makeDescriptor(overrides: Partial<AtomicWorkspaceDescriptor> = {}): AtomicWorkspaceDescriptor {
@@ -116,24 +116,55 @@ describe("P0-3 workspace completion with team_mode disabled", () => {
 
   test.each([
     {
-      name: "integrates when run_id is set",
+      name: "completed integrates when run_id is set",
+      outcome: "completed" as const,
       runId: "run-1",
       promotion: "manual" as const,
       expected: ["stop", "integrate"],
     },
     {
-      name: "promotes when promotion is on_success",
+      name: "completed promotes when promotion is on_success",
+      outcome: "completed" as const,
       runId: undefined,
       promotion: "on_success" as const,
       expected: ["stop", "promote"],
     },
     {
-      name: "leaves stopped when promotion is manual and run_id is unset",
+      name: "completed leaves stopped when promotion is manual and run_id is unset",
+      outcome: "completed" as const,
       runId: undefined,
       promotion: "manual" as const,
       expected: ["stop"],
     },
-  ])("settleDeletedTask $name", async ({ runId, promotion, expected }) => {
+    {
+      name: "error never promotes even when promotion is on_success",
+      outcome: "error" as const,
+      runId: undefined,
+      promotion: "on_success" as const,
+      expected: ["stop"],
+    },
+    {
+      name: "cancelled never promotes even when promotion is on_success",
+      outcome: "cancelled" as const,
+      runId: undefined,
+      promotion: "on_success" as const,
+      expected: ["stop"],
+    },
+    {
+      name: "interrupt never integrates even when run_id is set",
+      outcome: "interrupt" as const,
+      runId: "run-1",
+      promotion: "on_success" as const,
+      expected: ["stop"],
+    },
+    {
+      name: "deleted never promotes even when promotion is on_success",
+      outcome: "deleted" as const,
+      runId: undefined,
+      promotion: "on_success" as const,
+      expected: ["stop"],
+    },
+  ])("settleTaskWorkspace $name", async ({ outcome, runId, promotion, expected }) => {
     const calls: string[] = []
     const descriptor = makeDescriptor(runId ? { run_id: runId } : {})
     const recording = unsafeTestValue<AtomicRecordingPort>({
@@ -187,6 +218,8 @@ describe("P0-3 workspace completion with team_mode disabled", () => {
     )
     if (lane === undefined) throw new Error("workspace recording lane was not bound")
     try {
+      await settleTaskWorkspace(sessionId, outcome)
+      // A subsequent session.deleted settlement is a no-op once already settled.
       await lane.settleDeletedTask()
       expect(calls).toEqual(expected)
     } finally {
@@ -382,7 +415,9 @@ describe("OpenCode run-view promotion and remediation", () => {
     expect(integrateCalls).toEqual([replacementId])
     expect(integrated).toMatchObject({ workspace_id: replacementId, phase: "integrated" })
     expect(finished).toEqual({ run_id: "run-42", workspaces: [replacementId], outcome: "promoted" })
-    expect(finishCalls).toEqual([{ runId: "run-42", sessionId: "ses_lead", workspaces: [replacementId] }])
+    expect(finishCalls).toEqual([
+      { runId: "run-42", sessionId: "ses_lead", workspaces: [replacementId], explicit: true },
+    ])
   })
 
   test("#given a non-owner session #when calling finish_run or remediate #then unauthorized is returned without mutating", async () => {
@@ -447,5 +482,88 @@ describe("OpenCode run-view promotion and remediation", () => {
     expect(finishRes.error?.code).toBe("unauthorized")
     expect(remRes.error?.code).toBe("unauthorized")
     expect(mutated).toBe(false)
+  })
+
+  test("#given owned :task: and :team: workspaces #when list and inspect execute #then list filters by owner/run and inspect refuses non-owners", async () => {
+    // given
+    const taskWs = makeDescriptor({
+      workspace_id: "atomic-11111111111111111111111111111111",
+      session_id: "ses_lead:task:11111111-1111-4111-8111-111111111111",
+    })
+    const teamWs = makeDescriptor({
+      workspace_id: "atomic-22222222222222222222222222222222",
+      session_id: "ses_lead:team:22222222-2222-4222-8222-222222222222",
+      run_id: "run-99",
+    })
+    const foreignWs = makeDescriptor({
+      workspace_id: "atomic-33333333333333333333333333333333",
+      session_id: "ses_other:task:33333333-3333-4333-8333-333333333333",
+    })
+    const byId = new Map<string, AtomicWorkspaceDescriptor>([
+      [taskWs.workspace_id, taskWs],
+      [teamWs.workspace_id, teamWs],
+      [foreignWs.workspace_id, foreignWs],
+    ])
+    const toolDef = createAtomicWorkspaceTool({
+      runtime: unsafeTestValue<ActiveAtomicRuntime>({
+        scope: async (cwd: string) =>
+          unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["scope"]>>>({
+            cwd,
+            repository: "/repo",
+            view: "dev",
+            clean: true,
+            needsReindex: false,
+          }),
+        backend: {},
+      }),
+      atomic: unsafeTestValue<TeamAtomicWorkspaces>({
+        list: async (leadSessionId: string) =>
+          [...byId.values()].filter((entry) => entry.session_id.startsWith(`${leadSessionId}:`)),
+        service: async () =>
+          unsafeTestValue<Awaited<ReturnType<TeamAtomicWorkspaces["service"]>>>({
+            load: async (id: string) => {
+              const found = byId.get(id)
+              if (!found) throw Object.assign(new Error("missing"), { code: "ENOENT" })
+              return found
+            },
+          }),
+        stop: async () => {},
+      }),
+      background: unsafeTestValue<Parameters<typeof createAtomicWorkspaceTool>[0]["background"]>({
+        getTasksByParentSession: () => [],
+        cancelTask: async () => false,
+      }),
+    })
+    const leadCtx = unsafeTestValue<Parameters<typeof toolDef.execute>[1]>({
+      sessionID: "ses_lead",
+      directory: "/repo",
+      abort: new AbortController().signal,
+      ask: async () => {},
+    })
+    const otherCtx = unsafeTestValue<Parameters<typeof toolDef.execute>[1]>({
+      sessionID: "ses_other",
+      directory: "/repo",
+      abort: new AbortController().signal,
+      ask: async () => {},
+    })
+
+    // when
+    const listedAll = JSON.parse(await toolDef.execute({ operation: "list" }, leadCtx))
+    const listedRun = JSON.parse(await toolDef.execute({ operation: "list", run_id: "run-99" }, leadCtx))
+    const ownInspect = JSON.parse(
+      await toolDef.execute({ operation: "inspect", workspace_id: taskWs.workspace_id }, leadCtx),
+    )
+    const intruderInspect = JSON.parse(
+      await toolDef.execute({ operation: "inspect", workspace_id: taskWs.workspace_id }, otherCtx),
+    )
+
+    // then
+    expect(listedAll.workspaces.map((w: AtomicWorkspaceDescriptor) => w.workspace_id)).toEqual([
+      taskWs.workspace_id,
+      teamWs.workspace_id,
+    ])
+    expect(listedRun.workspaces.map((w: AtomicWorkspaceDescriptor) => w.workspace_id)).toEqual([teamWs.workspace_id])
+    expect(ownInspect.workspace_id).toBe(taskWs.workspace_id)
+    expect(intruderInspect.error?.code).toBe("unauthorized")
   })
 })

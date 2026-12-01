@@ -184,6 +184,7 @@ export async function executeBackgroundTask(
       })
     }
 
+    const workspaceId = updatedTask?.atomicWorkspaceId ?? task.atomicWorkspaceId
     const resolvedModel = resolveMetadataModel(categoryModel, parentContext.model)
     const metadata = {
       prompt: args.prompt,
@@ -195,6 +196,7 @@ export async function executeBackgroundTask(
       run_in_background: args.run_in_background,
       command: args.command,
       ...(sessionId ? { taskId: sessionId, sessionId } : {}),
+      ...(workspaceId ? { workspaceId } : {}),
       backgroundTaskId: task.id,
       ...(resolvedModel ? { model: resolvedModel } : {}),
     }
@@ -208,6 +210,7 @@ export async function executeBackgroundTask(
       ? `\n\n${buildTaskMetadataBlock({
           sessionId,
           backgroundTaskId: task.id,
+          ...(workspaceId ? { workspaceId } : {}),
           agent: task.agent,
           category: args.category,
         })}`
@@ -218,7 +221,7 @@ export async function executeBackgroundTask(
 Background Task ID: ${task.id}
 Description: ${task.description}
 Agent: ${task.agent}${args.category ? ` (category: ${args.category})` : ""}
-Status: ${task.status}
+Status: ${task.status}${workspaceId ? `\nWorkspace ID: ${workspaceId}` : ""}
 
 Do NOT call background_output now. Wait for <system-reminder> notification first. The system will deliver the result when the task completes; you do not need to poll for it.${taskMetadataBlock}`
   } catch (error) {

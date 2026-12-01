@@ -15,7 +15,8 @@ export async function createSyncSession(
     categoryModel?: DelegatedModelConfig
   },
 ): Promise<
-  { ok: true; sessionID: string; parentDirectory: string; discard?: () => Promise<void> } | { ok: false; error: string }
+  | { ok: true; sessionID: string; parentDirectory: string; workspaceId?: string; discard?: () => Promise<void> }
+  | { ok: false; error: string }
 > {
   const parentSession = await client.session.get({ path: { id: input.parentSessionID } }).catch(() => null)
   const parentCwd = parentSession?.data?.directory ?? input.defaultDirectory
@@ -34,7 +35,11 @@ export async function createSyncSession(
       return created
     }
     if (workspace && input.atomic) await workspace.attach(created.sessionID, input.atomic.prompt)
-    return { ...created, parentDirectory, ...(workspace && { discard: workspace.discard }) }
+    return {
+      ...created,
+      parentDirectory,
+      ...(workspace && { workspaceId: workspace.workspaceId, discard: workspace.discard }),
+    }
   } catch (error) {
     await workspace?.discard()
     throw error

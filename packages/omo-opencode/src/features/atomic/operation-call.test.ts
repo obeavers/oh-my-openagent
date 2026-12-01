@@ -7,7 +7,13 @@ import type { ActiveAtomicRuntime } from "./runtime"
 type Operations = Awaited<ReturnType<ActiveAtomicRuntime["sessionOperations"]>>
 type Scope = Awaited<ReturnType<ActiveAtomicRuntime["scope"]>>
 
-function setup(options: { readonly refusal?: AtomicErrorCode; readonly sandboxSession?: string } = {}) {
+function setup(
+  options: {
+    readonly refusal?: AtomicErrorCode
+    readonly sandboxSession?: string
+    readonly workspaceActive?: boolean
+  } = {},
+) {
   const calls: unknown[] = []
   const sessions: string[] = []
   let released = 0
@@ -17,7 +23,7 @@ function setup(options: { readonly refusal?: AtomicErrorCode; readonly sandboxSe
       : { workspace: { owner: { child: { kind: "host-session", session_path: options.sandboxSession } } } }
   const runtime = {
     mutationRefusal: options.refusal,
-    workspaceActive: false,
+    workspaceActive: options.workspaceActive ?? false,
     saveIntent: async () => {},
     scope: async (cwd: string) =>
       unsafeTestValue<Scope>({ cwd, repository: "/repo", view: "dev", needsReindex: false, ...workspace }),
@@ -85,4 +91,16 @@ test("#given mutations are refused #when /rewind runs #then nothing executes and
   // then
   expect(calls).toHaveLength(0)
   expect(JSON.parse(text)).toMatchObject({ error: { code: "identity_missing", sideEffectsPossible: false } })
+})
+
+test("#given workspaceActive is true and teamIsolationEnabled is false #when a canonical write runs #then the canonical checkout lock is acquired and released", async () => {
+  // given
+  const { calls, rewind, released } = setup({ workspaceActive: true })
+
+  // when
+  await rewind("ses_user")
+
+  // then
+  expect(calls).toHaveLength(1)
+  expect(released()).toBe(1)
 })

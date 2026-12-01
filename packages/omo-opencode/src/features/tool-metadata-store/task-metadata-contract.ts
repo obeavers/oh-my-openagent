@@ -5,6 +5,7 @@ export interface TaskLink {
   sessionId?: string
   taskId?: string
   backgroundTaskId?: string
+  workspaceId?: string
   agent?: string
   category?: string
 }
@@ -38,6 +39,10 @@ function readAgentFromMetadata(metadata: Record<string, unknown>): string | unde
   return readString(metadata.agent) ?? readString(metadata.subagent)
 }
 
+function readWorkspaceIdFromMetadata(metadata: Record<string, unknown>): string | undefined {
+  return readString(metadata.workspaceId) ?? readString(metadata.workspaceID) ?? readString(metadata.workspace_id)
+}
+
 function readCategoryFromMetadata(metadata: Record<string, unknown>): string | undefined {
   return readString(metadata.category)
 }
@@ -63,6 +68,9 @@ export function buildTaskMetadataBlock(link: TaskLink): string {
   }
   if (link.backgroundTaskId) {
     lines.push(`background_task_id: ${link.backgroundTaskId}`)
+  }
+  if (link.workspaceId) {
+    lines.push(`workspace_id: ${link.workspaceId}`)
   }
   if (link.agent) {
     lines.push(`subagent: ${link.agent}`)
@@ -102,6 +110,8 @@ export function parseTaskMetadataBlock(text: string): TaskLink {
       parsed.taskId = value
     } else if (key === "background_task_id") {
       parsed.backgroundTaskId = value
+    } else if (key === "workspace_id") {
+      parsed.workspaceId = value
     } else if (key === "subagent" || key === "agent") {
       parsed.agent = value
     } else if (key === "category") {
@@ -114,10 +124,12 @@ export function parseTaskMetadataBlock(text: string): TaskLink {
 
 export function extractTaskLink(metadata: unknown, outputText: string): TaskLink {
   if (isRecord(metadata)) {
+    const workspaceId = readWorkspaceIdFromMetadata(metadata)
     const metadataLink: TaskLink = {
       sessionId: readSessionIdFromMetadata(metadata),
       taskId: readTaskIdFromMetadata(metadata),
       backgroundTaskId: readBackgroundTaskIdFromMetadata(metadata),
+      ...(workspaceId ? { workspaceId } : {}),
       agent: readAgentFromMetadata(metadata),
       category: readCategoryFromMetadata(metadata),
     }
@@ -126,6 +138,7 @@ export function extractTaskLink(metadata: unknown, outputText: string): TaskLink
       metadataLink.sessionId ||
       metadataLink.taskId ||
       metadataLink.backgroundTaskId ||
+      metadataLink.workspaceId ||
       metadataLink.agent ||
       metadataLink.category
     ) {
@@ -134,7 +147,14 @@ export function extractTaskLink(metadata: unknown, outputText: string): TaskLink
   }
 
   const parsed = parseTaskMetadataBlock(outputText)
-  if (parsed.sessionId || parsed.taskId || parsed.backgroundTaskId || parsed.agent || parsed.category) {
+  if (
+    parsed.sessionId ||
+    parsed.taskId ||
+    parsed.backgroundTaskId ||
+    parsed.workspaceId ||
+    parsed.agent ||
+    parsed.category
+  ) {
     log("[tool-metadata-store] Falling back to <task_metadata> parsing")
     return parsed
   }

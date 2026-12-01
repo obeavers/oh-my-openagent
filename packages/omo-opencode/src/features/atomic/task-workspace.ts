@@ -59,6 +59,7 @@ export function createAtomicTaskAdmission(runtime: ActiveAtomicRuntime, ctx: Plu
     let child: string | undefined
     return {
       kind: "workspace" as const,
+      workspaceId,
       cwd,
       async attach(sessionId: string, prompt: string) {
         await service.setChild(workspaceId, {

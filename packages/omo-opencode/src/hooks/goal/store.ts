@@ -78,6 +78,7 @@ export function updateGoal(ref: GoalStoreRef, update: GoalUpdate): Goal | null {
   const now = nowSeconds()
   const updated: Goal = {
     ...existing,
+    ...(update.intent_id !== undefined ? { intent_id: update.intent_id } : {}),
     objective: update.objective ?? existing.objective,
     status: update.status ?? existing.status,
     tokensUsed: update.tokensUsed ?? existing.tokensUsed,

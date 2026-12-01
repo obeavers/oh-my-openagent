@@ -36,7 +36,7 @@ export async function executeAtomicOperation(runtime: OperationRuntime, request:
     const operations = await runtime.sessionOperations(sessionID)
     const previousIntent = operations.assignedIntent()
     const release =
-      request.writes && (scope.workspace || (request.teamIsolationEnabled && runtime.workspaceActive))
+      request.writes && (scope.workspace || runtime.workspaceActive)
         ? await (
             await runtime.workspaceService()
           ).acquireRecordingLock({

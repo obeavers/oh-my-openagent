@@ -9,6 +9,7 @@ function formatModelID(model: DelegatedModelConfig | ParentContext["model"] | un
 
 export function buildRecoveredSyncTaskCompletion(input: {
   readonly activeSessionID: string
+  readonly workspaceId?: string
   readonly agentToUse: string
   readonly args: DelegateTaskArgs
   readonly effectiveCategoryModel: DelegatedModelConfig | undefined
@@ -28,6 +29,7 @@ export function buildRecoveredSyncTaskCompletion(input: {
     {
       sessionId: input.activeSessionID,
       taskId: input.activeSessionID,
+      ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
       agent: input.agentToUse,
       category: input.args.category,
     },
@@ -36,6 +38,7 @@ export function buildRecoveredSyncTaskCompletion(input: {
 
 export function buildSyncTaskCompletion(input: {
   readonly activeSessionID: string
+  readonly workspaceId?: string
   readonly agentToUse: string
   readonly args: DelegateTaskArgs
   readonly effectiveCategoryModel: DelegatedModelConfig | undefined
@@ -64,6 +67,7 @@ ${input.textContent || "(No text output)"}
 ${buildTaskMetadataBlock({
   sessionId: input.activeSessionID,
   taskId: input.activeSessionID,
+  ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
   agent: input.agentToUse,
   category: input.args.category,
 })}`

@@ -9,6 +9,7 @@ export type GoalHookOptions = {
   readonly autoStart?: boolean
   readonly ultrawork?: boolean
   readonly getSessionExists?: (sessionID: string) => Promise<boolean>
+  readonly kickoffIntent?: (sessionID: string, title: string) => Promise<string | undefined>
 }
 
 export type GoalHook = {
@@ -76,8 +77,27 @@ export function createGoalHook(ctx: PluginInput, options: GoalHookOptions): Goal
     controller.clearGoal(sessionID)
   }
 
+  function setGoal(sessionID: string, objective: string): Goal {
+    const goal = controller.setGoal(sessionID, objective)
+    if (options.kickoffIntent !== undefined) {
+      void options
+        .kickoffIntent(sessionID, goal.objective)
+        .then((intentId) => {
+          if (intentId !== undefined) {
+            controller.attachIntentId(sessionID, goal.id, intentId)
+          }
+        })
+        .catch((error: unknown) => {
+          // Log only; goal creation must remain synchronous and non-blocking if Atomic intent kickoff fails.
+          // eslint-disable-next-line no-console
+          console.warn(`[${HOOK_NAME}] Atomic intent kickoff failed`, error)
+        })
+    }
+    return goal
+  }
+
   return {
-    setGoal: controller.setGoal,
+    setGoal,
     getGoal: controller.getGoal,
     pauseGoal: controller.pauseGoal,
     resumeGoal: controller.resumeGoal,

@@ -59,6 +59,17 @@ export function createGoalController(options: GoalControllerOptions) {
       return goal
     },
 
+    attachIntentId(sessionID: string, goalId: string, intentId: string): Goal | null {
+      const ref = storeRef(sessionID)
+      const existing = readGoal(ref)
+      if (existing === null || existing.id !== goalId) {
+        return null
+      }
+      const updated = updateGoal(ref, { intent_id: intentId })
+      if (updated !== null) writeTuiMirror(sessionID, updated)
+      return updated
+    },
+
     getGoal(sessionID: string): Goal | null {
       return readGoal(storeRef(sessionID))
     },

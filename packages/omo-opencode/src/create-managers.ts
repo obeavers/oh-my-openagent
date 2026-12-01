@@ -75,6 +75,7 @@ export function createManagers(args: {
   backgroundNotificationHookEnabled: boolean
   runtimeSkillSourceUrl?: string
   atomicRuntime?: ActiveAtomicRuntime
+  onAtomicDispose?: () => Promise<void>
   deps?: Partial<CreateManagersDeps>
 }): Managers {
   const { ctx, pluginConfig, tmuxConfig, modelCacheState, backgroundNotificationHookEnabled, runtimeSkillSourceUrl } =
@@ -150,6 +151,9 @@ export function createManagers(args: {
       })
       await monitorManager?.shutdown().catch((error) => {
         log("[create-managers] monitor cleanup error during process shutdown:", error)
+      })
+      await args.onAtomicDispose?.().catch((error) => {
+        log("[create-managers] atomic dispose error during process shutdown:", error)
       })
     },
   })

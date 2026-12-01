@@ -114,4 +114,31 @@ describe("extractTaskLink", () => {
     // then
     expect(extracted).toEqual({ sessionId: "ses_bg_789" })
   })
+
+  test("#given workspace_id in metadata or block #when building, parsing, and extracting #then workspaceId round-trips", () => {
+    // given
+    const link = {
+      sessionId: "ses_ws_123",
+      backgroundTaskId: "bg_ws_123",
+      workspaceId: "atomic-0123456789abcdef0123456789abcdef",
+      agent: "build",
+    }
+
+    // when
+    const block = buildTaskMetadataBlock(link)
+    const parsed = parseTaskMetadataBlock(block)
+    const fromMeta = extractTaskLink({ sessionId: link.sessionId, workspace_id: link.workspaceId }, "")
+
+    // then
+    expect(block).toContain("workspace_id: atomic-0123456789abcdef0123456789abcdef")
+    expect(parsed).toEqual(link)
+    expect(fromMeta).toEqual({
+      sessionId: "ses_ws_123",
+      taskId: undefined,
+      backgroundTaskId: undefined,
+      workspaceId: "atomic-0123456789abcdef0123456789abcdef",
+      agent: undefined,
+      category: undefined,
+    })
+  })
 })

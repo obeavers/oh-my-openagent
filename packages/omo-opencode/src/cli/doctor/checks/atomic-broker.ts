@@ -27,7 +27,9 @@ function transportLine(
 
 export async function atomicBrokerDetails(
   cwd: string,
-  settings: Pick<OmoAtomicSettings, "binary_path" | "broker">,
+  settings: Pick<OmoAtomicSettings, "binary_path" | "broker"> & {
+    readonly isolation?: Pick<OmoAtomicSettings["isolation"], "sandbox_root">
+  },
   inspect = inspectAtomicBroker,
   inspectTransport = inspectAtomicTransport,
   platform: NodeJS.Platform = process.platform,
@@ -48,7 +50,14 @@ export async function atomicBrokerDetails(
   const environment = atomicEnvironment(process.env)
   if (process.env.OMO_ATOMIC_BROKER_DIR) environment.OMO_ATOMIC_BROKER_DIR = process.env.OMO_ATOMIC_BROKER_DIR
   const binaryPath = settings.binary_path
-  const result = await inspect(await brokerPaths({ repository: location.repository, binaryPath, environment }))
+  const result = await inspect(
+    await brokerPaths({
+      repository: location.repository,
+      binaryPath,
+      environment,
+      sandboxRoot: settings.isolation?.sandbox_root,
+    }),
+  )
   const counts = result.running ? result.health.journal : result
   const selection = result.running
     ? result.transport

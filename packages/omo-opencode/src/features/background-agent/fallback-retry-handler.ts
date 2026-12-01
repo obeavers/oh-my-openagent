@@ -265,6 +265,7 @@ export async function tryFallbackRetry(args: {
   }
   const discardWorkspace = task.atomicDiscard
   task.atomicDiscard = undefined
+  task.atomicWorkspaceId = undefined
   await discardWorkspace?.()
 
   queue.push({ task, input: retryInput, attemptID: nextAttempt.attemptId, rawConcurrencyKey: rawKey })

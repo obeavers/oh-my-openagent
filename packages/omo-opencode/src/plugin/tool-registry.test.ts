@@ -447,6 +447,7 @@ describe("#given atomic workspace isolation with team_mode disabled", () => {
     const toolDef = result.filteredTools.atomic_workspace
     expect(toolDef).toBeDefined()
     expect(toolDef.args.operation.options).toEqual([
+      "list",
       "inspect",
       "promote",
       "cleanup",

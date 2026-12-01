@@ -1,6 +1,6 @@
 import { join } from "node:path"
 import type { createAtomicTaskAdmission } from "../atomic/task-workspace"
-import { registerWorkspaceBootstrap } from "../atomic/workspace-recording"
+import { registerWorkspaceBootstrap, settleTaskWorkspace } from "../atomic/workspace-recording"
 import type { PluginInput } from "@opencode-ai/plugin"
 import type { BackgroundTaskConfig, TmuxConfig } from "../../config/schema"
 import type { ModelFallbackControllerAccessor } from "../../hooks/model-fallback"
@@ -863,6 +863,7 @@ export class BackgroundManager {
       if (admission?.kind === "workspace") {
         await admission.attach(sessionID, input.prompt)
         task.atomicSourceCwd = input.cwd ?? parentDirectory
+        task.atomicWorkspaceId = admission.workspaceId
         task.atomicDiscard = admission.discard
         task.cwd = childDirectory
       }
@@ -2232,6 +2233,7 @@ The fallback retry session is now created and can be inspected directly.
       clearDelegatedChildSessionBootstrap(task.sessionId)
       SessionCategoryRegistry.remove(task.sessionId)
       await this.abortSessionWithLogging(task.sessionId, `${reason} cleanup`)
+      await settleTaskWorkspace(task.sessionId, "interrupt")
     }
 
     this.updateBackgroundTaskMarker(task.parentSessionId)
@@ -2400,6 +2402,7 @@ The fallback retry session is now created and can be inspected directly.
     if (task.sessionId) {
       clearDelegatedChildSessionBootstrap(task.sessionId)
       SessionCategoryRegistry.remove(task.sessionId)
+      await settleTaskWorkspace(task.sessionId, "error")
     }
 
     // Update continuation marker for CLI run mode
@@ -2744,6 +2747,9 @@ The task was re-queued on a fallback model after a retryable failure.
       this.concurrencyManager.release(task.concurrencyKey)
       task.concurrencyKey = undefined
     }
+    if (task.sessionId && source !== "team-atomic-settlement") {
+      await settleTaskWorkspace(task.sessionId, "cancelled")
+    }
 
     const existingTimer = this.completionTimers.get(task.id)
     if (existingTimer) {
@@ -2916,6 +2922,7 @@ The task was re-queued on a fallback model after a retryable failure.
             error: String(error),
           })
         })
+        await settleTaskWorkspace(task.sessionId, "completed")
       }
 
       // Update continuation marker for CLI run mode
@@ -2962,6 +2969,7 @@ The task was re-queued on a fallback model after a retryable failure.
       id: task.id,
       description: task.description,
       status: task.status,
+      ...(task.atomicWorkspaceId ? { atomicWorkspaceId: task.atomicWorkspaceId } : {}),
       error: task.error,
       attempts: cloneAttempts(task),
     })
@@ -3279,6 +3287,9 @@ The task was re-queued on a fallback model after a retryable failure.
           }
         }
         this.cleanupPendingByParent(task)
+        if (task.sessionId) {
+          void settleTaskWorkspace(task.sessionId, "error")
+        }
         // Update continuation marker for CLI run mode
         if (task.parentSessionId) {
           this.updateBackgroundTaskMarker(task.parentSessionId)
@@ -3301,6 +3312,12 @@ The task was re-queued on a fallback model after a retryable failure.
       notifyParentSession: (task) =>
         this.enqueueNotificationForParent(task.parentSessionId, () => this.notifyParentSession(task)),
       sessionStatuses: allStatuses,
+      onTaskInterrupted: (task) => {
+        removeTaskToastTracking(task.id)
+        if (task.sessionId) {
+          void settleTaskWorkspace(task.sessionId, "interrupt")
+        }
+      },
     })
   }
 
@@ -3352,6 +3369,7 @@ The task was re-queued on a fallback model after a retryable failure.
     if (task.sessionId) {
       clearDelegatedChildSessionBootstrap(task.sessionId)
       SessionCategoryRegistry.remove(task.sessionId)
+      await settleTaskWorkspace(task.sessionId, "error")
     }
 
     // Update continuation marker for CLI run mode
