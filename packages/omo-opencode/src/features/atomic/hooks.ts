@@ -4,6 +4,7 @@ import {
   createAtomicUsageLedger,
   atomicRecordingSettled,
   createAtomicEnrichScheduler,
+  forkAtomicChildSession,
   type AtomicEditedFiles,
   type AtomicHookVerb,
   type AtomicRecordingEvent,
@@ -130,7 +131,9 @@ export function createOpenCodeAtomicHooks(options: {
                   code: owner === "conflict" ? "recording_owner_conflict" : "recording_owner_unknown",
                 })
               if (owner !== "omo") return undefined
-              const parent = !scope.workspace ? (await info)?.parentID : undefined
+              const sessionInfo = await info
+              const parent = !scope.workspace ? sessionInfo?.parentID : undefined
+              const forkParentId = scope.workspace?.recorder_session_id ?? sessionInfo?.parentID
               const repository = runtime.ready.repositoryRoot
               const session: AtomicRecordingSession = {
                 agent: "opencode",
@@ -141,6 +144,25 @@ export function createOpenCodeAtomicHooks(options: {
                 checkout: repository,
                 owner,
                 timeoutMs: runtime.settings.recording.timeout_ms,
+              }
+              const forkChildLineage = async () => {
+                if (!forkParentId || forkParentId === sessionId) return
+                const parentSeen = sessions.get(forkParentId)?.seen.size ?? 0
+                await forkAtomicChildSession({
+                  client: runtime.ready.client,
+                  cwd: repository,
+                  parentSessionId: forkParentId,
+                  childSessionId: sessionId,
+                  atTurn: parentSeen > 0 ? parentSeen - 1 : undefined,
+                  signal: AbortSignal.timeout(runtime.settings.recording.timeout_ms),
+                  warn: (reason, error) =>
+                    log("[atomic] OpenCode child session fork skipped", {
+                      sessionId,
+                      parentSessionId: forkParentId,
+                      reason,
+                      code: error instanceof AtomicError ? error.code : "unexpected_error",
+                    }),
+                })
               }
               if (scope.workspace !== undefined) {
                 const child = scope.workspace.owner.child
@@ -161,14 +183,14 @@ export function createOpenCodeAtomicHooks(options: {
                   workspaceId: scope.workspace.workspace_id,
                   bound: lane !== undefined,
                 })
-                return lane === undefined
-                  ? undefined
-                  : {
-                      session: lane.session,
-                      enqueue: lane.enqueue,
-                      explicitFiles: false,
-                      settleDeletedTask: () => lane.settleDeletedTask(),
-                    }
+                if (lane === undefined) return undefined
+                await forkChildLineage()
+                return {
+                  session: lane.session,
+                  enqueue: lane.enqueue,
+                  explicitFiles: false,
+                  settleDeletedTask: () => lane.settleDeletedTask(),
+                }
               }
               const explicitFiles = await runtime.ready.client
                 .supportsCapability("explicit_files_v1_opencode")
@@ -179,6 +201,7 @@ export function createOpenCodeAtomicHooks(options: {
                   })
                   return false
                 })
+              await forkChildLineage()
               return {
                 session,
                 explicitFiles: explicitFiles === true,

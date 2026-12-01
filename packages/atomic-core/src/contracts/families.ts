@@ -1,5 +1,10 @@
 import * as z from "zod"
-import { AtomicAgentStatusSchema, AtomicFileSnapshotSchema, AtomicLifecycleStatusSchema } from "./agent"
+import {
+  AtomicAgentStatusSchema,
+  AtomicFileSnapshotSchema,
+  AtomicLifecycleStatusSchema,
+  parseAtomicSessionFork,
+} from "./agent"
 import { LifecycleReceiptSchema } from "../workspace-descriptor"
 import { parseShortConflicts } from "./conflicts"
 import {
@@ -76,6 +81,7 @@ const contracts022 = {
   parseSandboxMaterialized,
   parseSandboxPointer,
   parseSandboxStaged,
+  parseAtomicSessionFork,
 } as const
 
 type CapturedContracts = typeof contracts022

@@ -32,7 +32,9 @@ export {
   type AtomicIntentStatus,
   type AtomicMemoryKind,
   type AtomicQueryAskResult,
+  type AtomicSessionFork,
   type AtomicSignedProvenance,
+  parseAtomicSessionFork,
   type AtomicValidationProfile,
   type AtomicValidationReport,
   type AtomicVersion,
@@ -159,3 +161,4 @@ export { integrateRunChild } from "./run-integration"
 export { RunMergeConflict } from "./run-materialization"
 export { readOwnedRun } from "./run-view"
 export { updateRunLead } from "./run-lead-update"
+export { forkAtomicChildSession, type ForkAtomicChildSessionOptions } from "./session-fork"

@@ -1,4 +1,5 @@
 import * as z from "zod"
+import { AtomicError } from "../errors"
 
 export const ATOMIC_HOOK_VERBS = {
   codex: ["session-start", "user-prompt-submit", "pre-tool", "post-tool", "stop", "session-end"],
@@ -153,4 +154,42 @@ export function parseAtomicAttestSummary(stdout: string): AtomicAttestSummary {
     ai_sources: value("AI sources"),
     tools: value("Tools"),
   }
+}
+
+export type AtomicSessionFork = {
+  readonly parent_session_id: string
+  readonly parent_manifest: string
+  readonly child_session_id: string
+  readonly child_manifest: string
+  readonly fork_turn: number
+}
+
+const AtomicSessionForkSchema = z.object({
+  parent_session_id: z.string().min(1),
+  parent_manifest: z.string().min(1),
+  child_session_id: z.string().min(1),
+  child_manifest: z.string().min(1),
+  fork_turn: z.number().int().nonnegative(),
+})
+
+export function parseAtomicSessionFork(stdout: string): AtomicSessionFork {
+  const match =
+    /^Forked session ([^\r\n]+)\r?\n +Parent manifest: +(\S+)\r?\n +Child session: +([^\r\n]+)\r?\n +Child manifest: +(\S+)\r?\n +Fork turn: +(\d+)$/.exec(
+      stdout.trimEnd(),
+    )
+  const parsed = AtomicSessionForkSchema.safeParse({
+    parent_session_id: match?.[1]?.trim(),
+    parent_manifest: match?.[2],
+    child_session_id: match?.[3]?.trim(),
+    child_manifest: match?.[4],
+    fork_turn: match?.[5] === undefined ? Number.NaN : Number(match[5]),
+  })
+  if (!parsed.success) {
+    throw new AtomicError("invalid_response", {
+      operation: "session fork",
+      sideEffectsPossible: true,
+      message: "atomic session fork output does not match the pinned contract",
+    })
+  }
+  return parsed.data
 }

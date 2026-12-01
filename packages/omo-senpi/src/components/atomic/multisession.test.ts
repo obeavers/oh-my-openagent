@@ -161,7 +161,9 @@ describe("Atomic multi-session isolation in Senpi", () => {
     )
 
     // then
-    expect(warnings).toHaveLength(1)
+    expect(
+      warnings.some((entry) => Array.isArray(entry) && entry[0] === "Atomic child session correlation failed"),
+    ).toBe(true)
   })
 
   test("#given an owned run workspace #when remediate and explicit finish_run run via workspaceOperation #then remediate uses an owned session_id and finish_run promotes even under manual policy", async () => {
@@ -269,5 +271,280 @@ describe("Atomic multi-session isolation in Senpi", () => {
     // then: explicit finish_run promotes instead of stopping at manual status
     expect(finished.isError).toBeUndefined()
     expect((finished.details as { outcome: string }).outcome).toBe("promoted")
+  })
+
+  test("#given a shared-checkout child #when correlate starts the child #then sessionFork runs with 0-indexed parent turn before session-start", async () => {
+    // given
+    const root = mkdtempSync(join(tmpdir(), "atomic-correlate-fork-"))
+    onTestFinished(() => removeTree(root))
+    const repo = join(root, "repo")
+    const home = join(root, "home")
+    mkdirSync(join(repo, ".atomic"), { recursive: true })
+    mkdirSync(home, { recursive: true })
+    const calls: Array<{ step: string; cwd: string; args: readonly string[] }> = []
+    const pi = new FakeExtensionAPI()
+    pi.cwd = repo
+    const ctx = {
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      config: { getFlag: () => false },
+    } as unknown as ComponentContext
+    const client = createAtomicClient({
+      executable: "atomic",
+      environment: {},
+      version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
+      spawn: async ({ cwd, args }) => {
+        if (args[0] === "session" && args[1] === "fork") {
+          calls.push({ step: "session-fork", cwd, args })
+          return {
+            kind: "exited",
+            exitCode: 0,
+            stdout: [
+              "Forked session parent-sess",
+              "  Parent manifest: P1",
+              "  Child session: child-sess",
+              "  Child manifest: C1",
+              "  Fork turn: 1",
+            ].join("\n"),
+            stderr: "",
+          }
+        }
+        if (args[0] === "agent" && args[1] === "hooks") {
+          calls.push({ step: `hook:${args[3]}`, cwd, args })
+        }
+        return { kind: "exited", exitCode: 0, stdout: "", stderr: "" }
+      },
+    })
+    const authorization = {
+      status: "ready",
+      client,
+      repositoryRoot: repo,
+      currentView: "main",
+      identity: "present",
+      hookInstalledAgents: [],
+      capabilities: { mutations: true, query: true, context: true, recording: true },
+    } as unknown as AtomicReadyProbe
+    const workspaces = await registerAtomicWorkspaces(pi, ctx, {
+      cwd: repo,
+      port: {
+        record: async () => "queued" as const,
+        flush: async () => ({
+          started: true,
+          pending: 0,
+          blocked: false,
+          ended: true,
+          turnOpen: false,
+          correlation: "complete",
+          ackedVerbs: [],
+        }),
+        close: async () => {},
+      },
+      settings: TEST_ISOLATION_SETTINGS,
+      timeoutMs: 1000,
+      resolveOwner: () => "omo",
+      service: {
+        authorization,
+        home,
+        recorderHealthy: () => true,
+        invalidateContext: () => {},
+        warn: () => {},
+      },
+    })
+
+    // when: parent session has 2 user turns, then correlated child starts
+    await pi.dispatch(
+      "session_start",
+      { type: "session_start" },
+      {
+        cwd: repo,
+        agentDir: home,
+        sessionManager: {
+          getSessionId: () => "parent-sess",
+          getEntries: () => [],
+          getBranch: () => [
+            { type: "message", id: "u1", message: { role: "user" } },
+            { type: "message", id: "u2", message: { role: "user" } },
+          ],
+        },
+      },
+    )
+    const childPi = new FakeExtensionAPI()
+    childPi.cwd = repo
+    workspaces.correlate("parent-sess")(childPi as unknown as Parameters<ReturnType<typeof workspaces.correlate>>[0])
+    await childPi.dispatch(
+      "session_start",
+      { type: "session_start" },
+      {
+        cwd: repo,
+        agentDir: home,
+        sessionManager: { getSessionId: () => "child-sess", getEntries: () => [], getBranch: () => [] },
+      },
+    )
+
+    // then
+    expect(calls.map((entry) => entry.step)).toEqual(["session-fork", "hook:session-start"])
+    expect(calls[0]?.args).toEqual([
+      "session",
+      "fork",
+      "--no-color",
+      "--at-turn=1",
+      "--child=child-sess",
+      "--",
+      "parent-sess",
+    ])
+  })
+
+  test("#given an isolated workspace descriptor with recorder_session_id #when recorder runs child session #then sessionFork runs before session-start and degrades cleanly on failure", async () => {
+    // given
+    const root = mkdtempSync(join(tmpdir(), "atomic-recorder-fork-"))
+    onTestFinished(() => removeTree(root))
+    const repo = join(root, "repo")
+    const sandbox = join(root, "sandbox")
+    const home = join(root, "home")
+    mkdirSync(join(repo, ".atomic"), { recursive: true })
+    mkdirSync(sandbox, { recursive: true })
+    mkdirSync(home, { recursive: true })
+    const warnings: unknown[][] = []
+    let failFork = false
+    const order: string[] = []
+    const pi = new FakeExtensionAPI()
+    pi.cwd = repo
+    const ctx = {
+      logger: { info: () => {}, warn: (...args: unknown[]) => warnings.push(args), error: () => {} },
+      config: { getFlag: () => false },
+    } as unknown as ComponentContext
+    const client = createAtomicClient({
+      executable: "atomic",
+      environment: {},
+      version: { major: 0, minor: 22, patch: 1, text: "0.22.1" },
+      spawn: async ({ args }) => {
+        if (args[0] === "session" && args[1] === "show") {
+          order.push("session-show")
+          return {
+            kind: "exited",
+            exitCode: 0,
+            stdout: JSON.stringify([{ session_id: "lead-sess", turn_count: 1 }, []]),
+            stderr: "",
+          }
+        }
+        if (args[0] === "session" && args[1] === "fork") {
+          order.push("session-fork")
+          if (failFork) {
+            return { kind: "exited", exitCode: 1, stdout: "", stderr: "fork unavailable" }
+          }
+          return {
+            kind: "exited",
+            exitCode: 0,
+            stdout: [
+              "Forked session lead-sess",
+              "  Parent manifest: P1",
+              "  Child session: sandbox-child-1",
+              "  Child manifest: C1",
+              "  Fork turn: 0",
+            ].join("\n"),
+            stderr: "",
+          }
+        }
+        return { kind: "exited", exitCode: 0, stdout: "", stderr: "" }
+      },
+    })
+    const authorization = {
+      status: "ready",
+      client,
+      repositoryRoot: repo,
+      currentView: "main",
+      identity: "present",
+      hookInstalledAgents: [],
+      capabilities: { mutations: true, query: true, context: true, recording: true },
+    } as unknown as AtomicReadyProbe
+    const workspaces = await registerAtomicWorkspaces(pi, ctx, {
+      cwd: repo,
+      port: {
+        record: async (session, event) => {
+          order.push(`record:${session.sessionId}:${event.verb}`)
+          return "queued" as const
+        },
+        flush: async () => ({
+          started: true,
+          pending: 0,
+          blocked: false,
+          ended: true,
+          turnOpen: false,
+          correlation: "complete",
+          ackedVerbs: ["session-start"],
+        }),
+        close: async () => {},
+      },
+      settings: TEST_ISOLATION_SETTINGS,
+      timeoutMs: 1000,
+      resolveOwner: () => "omo",
+      service: {
+        authorization,
+        home,
+        recorderHealthy: () => true,
+        invalidateContext: () => {},
+        warn: () => {},
+      },
+    })
+    const descriptor = {
+      schema_version: 1 as const,
+      provider: "atomic" as const,
+      workspace_id: `atomic-${"c".repeat(32)}`,
+      repository_root: repo,
+      source_view: "main",
+      view: `atomic-${"c".repeat(32)}`,
+      target_view: "main",
+      base_dir: sandbox,
+      sandbox_dir: sandbox,
+      relative_cwd: ".",
+      owner: { host: { pid: process.pid } },
+      session_id: atomicAllocationOwner("lead-sess"),
+      recorder_session_id: "lead-sess",
+      executor: "pi" as const,
+      work_item: "work",
+      lease_seconds: 60,
+      lifecycle_ended: false,
+      base_state: "A".repeat(52),
+      phase: "running" as const,
+      operation_id: "00000000-0000-4000-8000-000000000009",
+    }
+
+    // when: child 1 succeeds fork, child 2 encounters fork error
+    const childOne = new FakeExtensionAPI()
+    childOne.cwd = sandbox
+    workspaces.recorder(descriptor)(childOne as unknown as Parameters<ReturnType<typeof workspaces.recorder>>[0])
+    await childOne.dispatch(
+      "session_start",
+      { type: "session_start" },
+      {
+        cwd: sandbox,
+        agentDir: home,
+        sessionManager: { getSessionId: () => "sandbox-child-1", getEntries: () => [], getBranch: () => [] },
+      },
+    )
+
+    failFork = true
+    const childTwo = new FakeExtensionAPI()
+    childTwo.cwd = sandbox
+    workspaces.recorder(descriptor)(childTwo as unknown as Parameters<ReturnType<typeof workspaces.recorder>>[0])
+    await childTwo.dispatch(
+      "session_start",
+      { type: "session_start" },
+      {
+        cwd: sandbox,
+        agentDir: home,
+        sessionManager: { getSessionId: () => "sandbox-child-2", getEntries: () => [], getBranch: () => [] },
+      },
+    )
+
+    // then: both children record session-start strictly after fork attempt, and failure warns without blocking
+    expect(order).toEqual([
+      "session-show",
+      "session-fork",
+      "record:sandbox-child-1:session-start",
+      "session-show",
+      "session-fork",
+      "record:sandbox-child-2:session-start",
+    ])
+    expect(warnings.some((entry) => entry[0] === "Atomic child session fork skipped")).toBe(true)
   })
 })

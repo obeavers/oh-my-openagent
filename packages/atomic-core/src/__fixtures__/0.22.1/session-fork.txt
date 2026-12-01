@@ -1,0 +1,5 @@
+Forked session ses_parent_fixture
+  Parent manifest: 5475HY42CZS76EN5WD536TYLAMC7BC342DSFMTVO4HSQHLLLDLMA
+  Child session: ses_child_fixture
+  Child manifest: B7FBBUDFL624GW2J7IZA6FBBCFB3LWRCAPQM5YK56W2RBBOHAY7A
+  Fork turn: 0
