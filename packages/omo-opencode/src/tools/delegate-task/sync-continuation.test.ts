@@ -15,6 +15,15 @@ const TEAM_TOOL_DENIALS = {
   team_list: false,
 }
 
+const ATOMIC_MUTATING_TOOL_DENIALS = {
+  atomic_intent: false,
+  atomic_memory: false,
+  atomic_sync: false,
+  atomic_workspace: false,
+  atomic_op: false,
+  atomic_git_bridge: false,
+}
+
 type AddTaskArg = Parameters<import("../../features/task-toast-manager/manager").TaskToastManager["addTask"]>[0]
 
 describe("executeSyncContinuation - toast cleanup error paths", () => {
@@ -1022,6 +1031,7 @@ describe("executeSyncContinuation - toast cleanup error paths", () => {
       write: false,
       edit: false,
       ...TEAM_TOOL_DENIALS,
+      ...ATOMIC_MUTATING_TOOL_DENIALS,
     })
   })
 
@@ -1103,6 +1113,7 @@ describe("executeSyncContinuation - toast cleanup error paths", () => {
       write: false,
       edit: false,
       ...TEAM_TOOL_DENIALS,
+      ...ATOMIC_MUTATING_TOOL_DENIALS,
     })
   })
 
