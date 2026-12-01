@@ -10,7 +10,7 @@ import { AtomicError } from "../../../../../atomic-core/src/index"
 const stateSchema = z.strictObject({
   cwd: z.string(),
   repository: z.string(),
-  recording: z.enum(["disabled", "recording_owner_unknown", "omo"]),
+  recording: z.enum(["disabled", "external", "unavailable", "recording_owner_unknown", "omo"]),
   ended: z.boolean(),
   compacted: z.boolean().optional(),
   intent: z.string().optional(),

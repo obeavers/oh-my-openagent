@@ -11,6 +11,7 @@ import {
 } from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
 import { serializeAtomicCompaction, serializeAtomicPointer } from "./hook-output"
+import { resolveManagedSandbox } from "./managed-recording"
 import { codexRecordingState, type CodexBackendInvocation } from "./runtime-probe"
 import { codexAtomicStateRoot, digest, type SessionState, withSession, writePrivate } from "./runtime-state"
 import { runCodexWhyInjector } from "./why-injector"
@@ -120,7 +121,15 @@ export async function runAtomicHook(
     const state: SessionState = {
       cwd,
       repository: scope.repository,
-      recording: managedRecording ? "omo" : codexRecordingState(policy, probe.hookInstalledAgents),
+      recording: managedRecording
+        ? "omo"
+        : codexRecordingState(policy, probe.hookInstalledAgents, {
+            platform: process.platform,
+            capabilities: probe.capabilities,
+            identity: probe.identity,
+            backendMode: backend.mode,
+            hasRecordingPort: backend.recording !== undefined,
+          }),
       ended: false,
       seen: sameRepository ? previous.seen : [],
       intent: sameRepository ? previous.intent : undefined,
@@ -180,11 +189,14 @@ export async function executeAtomicTool(input: {
   readonly args: unknown
   readonly mutation: boolean
   readonly policy: Policy
+  readonly cwd?: string
+  readonly home?: string
+  readonly nonce?: string
 }) {
   if (!input.policy.authorized) {
     throw new AtomicError("unauthorized", { operation: "Codex component", sideEffectsPossible: false })
   }
-  const cwd = await realpath(process.cwd())
+  const cwd = await realpath(input.cwd ?? process.cwd())
   return withSession(input.sessionId, async (store) => {
     const state = await store.read()
     if (!state || state.ended) {
@@ -207,6 +219,16 @@ export async function executeAtomicTool(input: {
       await store.clearContext()
       await store.save({ ...state, cached: undefined })
     }
+    const ownedSandbox = Boolean(
+      await resolveManagedSandbox({
+        sessionId: input.sessionId,
+        checkout: scope.repository,
+        nonce: input.nonce ?? process.env["OMO_ATOMIC_MEMBER_LAUNCH"],
+        client: probe.client,
+        sandboxRoot: input.policy.settings.isolation.sandbox_root,
+        home: input.home,
+      }).catch(() => undefined),
+    )
     const operations = openSessionOperations({
       sessionId: input.sessionId,
       intent: state.intent,
@@ -214,7 +236,7 @@ export async function executeAtomicTool(input: {
       context: backend.context(input.policy.settings.context, () => undefined),
       repository: scope.repository,
     })
-    const result = await operations.execute({ tool: input.tool, input: input.args, scope })
+    const result = await operations.execute({ tool: input.tool, input: input.args, scope, ownedSandbox })
     const intent = operations.assignedIntent()
     if (intent !== state.intent) await store.save({ ...state, cached: undefined, intent })
     return result

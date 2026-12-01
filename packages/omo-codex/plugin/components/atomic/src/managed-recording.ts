@@ -2,7 +2,11 @@ import { readdir, readFile, realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import * as z from "zod"
-import { resolveAtomicWorkspaceCheckout } from "../../../../../atomic-core/src/index"
+import {
+  resolveAtomicWorkspaceCheckout,
+  type AtomicClient,
+  type AtomicWorkspaceDescriptor,
+} from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
 import type { CodexBackendInvocation } from "./runtime-probe"
 import { codexAtomicStateRoot, errorCode, sessionRoot, withSession, writePrivate } from "./runtime-state"
@@ -57,6 +61,46 @@ export async function readLaunchReceipt(session: string) {
     if (errorCode(error, "ENOENT")) return undefined
     throw error
   }
+}
+
+async function verifyManagedLaunchReceipt(
+  sessionId: string,
+  checkout: string,
+  nonce: string | undefined,
+): Promise<{ readonly receipt: Launch; readonly checkout: string } | undefined> {
+  if (!nonce) return undefined
+  const receipt = await readLaunchReceipt(sessionId)
+  if (!receipt || receipt.nonce !== nonce || receipt.session !== sessionId) return undefined
+  const [receiptCwd, resolvedCheckout] = await Promise.all([realpath(receipt.cwd), realpath(checkout)])
+  if (receiptCwd !== resolvedCheckout) return undefined
+  return { receipt, checkout: receiptCwd }
+}
+
+export async function resolveManagedSandbox(input: {
+  readonly sessionId: string
+  readonly checkout: string
+  readonly nonce: string | undefined
+  readonly client: AtomicClient
+  readonly sandboxRoot?: string
+  readonly home?: string
+}): Promise<{ readonly receipt: Launch; readonly descriptor: AtomicWorkspaceDescriptor } | undefined> {
+  const verified = await verifyManagedLaunchReceipt(input.sessionId, input.checkout, input.nonce)
+  if (!verified) return undefined
+  const descriptor = await resolveAtomicWorkspaceCheckout({
+    home: input.home ?? homedir(),
+    client: input.client,
+    checkout: verified.checkout,
+    sandboxRoot: input.sandboxRoot,
+  })
+  if (
+    !descriptor ||
+    descriptor.workspace_id !== verified.receipt.workspace ||
+    descriptor.repository_root !== verified.receipt.repository ||
+    descriptor.sandbox_dir !== verified.checkout ||
+    descriptor.executor !== "codex"
+  )
+    return undefined
+  return { receipt: verified.receipt, descriptor }
 }
 
 export async function codexManagedRecordingReceipts(repository: string) {
@@ -146,14 +190,9 @@ export async function recordManagedHook(
     )
     return admission === "queued" || admission === "incomplete"
   }
-  const receipt = await readLaunchReceipt(hook.session_id)
-  if (
-    !receipt ||
-    receipt.nonce !== nonce ||
-    receipt.session !== hook.session_id ||
-    receipt.cwd !== (await realpath(hook.cwd))
-  )
-    return
+  const verified = await verifyManagedLaunchReceipt(hook.session_id, hook.cwd, nonce)
+  if (!verified) return
+  const { receipt } = verified
 
   const key = eventKey(hook)
   if (!key) return
@@ -163,21 +202,20 @@ export async function recordManagedHook(
     backend.mode !== "broker" ||
     !backend.recording ||
     probe.kind !== "ready" ||
+    !probe.capabilities.recording ||
+    probe.identity !== "present" ||
     probe.hookInstalledAgents.includes("codex")
   )
     return
-  const descriptor = await resolveAtomicWorkspaceCheckout({
-    home: homedir(),
-    client: probe.client,
+  const resolved = await resolveManagedSandbox({
+    sessionId: hook.session_id,
     checkout: receipt.cwd,
+    nonce,
+    client: probe.client,
+    sandboxRoot: policy.settings.isolation.sandbox_root,
   })
-  if (
-    !descriptor ||
-    descriptor.workspace_id !== receipt.workspace ||
-    descriptor.repository_root !== receipt.repository ||
-    descriptor.executor !== "codex"
-  )
-    return
+  if (!resolved) return
+  const { descriptor } = resolved
   const admission = await backend.recording.record(
     {
       agent: "codex",
