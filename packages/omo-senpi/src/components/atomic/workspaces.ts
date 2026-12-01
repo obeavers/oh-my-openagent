@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto"
 import { readFile, realpath, rm, stat } from "node:fs/promises"
 import { join, relative, resolve, sep } from "node:path"
 import { Type } from "@sinclair/typebox"
@@ -9,7 +8,11 @@ import {
   createAtomicWorkspaceService,
   workspaceCommands,
 } from "@oh-my-opencode/atomic-core"
-import { ownsAtomicTaskWorkspace, type AtomicTaskWorkspacePort } from "@oh-my-opencode/senpi-task"
+import {
+  atomicAllocationOwner,
+  ownsAtomicTaskWorkspace,
+  type AtomicTaskWorkspacePort,
+} from "@oh-my-opencode/senpi-task"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { readAtomicSession } from "./session"
 import { registerPiRecording } from "./recording"
@@ -172,7 +175,12 @@ export async function registerAtomicWorkspaces(
                 })
               }
             }
-            const outcome = await service.finishRun({ runId, sessionId: surface.id, workspaces: workspaceIds })
+            const outcome = await service.finishRun({
+              runId,
+              sessionId: surface.id,
+              workspaces: workspaceIds,
+              explicit: true,
+            })
             const details = { run_id: runId, workspaces: workspaceIds, outcome }
             return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details }
           }
@@ -210,7 +218,7 @@ export async function registerAtomicWorkspaces(
               cwd: options.cwd,
               runId: targetRunId,
               remediates: targetId,
-              sessionId: `${surface.id}:remediate:${randomUUID()}`,
+              sessionId: atomicAllocationOwner(surface.id),
               recorderSessionId: surface.id,
               executor: "pi",
               workItem: original.work_item,

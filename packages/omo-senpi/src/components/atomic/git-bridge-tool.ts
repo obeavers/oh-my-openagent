@@ -20,7 +20,7 @@ export function registerAtomicGitBridgeTool(pi: SenpiExtensionAPI, binding: Atom
     name: NAME,
     label: NAME,
     description:
-      "Preview a Git history import, import it only with confirm: true, verify the Git checkout against the current Atomic view, or publish an owned omo-run draft view to a new local Git branch. Publishing never pushes and never writes the current branch.",
+      "Preview a Git history import, import it only with confirm: true, verify the Git checkout against the current Atomic view, or publish an owned Atomic workspace draft view (atomic-<id>) to a new local Git branch. Publishing never pushes and never writes the current branch.",
     parameters: Type.Object(
       {
         operation: Type.Union([

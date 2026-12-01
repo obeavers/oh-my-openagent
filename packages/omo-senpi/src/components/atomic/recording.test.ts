@@ -101,16 +101,25 @@ test.each([
     jest.useFakeTimers()
 
     // when the host shuts down the session and its drain window expires
+    let settled = false
     shutdown = pi
       .dispatch("session_shutdown", { type: "session_shutdown", reason, ...(closed ? { closed } : {}) }, surface)
       .then(() => recorder.finish())
+      .then(() => {
+        settled = true
+      })
     jest.advanceTimersByTime(budget - 1)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(settled).toBe(false)
     expect(signal.aborted).toBe(false)
     jest.advanceTimersByTime(1)
 
     // then the expired window preserves both durable states without dispatching past the head
-    expect(signal.aborted).toBe(true)
+    const quitting = reason === "quit" && !closed
+    expect(signal.aborted).toBe(quitting)
     await shutdown
+    expect(settled).toBe(true)
     expect(dispatched).toEqual(["session-start"])
     const reopened = await openAtomicRecordingJournal(path)
     try {
@@ -130,7 +139,7 @@ test.each([
   }
 })
 
-test("registerPiRecording runs beforeClose before close on session_shutdown", async () => {
+test("registerPiRecording runs beforeClose before close only on process quit, keeping backend open across resume", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "atomic-before-close-"))
   onTestFinished(() => removeTree(cwd, { maxRetries: 10, retryDelay: 100 }))
   const pi = new FakeExtensionAPI()
@@ -165,10 +174,14 @@ test("registerPiRecording runs beforeClose before close on session_shutdown", as
 
   await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "resume" }, { cwd, agentDir: cwd })
   await recorder.finish()
+  expect(order).toEqual([])
+
+  await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" }, { cwd, agentDir: cwd })
+  await recorder.finish()
   expect(order).toEqual(["beforeClose", "close"])
 })
 
-test("#given two active sessions in one host #when session A closes #then session B keeps recording and the shared backend closes only when session B ends", async () => {
+test("#given two active sessions in one host #when both close without quitting #then the shared backend stays open for a later session until process quit", async () => {
   // given
   const cwd = mkdtempSync(join(tmpdir(), "atomic-multisession-rec-"))
   onTestFinished(() => removeTree(cwd, { maxRetries: 10, retryDelay: 100 }))
@@ -222,6 +235,7 @@ test("#given two active sessions in one host #when session A closes #then sessio
   const ctxA = makeCtx("sess-a")
   const turnB = [{ type: "message", id: "u-b1", message: { role: "user" } }]
   const ctxB = makeCtx("sess-b", turnB)
+  const ctxC = makeCtx("sess-c")
 
   // when
   await pi.dispatch("session_start", { type: "session_start", source: "startup" }, ctxA)
@@ -234,7 +248,7 @@ test("#given two active sessions in one host #when session A closes #then sessio
   expect(beforeCloseCalls).toBe(0)
   expect(closeCalls).toBe(0)
 
-  // when: session B runs a turn with expanded mutating tool names and closes
+  // when: session B runs a turn with expanded mutating tool names and closes without quitting the host
   await pi.dispatch("before_agent_start", { trigger: "prompt", prompt: "apply patch" }, makeCtx("sess-b"))
   await pi.dispatch("message_start", { message: { role: "assistant" } }, ctxB)
   await pi.dispatch(
@@ -264,7 +278,7 @@ test("#given two active sessions in one host #when session A closes #then sessio
   await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit", closed: true }, ctxB)
   await recorder.finish()
 
-  // then: session B recorded its full turn, recognized mutating tools, and closed backend once last session exited
+  // then: session B recorded its full turn, and the surviving host keeps the shared backend open
   const sessionBVerbs = recorded.filter((entry) => entry.sessionId === "sess-b").map((entry) => entry.verb)
   expect(sessionBVerbs).toEqual([
     "session-start",
@@ -289,6 +303,19 @@ test("#given two active sessions in one host #when session A closes #then sessio
   expect(typeof afterTools[1]?.payload["tool_output"]).toBe("string")
   expect((afterTools[1]?.payload["tool_output"] as string).length).toBeLessThanOrEqual(8192)
   expect((afterTools[1]?.payload["tool_output"] as string).endsWith("...[truncated]")).toBe(true)
+  expect(beforeCloseCalls).toBe(0)
+  expect(closeCalls).toBe(0)
+
+  // when: a third session starts on the surviving host and then the host process quits
+  await pi.dispatch("session_start", { type: "session_start", source: "startup" }, ctxC)
+  await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" }, ctxC)
+  await recorder.finish()
+
+  // then: session C recorded and process quit closed the shared backend once
+  expect(recorded.filter((entry) => entry.sessionId === "sess-c").map((entry) => entry.verb)).toEqual([
+    "session-start",
+    "session-end",
+  ])
   expect(beforeCloseCalls).toBe(1)
   expect(closeCalls).toBe(1)
 })

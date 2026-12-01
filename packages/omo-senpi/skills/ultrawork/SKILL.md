@@ -519,7 +519,12 @@ body style, and typical commit size. Default to Conventional Commits
 chore / build / ci / perf) only where history shows no stronger local
 convention. If a plan file exists, final commit footer:
 `Plan: .omo/plans/<slug>.md`. Skip committing only when the user forbade
-commits this session — then stage + draft the message instead.
+commits this session — then stage + draft the message instead. When Atomic
+is active in an Atomic repository, Atomic records turns and isolates tasks
+and team members in Atomic sandboxes (`atomic_workspace`, `atomic_intent`,
+`atomic_op`) instead of raw `git commit` or git worktrees; promote reviewed
+work through `atomic_workspace` and publish to a local Git branch via
+`atomic_git_bridge` only when Git delivery is required.
 
 # Constraints
 - Every behavior change is PROVEN BY ITS RUN on the real surface, with

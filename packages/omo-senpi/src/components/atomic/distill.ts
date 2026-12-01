@@ -11,6 +11,7 @@ import {
   type DistillationReport,
 } from "@oh-my-opencode/atomic-core"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
+import { isQuittingShutdown } from "./recording"
 import { readAtomicSession } from "./session"
 
 const TOOL_NAME = "atomic_distill"
@@ -105,9 +106,10 @@ export function registerAtomicDistillation(
     activeSessions.delete(session.id)
     activeSessions.add(session.id)
   })
-  pi.on("session_shutdown", (_event, eventCtx) => {
+  pi.on("session_shutdown", (event, eventCtx) => {
     const session = readAtomicSession(eventCtx)
     if (session !== undefined) activeSessions.delete(session.id)
+    if (isQuittingShutdown(event)) activeSessions.clear()
   })
   const run = async (sessionId: string, args: Static<typeof input>) => {
     if (args.operation === "plan") return summarizeDistillationPlan(await distillation.plan(sessionId, args.intent_id))
@@ -139,8 +141,14 @@ export function registerAtomicDistillation(
   pi.registerCommand(COMMAND_NAME, {
     description:
       "Preview (`/atomic-distill`) or apply (`/atomic-distill apply`) project memory distillation into the Atomic vault.",
-    handler: async (args: string) => {
-      const activeSessionId = [...activeSessions].at(-1)
+    handler: async (args: string, commandCtx?: unknown) => {
+      const commandSession = readAtomicSession(commandCtx)
+      const activeSessionId =
+        commandSession !== undefined
+          ? commandSession.cwd === cwd
+            ? commandSession.id
+            : undefined
+          : [...activeSessions].at(-1)
       if (activeSessionId === undefined) return "No Atomic-bound session in this directory."
       const operation = args.trim() === "apply" ? "apply" : "plan"
       try {

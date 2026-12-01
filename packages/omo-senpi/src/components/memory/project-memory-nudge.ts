@@ -1,9 +1,11 @@
 import {
   GitMemoryRepo,
+  MEMORY_ROOT_ENV_VAR,
   RecallCorpusCache,
   createProjectIdentityResolver,
   parseProjectMemoryPath,
   redactSecretLikeMaterial,
+  resolveAutoIdentity,
   type ProjectIdentity,
   type ProjectIdentityResolver,
   type ProjectScopeFs,
@@ -12,6 +14,7 @@ import {
 
 import type { DistillationCandidate } from "@oh-my-opencode/atomic-core"
 
+import { realpath, stat } from "@oh-my-opencode/memory-core/fs"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
@@ -56,7 +59,7 @@ export interface ProjectMemoryScope {
   touchedMostRecentFirst(sessionId: string): readonly ProjectIdentity[]
   recallCorpora(sessionId: string): Promise<readonly ProjectRecallCorpus[]>
   sourceFor(sessionId: string, path: string): string | undefined
-  /** Every note of the session's bound store; the distiller itself keeps private trees out of the vault. */
+  /** Every note of this repository's project-scoped memory store; personal stores are never distilled. */
   distillationCandidates(sessionId: string): Promise<readonly DistillationCandidate[]>
 }
 
@@ -138,8 +141,31 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
   async function distillationCandidates(sessionId: string): Promise<readonly DistillationCandidate[]> {
     const context = options.resolveContext(sessionId)
     if (context === undefined) return []
-    const repo = new GitMemoryRepo({ dir: context.identityPaths.repo, agentId: context.identity })
-    return (await options.corpusCache.load(repo)).documents.map((note) => ({ path: note.path, text: note.body }))
+    const cwd = options.fallbackCwd()
+    const bound = context.projectScope
+    const env =
+      bound === undefined
+        ? (options.env ?? process.env)
+        : { ...(options.env ?? process.env), [MEMORY_ROOT_ENV_VAR]: bound.memoryRoot }
+    const mode = bound?.autoIdentity ?? "path"
+    const candidates = [resolveAutoIdentity(cwd, env, mode)]
+    const realCwd = await (options.fs?.realpath ?? realpath)(cwd).catch(() => undefined)
+    if (realCwd !== undefined && realCwd !== cwd) {
+      const canonical = resolveAutoIdentity(realCwd, env, mode)
+      if (canonical.id !== candidates[0]?.id) candidates.push(canonical)
+    }
+    const matchedBound = candidates.find((candidate) => candidate.id === context.identity)
+    if (matchedBound !== undefined) {
+      if (!(await directoryExists(context.identityPaths.repo, options.fs))) return []
+      const repo = new GitMemoryRepo({ dir: context.identityPaths.repo, agentId: context.identity })
+      return (await options.corpusCache.load(repo)).documents.map((note) => ({ path: note.path, text: note.body }))
+    }
+    for (const candidate of candidates) {
+      if (!(await directoryExists(candidate.paths.repo, options.fs))) continue
+      const repo = new GitMemoryRepo({ dir: candidate.paths.repo, agentId: candidate.id })
+      return (await options.corpusCache.load(repo)).documents.map((note) => ({ path: note.path, text: note.body }))
+    }
+    return []
   }
 
   function sourceFor(sessionId: string, path: string): string | undefined {
@@ -228,6 +254,14 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
     recallCorpora,
     sourceFor,
     distillationCandidates,
+  }
+}
+
+async function directoryExists(path: string, fs?: ProjectScopeFs): Promise<boolean> {
+  try {
+    return (await (fs?.stat ?? stat)(path)).isDirectory()
+  } catch {
+    return false
   }
 }
 

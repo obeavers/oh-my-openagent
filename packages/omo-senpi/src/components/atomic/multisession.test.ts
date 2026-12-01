@@ -5,6 +5,8 @@ import { join } from "node:path"
 import { createAtomicClient, type AtomicReadyProbe } from "@oh-my-opencode/atomic-core"
 import { OmoAtomicSettingsSchema, type OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 
+import { atomicAllocationOwner, ownsAtomicTaskWorkspace } from "@oh-my-opencode/senpi-task"
+import { workspaceFixture } from "../../../../atomic-core/src/workspace-test-fixture"
 import { removeTree } from "../../../../../test-support/remove-tree"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentContext } from "../../extension/types"
@@ -160,5 +162,112 @@ describe("Atomic multi-session isolation in Senpi", () => {
 
     // then
     expect(warnings).toHaveLength(1)
+  })
+
+  test("#given an owned run workspace #when remediate and explicit finish_run run via workspaceOperation #then remediate uses an owned session_id and finish_run promotes even under manual policy", async () => {
+    // given
+    const atomic = await workspaceFixture({
+      isolation: OmoAtomicSettingsSchema.parse({ enabled: true, isolation: { promotion: "manual" } }).isolation,
+    })
+    onTestFinished(() => atomic.dispose())
+    const leadId = "lead-session"
+    const pi = new FakeExtensionAPI()
+    pi.cwd = atomic.repository
+    const ctx = {
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      config: { getFlag: () => false },
+    } as unknown as ComponentContext
+    const authorization = {
+      status: "ready",
+      client: atomic.client,
+      repositoryRoot: atomic.repository,
+      currentView: "dev",
+      identity: "present",
+      hookInstalledAgents: [],
+      capabilities: { mutations: true, query: true, context: true, recording: true },
+    } as unknown as AtomicReadyProbe
+    const workspaces = await registerAtomicWorkspaces(pi, ctx, {
+      cwd: atomic.repository,
+      port: {
+        record: async () => "queued" as const,
+        flush: async () => ({
+          started: true,
+          pending: 0,
+          blocked: false,
+          ended: true,
+          turnOpen: false,
+          correlation: "complete",
+          ackedVerbs: [],
+        }),
+        close: async () => {},
+      },
+      settings: OmoAtomicSettingsSchema.parse({ enabled: true, isolation: { promotion: "manual" } }).isolation,
+      timeoutMs: 1000,
+      resolveOwner: () => "omo",
+      inspectRunChild: async () => ({ item: { phase: "remediation" } }),
+      service: {
+        authorization,
+        home: atomic.home,
+        isolation: OmoAtomicSettingsSchema.parse({ enabled: true, isolation: { promotion: "manual" } }).isolation,
+        recorderHealthy: () => true,
+        invalidateContext: () => {},
+        warn: () => {},
+      },
+    })
+    if (workspaces.workspaceOperation === undefined) throw new Error("expected workspaceOperation")
+    const leadCtx = {
+      cwd: atomic.repository,
+      agentDir: atomic.home,
+      sessionManager: { getSessionId: () => leadId, getEntries: () => [], getBranch: () => [] },
+    }
+    const runId = "run-remediate-explicit"
+    await workspaces.service.createRun({
+      cwd: atomic.repository,
+      sessionId: leadId,
+      runId,
+      workItem: atomic.intent,
+      expectedChildren: 1,
+      promotion: "manual",
+    })
+    const original = await workspaces.service.prepare({
+      cwd: atomic.repository,
+      runId,
+      sessionId: atomicAllocationOwner(leadId),
+      recorderSessionId: leadId,
+      executor: "pi",
+      workItem: atomic.intent,
+      leaseSeconds: 3600,
+    })
+
+    // when: lead opens a remediation workspace and inspects it
+    const remediated = await workspaces.workspaceOperation(
+      { operation: "remediate", workspace_id: original.descriptor.workspace_id, run_id: runId },
+      leadCtx,
+    )
+    expect(remediated.isError).toBeUndefined()
+    const remediatedDesc = (remediated.details as { descriptor: { workspace_id: string; session_id: string } })
+      .descriptor
+    const inspected = await workspaces.workspaceOperation(
+      { operation: "inspect", workspace_id: remediatedDesc.workspace_id },
+      leadCtx,
+    )
+
+    // then: remediation descriptor carries an owned session_id and is inspectable by the lead
+    expect(ownsAtomicTaskWorkspace(leadId, remediatedDesc.session_id)).toBe(true)
+    expect(ownsAtomicTaskWorkspace("foreign-lead", remediatedDesc.session_id)).toBe(false)
+    expect(inspected.isError).toBeUndefined()
+
+    // when: original workspace records a change, stops, integrates, and lead calls finish_run explicitly
+    await atomic.writeChange(original.descriptor.workspace_id, leadId)
+    await workspaces.service.stop(original.descriptor.workspace_id, async () => undefined)
+    await workspaces.service.integrate(original.descriptor.workspace_id)
+    const finished = await workspaces.workspaceOperation(
+      { operation: "finish_run", run_id: runId, workspace_ids: [original.descriptor.workspace_id] },
+      leadCtx,
+    )
+
+    // then: explicit finish_run promotes instead of stopping at manual status
+    expect(finished.isError).toBeUndefined()
+    expect((finished.details as { outcome: string }).outcome).toBe("promoted")
   })
 })

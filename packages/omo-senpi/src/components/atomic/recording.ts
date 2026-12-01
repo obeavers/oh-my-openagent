@@ -352,7 +352,7 @@ export function registerPiRecording(
       sessions.delete(surface.id)
     }
     const current = state?.session
-    const shouldCloseBackend = quitting || sessions.size === 0
+    const shouldCloseBackend = quitting
     if (!shouldCloseBackend) {
       if (current === undefined) return
       const drain = (async () => {
@@ -369,12 +369,6 @@ export function registerPiRecording(
     }
     backendClose ??= (async () => {
       try {
-        if (current && options.receipt && !quitting) {
-          const receipt = await options.port.flush(current, { timeoutMs: budget })
-          const remaining = Math.floor(deadline - performance.now())
-          if (!receipt.pending && !receipt.blocked && !receipt.failure && remaining > 0)
-            await issueReceipt(current, AbortSignal.timeout(remaining))
-        }
         if (closingSessions.size > 0) {
           await Promise.allSettled([...closingSessions.values()])
         }

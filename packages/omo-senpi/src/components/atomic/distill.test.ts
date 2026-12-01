@@ -173,4 +173,56 @@ describe("atomic distillation surface", () => {
     expect(survivingOutput.intent_id).toBe("INTENT-s-a")
     expect(afterAllClosed).toBe("No Atomic-bound session in this directory.")
   })
+
+  test("#given two active sessions in one host #when /atomic-distill receives commandCtx #then it targets the invoking session and clears on quit", async () => {
+    // given
+    const seenSessions: string[] = []
+    const pi = new FakeExtensionAPI()
+    const ctx = {
+      logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+      config: { getFlag: () => false },
+      atomicProjectMemory: async (sessionId: string) => {
+        seenSessions.push(sessionId)
+        return [{ path: "notes/build.md", text: `fact-${sessionId}` }]
+      },
+    } as unknown as ComponentContext
+    const distillation = createAtomicDistillation(ctx, {
+      client: {
+        memoryNew: async () => ({ file: "x", id: "01m8kepr8scmh59aetkdb4qsc1", kind: "context" }),
+        memoryAttest: async () => ({ conforms: true, violations: [] }),
+        vaultSync: async () => {},
+        memoryShow: async ({ id }) => ({
+          "@id": id,
+          "@type": "Memory" as const,
+          memoryKind: "context",
+          status: "active",
+          text: "",
+        }),
+      },
+      cwd: CWD,
+      repository: CWD,
+      env: {},
+      assignedIntent: (sessionId) => `INTENT-${sessionId}`,
+      ledger: { read: async () => [], write: async () => {} },
+    })
+    registerAtomicDistillation(pi, ctx, distillation, CWD)
+    const command = pi.commands.find((entry) => entry.name === "atomic-distill")?.options["handler"] as (
+      args: string,
+      commandCtx?: unknown,
+    ) => Promise<string>
+
+    // when
+    await pi.dispatch("session_start", { type: "session_start" }, sessionCtx("s-a"))
+    await pi.dispatch("session_start", { type: "session_start" }, sessionCtx("s-b"))
+    const targeted = JSON.parse(await command("plan", sessionCtx("s-a")))
+    const foreignCwd = await command("plan", sessionCtx("s-other", "/elsewhere"))
+    await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" }, sessionCtx("s-a"))
+    const afterQuit = await command("plan")
+
+    // then
+    expect(seenSessions).toEqual(["s-a"])
+    expect(targeted.intent_id).toBe("INTENT-s-a")
+    expect(foreignCwd).toBe("No Atomic-bound session in this directory.")
+    expect(afterQuit).toBe("No Atomic-bound session in this directory.")
+  })
 })

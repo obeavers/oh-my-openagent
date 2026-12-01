@@ -63,7 +63,7 @@ Methods (argument fields are exact):
 - Every success criterion needs observable evidence from a real surface: a channel (terminal/TUI via the xterm.js web terminal, HTTP, browser, computer-use) or, for CLI- or data-shaped criteria, an auxiliary surface (CLI stdout, DB diff, parsed config dump).
 - Evidence is bound to the tree it was captured at (`git rev-parse --short "HEAD^{tree}"`); it goes stale only when tracked content changes — a rebase or amend that keeps the tree identical keeps it valid. When the tree differs, re-run at the current HEAD and re-record, never relabel or regenerate. Record only after cleanup receipts exist.
 - Delegate code edits, test writes, fixes, and QA execution to right-sized omo-senpi subagents through the native `task` tool or through `workflow` nodes when the phase's lanes carry ordering.
-- Use `git` for git-tracked edits: inspect recent and touched-path commit history, then commit each verified work unit atomically in the repository's observed language, scope, and message style with only that unit's files staged. Never carry verified units into a later omnibus commit. Then push, open the PR, wait for CI and merge with the `github` skill.
+- Use `git` for git-tracked edits: inspect recent and touched-path commit history, then commit each verified work unit atomically in the repository's observed language, scope, and message style with only that unit's files staged. Never carry verified units into a later omnibus commit. Then push, open the PR, wait for CI and merge with the `github` skill. When Atomic is active in an Atomic repository (`.atomic/` with `atomic.enabled`), Atomic records turns and manages isolated sandboxes through `atomic_workspace`, `atomic_intent`, and `atomic_op` instead of git worktrees or raw git commits; publish an owned Atomic workspace draft view to a local Git branch only through `atomic_git_bridge` when Git delivery is needed.
 
 ## Team mode: decide it, do not default to it
 
@@ -78,7 +78,7 @@ When the units are genuinely independent — separate files, no shared contract 
 
 Under team mode, isolate and land per unit:
 
-- **One git worktree per member**, never a shared checkout — concurrent members editing one working tree corrupt each other's diffs and evidence. Give each member its own branch off the base and its own worktree path. Apply the same resource rules when creating member worktrees.
+- **One isolated checkout per member**, never a shared checkout — concurrent members editing one working tree corrupt each other's diffs and evidence. In Git repositories, give each member its own branch off the base and its own worktree path; when Atomic isolation is active, use Atomic sandboxes (`atomic_workspace`) and promote reviewed work with `atomic_workspace` (`promote` / `finish_run`) instead of git worktrees. Apply the same resource rules when creating member checkouts.
 - **Merge per work unit, as each unit is verified.** A member's unit lands when its own evidence is captured and its gates are green; it does not wait for the slowest sibling. Integrate each merged unit back into the base the others branch from, so overlapping members rebase onto real merged work rather than guessing at it.
 - **Conflicts are the lead's job.** When two members' units touch the same lines, the lead decides the order they land and tells the later member what changed; members never resolve a sibling's conflict blind.
 

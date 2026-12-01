@@ -889,7 +889,7 @@ class TaskManagerImpl implements TaskManager {
       runId,
       workItem: source.intent,
       expectedChildren,
-      ...(kind === "tasks" ? { promotion: atomic.settings.promotion } : {}),
+      promotion: atomic.settings.promotion,
     })
   }
 

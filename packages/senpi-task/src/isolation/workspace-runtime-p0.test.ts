@@ -5,6 +5,7 @@ import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 
 import { workspaceFixture } from "../../../atomic-core/src/workspace-test-fixture"
 import type { DagNodeId, DagRunId } from "../dag/types"
+import { atomicAllocationOwner, ownsAtomicTaskWorkspace } from "./workspace-lifecycle-owner"
 import { createTaskManager } from "../manager/manager"
 import { categoryPlanner } from "../manager/__fixtures__/manager-fakes"
 import { createTaskRecordStore } from "../store"
@@ -284,5 +285,60 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
     } finally {
       await atomic.dispose()
     }
+  })
+
+  test("#given isolation.promotion is on_success #when startAtomicRun starts a teams run #then createRun receives promotion on_success", async () => {
+    // given
+    const fixture = tempGitRepo()
+    const atomic = await workspaceFixture()
+    const createRunCalls: Array<Parameters<typeof atomic.service.createRun>[0]> = []
+    try {
+      const { manager } = makeIsolationManager({
+        fixture,
+        runner: new WritingRunner(),
+        cwd: atomic.repository,
+        atomicWorkspace: {
+          service: {
+            ...atomic.service,
+            createRun: async (request) => {
+              createRunCalls.push(request)
+              return await atomic.service.createRun(request)
+            },
+          },
+          settings: OmoAtomicSettingsSchema.parse({
+            enabled: true,
+            isolation: { enabled: true, teams: true, tasks: false, promotion: "on_success" },
+          }).isolation,
+          resolveSource: async () => ({ cwd: atomic.repository, intent: atomic.intent }),
+          recorder: () => () => undefined,
+        },
+      })
+      if (manager.startAtomicRun === undefined) throw new Error("the manager exposes no Atomic run service")
+
+      // when
+      const runView = await manager.startAtomicRun("lead-1", "team-auto-promote", "teams", 2)
+
+      // then
+      expect(runView).toBe("omo-run-team-auto-promote")
+      expect(createRunCalls).toHaveLength(1)
+      expect(createRunCalls[0]?.promotion).toBe("on_success")
+    } finally {
+      await atomic.dispose()
+    }
+  })
+
+  test("#given atomicAllocationOwner and legacy remediate owners #when checking workspace ownership #then both match their lead and reject others", () => {
+    // given
+    const lead = "lead-session"
+    const allocated = atomicAllocationOwner(lead)
+    const legacyRemediate = `${lead}:remediate:11111111-2222-4333-8444-555555555555`
+    const malformedRemediate = `${lead}:remediate:not-a-uuid`
+
+    // when / then
+    expect(ownsAtomicTaskWorkspace(lead, allocated)).toBe(true)
+    expect(ownsAtomicTaskWorkspace(lead, legacyRemediate)).toBe(true)
+    expect(ownsAtomicTaskWorkspace("other-lead", allocated)).toBe(false)
+    expect(ownsAtomicTaskWorkspace("other-lead", legacyRemediate)).toBe(false)
+    expect(ownsAtomicTaskWorkspace(lead, malformedRemediate)).toBe(false)
   })
 })
