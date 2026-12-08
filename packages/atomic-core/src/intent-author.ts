@@ -49,7 +49,10 @@ export const atomicIntentAuthorInput = z
         }),
       )
       .max(64),
-    refs: z.array(z.strictObject({ to: directiveUrn, edge: z.enum(ATOMIC_INTENT_REF_EDGES) })).max(64).default([]),
+    refs: z
+      .array(z.strictObject({ to: directiveUrn, edge: z.enum(ATOMIC_INTENT_REF_EDGES) }))
+      .max(64)
+      .default([]),
     informed_by: z.array(directiveUrn).max(64).default([]),
   })
   .superRefine((draft, ctx) => {

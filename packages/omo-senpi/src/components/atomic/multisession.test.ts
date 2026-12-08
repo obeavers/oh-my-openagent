@@ -161,9 +161,9 @@ describe("Atomic multi-session isolation in Senpi", () => {
     )
 
     // then
-    expect(
-      warnings.some((entry) => Array.isArray(entry) && entry[0] === "Atomic child session fork skipped"),
-    ).toBe(true)
+    expect(warnings.some((entry) => Array.isArray(entry) && entry[0] === "Atomic child session fork skipped")).toBe(
+      true,
+    )
   })
 
   test("#given an owned run workspace #when remediate and explicit finish_run run via workspaceOperation #then remediate uses an owned session_id and finish_run promotes even under manual policy", async () => {

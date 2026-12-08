@@ -737,7 +737,5 @@ test("#given a stored intent and goal #when atomic_intent link runs #then it inv
     goal: "ship-v1",
     raw: `Linked goal 'ship-v1' to intent ${intentId}`,
   })
-  expect(requests.map(({ args }) => args)).toEqual([
-    ["intent", "link", "--no-color", "--goal=ship-v1", "--", intentId],
-  ])
+  expect(requests.map(({ args }) => args)).toEqual([["intent", "link", "--no-color", "--goal=ship-v1", "--", intentId]])
 })

@@ -496,7 +496,10 @@ test("#given beforeSessionStart returns alreadyStarted true #when session starts
   onTestFinished(() => removeTree(cwd, { maxRetries: 10, retryDelay: 100 }))
   const pi = new FakeExtensionAPI()
   pi.cwd = cwd
-  const recorded: Array<{ session: AtomicRecordingSession & { readonly sessionAlreadyStarted?: boolean }; verb: string }> = []
+  const recorded: Array<{
+    session: AtomicRecordingSession & { readonly sessionAlreadyStarted?: boolean }
+    verb: string
+  }> = []
   registerPiRecording(pi, {
     port: {
       record: async (session, event) => {

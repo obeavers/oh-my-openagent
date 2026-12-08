@@ -176,12 +176,7 @@ export function registerPiRecording(
   const warnedSessions = new Set<string>()
   let backendClose: Promise<void> | undefined
 
-  function warnDegraded(
-    sessionId: string,
-    verb: AtomicHookVerb<"pi">,
-    reason: string,
-    eventCtx?: unknown,
-  ): void {
+  function warnDegraded(sessionId: string, verb: AtomicHookVerb<"pi">, reason: string, eventCtx?: unknown): void {
     if (warnedSessions.has(sessionId)) return
     warnedSessions.add(sessionId)
     options.logger.warn(DEGRADED_RECORDING_WARNING, { sessionId, verb, reason })
@@ -280,11 +275,7 @@ export function registerPiRecording(
     const eventFields = fields(event)
     const reason = eventFields["reason"]
     const source =
-      reason === "reload" || reason === "resume"
-        ? "resume"
-        : eventFields["source"] === "new"
-          ? "new"
-          : "startup"
+      reason === "reload" || reason === "resume" ? "resume" : eventFields["source"] === "new" ? "new" : "startup"
     const state: RecordedSessionState = {
       session,
       turnId: undefined,

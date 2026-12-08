@@ -436,9 +436,7 @@ describe("atomic client version gate", () => {
   test("#given status and diff reads #when invoked #then they receive the 30s status timeout budget", async () => {
     // given
     const { client, requests } = clientRouting((request) =>
-      request.args[0] === "status"
-        ? exited(readFixture("status-json.txt"))
-        : exited(readFixture("diff-json.txt")),
+      request.args[0] === "status" ? exited(readFixture("status-json.txt")) : exited(readFixture("diff-json.txt")),
     )
 
     // when
