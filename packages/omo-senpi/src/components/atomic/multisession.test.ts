@@ -162,7 +162,7 @@ describe("Atomic multi-session isolation in Senpi", () => {
 
     // then
     expect(
-      warnings.some((entry) => Array.isArray(entry) && entry[0] === "Atomic child session correlation failed"),
+      warnings.some((entry) => Array.isArray(entry) && entry[0] === "Atomic child session fork skipped"),
     ).toBe(true)
   })
 
@@ -273,7 +273,7 @@ describe("Atomic multi-session isolation in Senpi", () => {
     expect((finished.details as { outcome: string }).outcome).toBe("promoted")
   })
 
-  test("#given a shared-checkout child #when correlate starts the child #then sessionFork runs at the latest parent turn before session-start", async () => {
+  test("#given a shared-checkout child #when correlate starts the child #then sessionFork runs at the latest parent turn without dispatching hook:session-start", async () => {
     // given
     const root = mkdtempSync(join(tmpdir(), "atomic-correlate-fork-"))
     onTestFinished(() => removeTree(root))
@@ -402,8 +402,8 @@ describe("Atomic multi-session isolation in Senpi", () => {
       },
     )
 
-    // then
-    expect(calls.map((entry) => entry.step)).toEqual(["session-fork", "hook:session-start"])
+    // then: session-fork binds the child without mutating current_view via hook:session-start
+    expect(calls.map((entry) => entry.step)).toEqual(["session-fork"])
     expect(calls[0]?.args).toEqual([
       "session",
       "fork",

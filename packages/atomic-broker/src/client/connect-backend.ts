@@ -115,7 +115,20 @@ async function direct(o: Options): Promise<AtomicBackend> {
     probe,
     recording,
     async scope(cwd, signal) {
-      const s = await ready().client.status({ cwd, signal })
+      const client = ready().client
+      if (typeof client.viewList === "function") {
+        const list = await client.viewList({ cwd, signal })
+        const current = list.views.find((entry) => entry.name === list.current_view)
+        return {
+          repository: list.repository_root,
+          cwd,
+          view: list.current_view,
+          state: current?.state ?? "",
+          clean: true,
+          needsReindex: false,
+        }
+      }
+      const s = await client.status({ cwd, signal })
       return {
         repository: s.repository_root,
         cwd,

@@ -17,6 +17,7 @@ import {
 } from "./contracts"
 import { type AtomicCallOptions, type AtomicRunner, requireRepositoryRelativePath } from "./client-runner"
 import type { AtomicContracts } from "./contracts/families"
+import { ATOMIC_STATUS_TIMEOUT_MS } from "./transport"
 
 const READ = { sideEffectsPossible: false }
 
@@ -185,11 +186,17 @@ export function createVcsOperations(run: AtomicRunner, contracts: AtomicContract
 
   return {
     async status(call) {
-      const stdout = await run({ operation: "status", args: ["status", "--json"], mutation: false }, call)
+      const stdout = await run(
+        { operation: "status", args: ["status", "--json"], mutation: false, timeoutMs: ATOMIC_STATUS_TIMEOUT_MS },
+        call,
+      )
       return parseJsonContract(contracts.status, stdout, { operation: "status", ...READ })
     },
     async diff(call) {
-      const stdout = await run({ operation: "diff", args: ["diff", "--json"], mutation: false }, call)
+      const stdout = await run(
+        { operation: "diff", args: ["diff", "--json"], mutation: false, timeoutMs: ATOMIC_STATUS_TIMEOUT_MS },
+        call,
+      )
       return parseJsonContract(contracts.diff, stdout, { operation: "diff", ...READ })
     },
     async log(call) {

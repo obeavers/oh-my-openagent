@@ -21,7 +21,10 @@ surfaces.
   `atomic_op`, `atomic_git_bridge` (when `atomic.git_bridge.enabled` is true),
   and `atomic_distill` (OpenCode and Senpi).
 
-Inspect state with `atomic_vcs` (`status`, `diff`, `log`, `change`).
+Inspect state with `atomic_vcs` (`status`, `diff`, `log`, `change`). In large
+repositories, keep build and dependency directories (`node_modules/`, `dist/`,
+`.astro/`, `.next/`, `target/`, etc.) listed in `.atomicignore` so `status` and
+`diff` stay fast and never scan generated artifacts.
 `change` returns the recorded provenance (model, tokens, cost, session) and the
 turn's decision ledger; read it to learn why code exists before changing it.
 `atomic_vcs provenance` returns a W3C PROV JSON-LD document for `change_hash`,
@@ -74,9 +77,18 @@ investigations; those skills are not required.
   multi-intent and change lineage graph.
 - Use `author` to create and validate a typed draft. Supply `title`, `kind`,
   `why`, `criteria` (strings), `tasks` (`text`, one-based `criteria` indices,
-  repository-relative `files`), `refs` (`to` URN and `edge`), and `informed_by`
-  memory URNs. Use empty arrays when a list does not apply. Validation returns
-  Atomic's SHACL findings, including missing proof on an unsigned draft.
+  repository-relative `files`), `refs` (`to` URN and `edge` from `depends`,
+  `blockedBy`, `remediates`, `reviews`, `declaresImplementation`), and
+  `informed_by` memory URNs. Use empty arrays when a list does not apply.
+  Validation returns Atomic's SHACL findings, including missing proof on an
+  unsigned draft.
+- Use `delete` (`intent_id`) to remove an unstarted backlog draft (for example,
+  to clean up an abandoned draft). Use `link` (`intent_id`, `goal`) to link a
+  vault goal to a stored intent.
+- Follow the end-to-end delivery sequence for coordinated work:
+  `atomic_intent author` -> `atomic_intent start` -> `dag` or isolated writing
+  subagents -> `atomic_workspace promote` or `finish_run` ->
+  `atomic_vcs evidence_manifest` -> `atomic_intent submit_review`.
 - Use `submit_review` when the checklist is complete. It syncs and validates
   the work. If it returns a signing command, show that command to the human
   author and retry after they run it. Only valid work moves to `needs-review`.

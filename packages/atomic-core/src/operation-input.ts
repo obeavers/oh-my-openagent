@@ -157,6 +157,8 @@ export const atomicOperationInputs = {
       ...intentId,
       max_nodes: z.number().int().min(1).max(5000).optional(),
     }),
+    z.strictObject({ operation: z.literal("delete"), ...intentId }),
+    z.strictObject({ operation: z.literal("link"), ...intentId, goal: text }),
     z.strictObject({ operation: z.enum(["show", "validate", "attest", "start", "submit_review"]), ...intentId }),
   ]),
   atomic_memory: z.union([

@@ -372,3 +372,271 @@ test("#given a hung beforeClose callback #when session_shutdown runs #then befor
     jest.useRealTimers()
   }
 })
+
+test("#given an active session #when session_shutdown fires with reason reload #then session-end is NOT emitted while normal shutdown emits session-end", async () => {
+  // given
+  const cwd = mkdtempSync(join(tmpdir(), "atomic-reload-shutdown-"))
+  onTestFinished(() => removeTree(cwd, { maxRetries: 10, retryDelay: 100 }))
+  const pi = new FakeExtensionAPI()
+  pi.cwd = cwd
+  const recorded: Array<{ sessionId: string; verb: string; payload: Record<string, unknown> }> = []
+  const flushed: string[] = []
+  const recorder = registerPiRecording(pi, {
+    port: {
+      record: async (session, event) => {
+        recorded.push({
+          sessionId: session.sessionId,
+          verb: event.verb,
+          payload: event.payload as Record<string, unknown>,
+        })
+        return "queued" as const
+      },
+      flush: async (session) => {
+        flushed.push(session.sessionId)
+        return {
+          started: true,
+          pending: 0,
+          blocked: false,
+          ended: false,
+          turnOpen: false,
+          correlation: "complete",
+          ackedVerbs: ["session-start"],
+        }
+      },
+      close: async () => {},
+    },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    checkout: cwd,
+    repository: cwd,
+    timeoutMs: 1000,
+    resolveOwner: () => "omo",
+  })
+  const makeCtx = (id: string) => ({
+    cwd,
+    agentDir: cwd,
+    sessionManager: { getSessionId: () => id, getEntries: () => [], getBranch: () => [] },
+  })
+  const ctxReload = makeCtx("sess-reload")
+  const ctxNormal = makeCtx("sess-normal")
+
+  // when: reload shutdown fires for sess-reload and normal shutdown fires for sess-normal
+  await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, ctxReload)
+  await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "reload" }, ctxReload)
+  await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, ctxNormal)
+  await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit", closed: true }, ctxNormal)
+  await recorder.finish()
+
+  // then: sess-reload flushed without emitting session-end, while sess-normal emitted session-end
+  expect(recorded.filter((entry) => entry.sessionId === "sess-reload").map((entry) => entry.verb)).toEqual([
+    "session-start",
+  ])
+  expect(flushed).toContain("sess-reload")
+  expect(recorded.filter((entry) => entry.sessionId === "sess-normal").map((entry) => entry.verb)).toEqual([
+    "session-start",
+    "session-end",
+  ])
+})
+
+test("#given a reloaded runner #when session_start fires with reason reload #then source is resume and subsequent turns record on the same session", async () => {
+  // given
+  const cwd = mkdtempSync(join(tmpdir(), "atomic-reload-resume-"))
+  onTestFinished(() => removeTree(cwd, { maxRetries: 10, retryDelay: 100 }))
+  const pi = new FakeExtensionAPI()
+  pi.cwd = cwd
+  const recorded: Array<{ sessionId: string; verb: string; payload: Record<string, unknown> }> = []
+  registerPiRecording(pi, {
+    port: {
+      record: async (session, event) => {
+        recorded.push({
+          sessionId: session.sessionId,
+          verb: event.verb,
+          payload: event.payload as Record<string, unknown>,
+        })
+        return "queued" as const
+      },
+      flush: async () => ({
+        started: true,
+        pending: 0,
+        blocked: false,
+        ended: false,
+        turnOpen: false,
+        correlation: "complete",
+        ackedVerbs: ["session-start", "user-prompt", "stop"],
+      }),
+      close: async () => {},
+    },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    checkout: cwd,
+    repository: cwd,
+    timeoutMs: 1000,
+    resolveOwner: () => "omo",
+  })
+  const makeCtx = (entries: unknown[] = []) => ({
+    cwd,
+    agentDir: cwd,
+    sessionManager: { getSessionId: () => "sess-1", getEntries: () => entries, getBranch: () => entries },
+  })
+
+  // when: session_start fires with reason reload followed by a user turn
+  await pi.dispatch("session_start", { type: "session_start", reason: "reload" }, makeCtx())
+  await pi.dispatch("before_agent_start", { trigger: "prompt", prompt: "after reload" }, makeCtx())
+  const withTurn = makeCtx([{ type: "message", id: "u-2", message: { role: "user" } }])
+  await pi.dispatch("message_start", { message: { role: "assistant" } }, withTurn)
+  await pi.dispatch("agent_settled", {}, withTurn)
+
+  // then: session-start carries source "resume" and user-prompt + stop record cleanly
+  expect(recorded.map((entry) => entry.verb)).toEqual(["session-start", "user-prompt", "stop"])
+  expect(recorded[0]?.payload["source"]).toBe("resume")
+  expect(recorded[1]?.payload["prompt"]).toBe("after reload")
+})
+
+test("#given beforeSessionStart returns alreadyStarted true #when session starts and runs a turn #then sessionAlreadyStarted is set, session-start is omitted, and turns record cleanly", async () => {
+  // given
+  const cwd = mkdtempSync(join(tmpdir(), "atomic-already-started-"))
+  onTestFinished(() => removeTree(cwd, { maxRetries: 10, retryDelay: 100 }))
+  const pi = new FakeExtensionAPI()
+  pi.cwd = cwd
+  const recorded: Array<{ session: AtomicRecordingSession & { readonly sessionAlreadyStarted?: boolean }; verb: string }> = []
+  registerPiRecording(pi, {
+    port: {
+      record: async (session, event) => {
+        recorded.push({
+          session: session as AtomicRecordingSession & { readonly sessionAlreadyStarted?: boolean },
+          verb: event.verb,
+        })
+        return "queued" as const
+      },
+      flush: async () => ({
+        started: true,
+        pending: 0,
+        blocked: false,
+        ended: false,
+        turnOpen: false,
+        correlation: "complete",
+        ackedVerbs: ["user-prompt", "stop"],
+      }),
+      close: async () => {},
+    },
+    beforeSessionStart: async () => ({ alreadyStarted: true }),
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    checkout: cwd,
+    repository: cwd,
+    timeoutMs: 1000,
+    resolveOwner: () => "omo",
+  })
+  const makeCtx = (entries: unknown[] = []) => ({
+    cwd,
+    agentDir: cwd,
+    sessionManager: { getSessionId: () => "child-forked", getEntries: () => entries, getBranch: () => entries },
+  })
+
+  // when
+  await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, makeCtx())
+  await pi.dispatch("before_agent_start", { trigger: "prompt", prompt: "child turn" }, makeCtx())
+  const withTurn = makeCtx([{ type: "message", id: "u-child-1", message: { role: "user" } }])
+  await pi.dispatch("message_start", { message: { role: "assistant" } }, withTurn)
+  await pi.dispatch("agent_settled", {}, withTurn)
+  await setImmediate()
+
+  // then: no session-start emitted, and user-prompt + stop carry sessionAlreadyStarted: true
+  expect(recorded.map((entry) => entry.verb)).toEqual(["user-prompt", "stop"])
+  expect(recorded[0]?.session.sessionAlreadyStarted).toBe(true)
+  expect(recorded[1]?.session.sessionAlreadyStarted).toBe(true)
+})
+
+test("#given recording degrades via ignored user-prompt or thrown error #when multiple turns occur #then a warning notice fires once per session", async () => {
+  // given
+  const cwd = mkdtempSync(join(tmpdir(), "atomic-degraded-warn-"))
+  onTestFinished(() => removeTree(cwd, { maxRetries: 10, retryDelay: 100 }))
+  const pi = new FakeExtensionAPI()
+  pi.cwd = cwd
+  const uiNotices: Array<{ message: string; type?: string }> = []
+  const loggerWarnings: Array<{ message: string; details?: unknown }> = []
+  let mode: "ignore" | "throw" = "ignore"
+  registerPiRecording(pi, {
+    port: {
+      record: async (_session, event) => {
+        if (event.verb === "session-start") return "queued" as const
+        if (mode === "ignore" && event.verb === "user-prompt") return "ignored" as const
+        if (mode === "throw") throw new Error("broker down")
+        return "queued" as const
+      },
+      flush: async () => ({
+        started: true,
+        pending: 0,
+        blocked: false,
+        ended: false,
+        turnOpen: false,
+        correlation: "complete",
+        ackedVerbs: [],
+      }),
+      close: async () => {},
+    },
+    logger: {
+      info: () => {},
+      warn: (message, details) => loggerWarnings.push({ message, details }),
+      error: () => {},
+    },
+    checkout: cwd,
+    repository: cwd,
+    timeoutMs: 1000,
+    resolveOwner: () => "omo",
+  })
+  const makeCtx = (id: string, entries: unknown[] = []) => ({
+    cwd,
+    agentDir: cwd,
+    ui: {
+      notify: (message: string, type?: string) => uiNotices.push({ message, type }),
+    },
+    sessionManager: { getSessionId: () => id, getEntries: () => entries, getBranch: () => entries },
+  })
+
+  // when: two turns on sess-ignored both get "ignored" for user-prompt
+  await pi.dispatch("session_start", { type: "session_start" }, makeCtx("sess-ignored"))
+  await pi.dispatch("before_agent_start", { trigger: "prompt", prompt: "turn 1" }, makeCtx("sess-ignored"))
+  await pi.dispatch(
+    "message_start",
+    { message: { role: "assistant" } },
+    makeCtx("sess-ignored", [{ type: "message", id: "u1", message: { role: "user" } }]),
+  )
+  await pi.dispatch("before_agent_start", { trigger: "prompt", prompt: "turn 2" }, makeCtx("sess-ignored"))
+  await pi.dispatch(
+    "message_start",
+    { message: { role: "assistant" } },
+    makeCtx("sess-ignored", [
+      { type: "message", id: "u1", message: { role: "user" } },
+      { type: "message", id: "u2", message: { role: "user" } },
+    ]),
+  )
+  await setImmediate()
+
+  // then: UI notice and degraded warning fired exactly once for sess-ignored
+  expect(uiNotices).toHaveLength(1)
+  expect(uiNotices[0]?.type).toBe("warning")
+  expect(uiNotices[0]?.message).toContain("Atomic recording degraded")
+  expect(loggerWarnings.filter((w) => w.message.includes("Atomic recording degraded"))).toHaveLength(1)
+
+  // when: a second session encounters thrown recording errors on two turns
+  mode = "throw"
+  await pi.dispatch("session_start", { type: "session_start" }, makeCtx("sess-throw"))
+  await pi.dispatch("before_agent_start", { trigger: "prompt", prompt: "turn 1" }, makeCtx("sess-throw"))
+  await pi.dispatch(
+    "message_start",
+    { message: { role: "assistant" } },
+    makeCtx("sess-throw", [{ type: "message", id: "u1", message: { role: "user" } }]),
+  )
+  await pi.dispatch("before_agent_start", { trigger: "prompt", prompt: "turn 2" }, makeCtx("sess-throw"))
+  await pi.dispatch(
+    "message_start",
+    { message: { role: "assistant" } },
+    makeCtx("sess-throw", [
+      { type: "message", id: "u1", message: { role: "user" } },
+      { type: "message", id: "u2", message: { role: "user" } },
+    ]),
+  )
+  await setImmediate()
+
+  // then: UI notice fired once for sess-throw (2 total across 2 sessions)
+  expect(uiNotices).toHaveLength(2)
+  expect(loggerWarnings.filter((w) => w.message.includes("Atomic recording degraded"))).toHaveLength(2)
+})

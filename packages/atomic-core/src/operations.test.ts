@@ -301,7 +301,7 @@ test("author submits canonical directives on stdin and preserves Atomic's SHACL 
     why: "Track authored content.",
     criteria: ["The fixture can be checked."],
     tasks: [{ text: "Create the fixture.", criteria: [1], files: ["fixture.txt"] }],
-    refs: [{ to: "urn:atomic:intent:01M8HYX745ZTATT0M5KZE1NXTB", edge: "motivates" }],
+    refs: [{ to: "urn:atomic:intent:01M8HYX745ZTATT0M5KZE1NXTB", edge: "depends" }],
     informed_by: ["urn:atomic:memory:source"],
   })
   // then
@@ -315,7 +315,7 @@ test("author submits canonical directives on stdin and preserves Atomic's SHACL 
       ":::why\nTrack authored content.\n:::",
       ":::acceptance-criterion{#01M8JW60TKHWNP6FM30NEKS99P-ac-1 status=unmet}\nThe fixture can be checked.\n:::",
       ":::task{#01M8JW60TKHWNP6FM30NEKS99P-1 status=open criteria=01M8JW60TKHWNP6FM30NEKS99P-ac-1}\nCreate the fixture.\n::file-ref{path=fixture.txt}\n:::",
-      ":::ref{to=urn:atomic:intent:01M8HYX745ZTATT0M5KZE1NXTB edge=motivates}\n:::\n",
+      ":::ref{to=urn:atomic:intent:01M8HYX745ZTATT0M5KZE1NXTB edge=depends}\n:::\n",
     ].join("\n\n"),
   })
 })
@@ -565,6 +565,8 @@ test.each([
   ["atomic_intent", { operation: "graph", intent_id: "i" }, false],
   ["atomic_intent", { operation: "attest", intent_id: "i" }, false],
   ["atomic_intent", { operation: "author" }, true],
+  ["atomic_intent", { operation: "delete", intent_id: "i" }, true],
+  ["atomic_intent", { operation: "link", intent_id: "i", goal: "g" }, true],
   ["atomic_intent", { operation: "review" }, true],
   ["atomic_intent", { operation: "done" }, false],
   ["atomic_intent", { title: "no operation" }, true],
@@ -699,4 +701,43 @@ test.each([
   // when / then
   await expect(execute(tool, input)).rejects.toMatchObject({ code: "invalid_input" })
   expect(requests).toHaveLength(0)
+})
+
+test("#given an assigned intent #when atomic_intent delete runs #then it deletes with --force and clears the assignment", async () => {
+  // given
+  const { execute, assignedIntent, requests } = setup(({ args }) => {
+    if (args[1] === "delete") {
+      return exited(JSON.stringify({ deleted: true, id: intentId, intent_file: ".atomic/vault/intent.md" }))
+    }
+    return exited("", 4, `unexpected ${args.join(" ")}`)
+  }, intentId)
+
+  // when
+  const result = await execute("atomic_intent", { operation: "delete", intent_id: intentId })
+
+  // then
+  expect(result).toMatchObject({ deleted: true, id: intentId })
+  expect(assignedIntent()).toBeUndefined()
+  expect(requests.map(({ args }) => args)).toEqual([["intent", "delete", "--force", "--json", "--", intentId]])
+})
+
+test("#given a stored intent and goal #when atomic_intent link runs #then it invokes atomic intent link with --goal", async () => {
+  // given
+  const { execute, requests } = setup(({ args }) => {
+    if (args[1] === "link") return exited(`Linked goal 'ship-v1' to intent ${intentId}\n`)
+    return exited("", 4, `unexpected ${args.join(" ")}`)
+  })
+
+  // when
+  const result = await execute("atomic_intent", { operation: "link", intent_id: intentId, goal: "ship-v1" })
+
+  // then
+  expect(result).toEqual({
+    id: intentId,
+    goal: "ship-v1",
+    raw: `Linked goal 'ship-v1' to intent ${intentId}`,
+  })
+  expect(requests.map(({ args }) => args)).toEqual([
+    ["intent", "link", "--no-color", "--goal=ship-v1", "--", intentId],
+  ])
 })

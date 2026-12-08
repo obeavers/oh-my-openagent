@@ -322,6 +322,7 @@ export async function registerAtomicRuntime(
       settings,
       repository: repositoryRoot,
       view: ready.currentView,
+      hasGit: existsSync(join(repositoryRoot, ".git")),
       signal: AbortSignal.timeout(5000),
     })
     if (!gitDisplacement.active && settings.displacement.git_master) {
@@ -448,7 +449,7 @@ export async function registerAtomicRuntime(
         : {
             beforeSessionStart: async (surface) => {
               if (surface.id === inheritedParentSessionId) return
-              await forkAtomicChildSession({
+              const forked = await forkAtomicChildSession({
                 client,
                 cwd: repository,
                 parentSessionId: inheritedParentSessionId,
@@ -462,6 +463,7 @@ export async function registerAtomicRuntime(
                     code: error instanceof AtomicError ? error.code : "unexpected_error",
                   }),
               })
+              if (forked !== undefined) return { alreadyStarted: true }
             },
           }),
       ...(enrich === undefined && workspace === undefined

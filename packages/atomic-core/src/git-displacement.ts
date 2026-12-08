@@ -10,21 +10,24 @@ export type AtomicGitDisplacementRequest = {
   readonly repository: string
   readonly view: string
   readonly mutationRefusal?: AtomicErrorCode
+  readonly hasGit?: boolean
   readonly signal?: AbortSignal
 }
 
 /**
- * Whether omo may displace the Git skill: the user opted into `displacement.git_master` and the Git bridge, and
- * `git shim verify` passed for the repository's current view. Verification is cached per repository and discarded
- * when the view changes; nothing is spawned while either switch is off.
+ * Whether omo may displace the Git skill: the user opted into `displacement.git_master` and either the repository
+ * has no `.git` directory (`hasGit === false`) or the Git bridge is enabled and `git shim verify` passed for the
+ * repository's current view. Verification is cached per repository and discarded when the view changes; nothing is
+ * spawned while either switch is off.
  */
 export function createGitDisplacementGate(client: Pick<AtomicClient, "gitShimVerify">) {
   const verified = new Map<string, { readonly view: string; readonly result: AtomicGitDisplacement }>()
   return async (request: AtomicGitDisplacementRequest): Promise<AtomicGitDisplacement> => {
     const { settings, repository, view } = request
     if (!settings.displacement.git_master) return { active: false, reason: "displacement.git_master is off" }
-    if (!settings.git_bridge.enabled) return { active: false, reason: "git_bridge is off" }
     if (request.mutationRefusal !== undefined) return { active: false, reason: request.mutationRefusal }
+    if (request.hasGit === false) return { active: true, view }
+    if (!settings.git_bridge.enabled) return { active: false, reason: "git_bridge is off" }
     const cached = verified.get(repository)
     if (cached?.view === view) return cached.result
     try {

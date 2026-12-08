@@ -1,5 +1,6 @@
 import { Type, type TProperties } from "@sinclair/typebox"
 import {
+  ATOMIC_INTENT_REF_EDGES,
   AtomicError,
   atomicOperationMutates,
   atomicRecordingKeyPattern,
@@ -146,12 +147,15 @@ const tools = {
         "submit_review",
         "review",
         "done",
+        "delete",
+        "link",
       ),
       intent_id: Type.Optional(text),
       max_nodes: Type.Optional(Type.Integer({ minimum: 1, maximum: 5000 })),
       title: Type.Optional(text),
       kind: Type.Optional(operation("feature", "review", "bug", "chore", "remediation")),
       why: Type.Optional(text),
+      goal: Type.Optional(text),
       criteria: Type.Optional(Type.Array(text)),
       tasks: Type.Optional(
         Type.Array(
@@ -162,7 +166,7 @@ const tools = {
           }),
         ),
       ),
-      refs: Type.Optional(Type.Array(shape({ to: text, edge: text }))),
+      refs: Type.Optional(Type.Array(shape({ to: text, edge: operation(...ATOMIC_INTENT_REF_EDGES) }))),
       informed_by: Type.Optional(Type.Array(text)),
       review: Type.Optional(Type.String({ description: "Canonical urn:atomic:intent:<ULID> of the work to review" })),
       reviewer: Type.Optional(
@@ -188,6 +192,35 @@ const tools = {
   },
 } as const
 
+const MAX_ERROR_TEXT_CHARS = 500
+const SLOW_STATUS_THRESHOLD_MS = 5000
+const SLOW_STATUS_HINT =
+  "atomic status took over 5s. Consider adding generated or vendor directories (such as node_modules/, dist/, .astro/) to .atomicignore to speed up status checks."
+
+function boundErrorText(value: string | undefined, maxChars = MAX_ERROR_TEXT_CHARS): string | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim()
+  if (trimmed.length === 0) return undefined
+  return trimmed.length <= maxChars ? trimmed : `${trimmed.slice(0, maxChars - 14)}...[truncated]`
+}
+
+function isVcsStatusCall(tool: string, input: unknown): boolean {
+  return (
+    tool === "atomic_vcs" &&
+    typeof input === "object" &&
+    input !== null &&
+    "operation" in input &&
+    (input as { operation?: unknown }).operation === "status"
+  )
+}
+
+function attachHint(result: unknown, hint: string): unknown {
+  if (typeof result === "object" && result !== null && !Array.isArray(result)) {
+    return { ...result, hint }
+  }
+  return { result: result ?? null, hint }
+}
+
 function submittedIntentId(tool: string, input: unknown, assigned: string | undefined): string | undefined {
   if (tool !== "atomic_intent" || typeof input !== "object" || input === null) return undefined
   const { operation, intent_id } = input as { operation?: unknown; intent_id?: unknown }
@@ -211,9 +244,12 @@ export function registerAtomicTools(
     readonly workspaceOperation?: Awaited<ReturnType<typeof registerAtomicWorkspaces>>["workspaceOperation"]
     /** Fires after `atomic_intent submit_review` succeeded, with the intent that left the session's hands. */
     readonly onIntentSubmitted?: (intentId: string, eventCtx: unknown) => Promise<void> | void
+    readonly slowStatusThresholdMs?: number
   },
 ): void {
   const workspace = session.workspaceOperation
+  const slowStatusThresholdMs = session.slowStatusThresholdMs ?? SLOW_STATUS_THRESHOLD_MS
+  let slowStatusHintShown = false
   for (const [name, tool] of Object.entries({
     ...tools,
     atomic_workspace: {
@@ -258,7 +294,14 @@ export function registerAtomicTools(
             return await workspace(input, eventCtx)
           const { operations, scope, ownedSandbox } = await session.resolve(eventCtx, signal)
           const previous = operations.assignedIntent()
-          const result = await operations.execute({ tool: name, input, scope, signal, ownedSandbox })
+          const measureStatus = !slowStatusHintShown && isVcsStatusCall(name, input)
+          const startedAt = measureStatus ? performance.now() : 0
+          const rawResult = await operations.execute({ tool: name, input, scope, signal, ownedSandbox })
+          let result: unknown = rawResult
+          if (measureStatus && performance.now() - startedAt > slowStatusThresholdMs) {
+            slowStatusHintShown = true
+            result = attachHint(rawResult, SLOW_STATUS_HINT)
+          }
           const assigned = operations.assignedIntent()
           if (assigned !== undefined && assigned !== previous) session.saveAssignment(assigned)
           const submitted = submittedIntentId(name, input, assigned)
@@ -266,12 +309,14 @@ export function registerAtomicTools(
           return { content: [{ type: "text", text: JSON.stringify(result ?? null) }], details: result }
         } catch (error) {
           if (!(error instanceof AtomicError)) throw error
-          const evidence = error.code === "evidence_view_drift" || error.code === "evidence_artifact_drift"
+          const message = boundErrorText(error.message)
+          const diagnostic = boundErrorText(error.diagnostic)
           const details = {
             code: error.code,
             operation: error.operation,
             recovery: error.recovery,
-            ...(evidence ? { message: error.message } : {}),
+            ...(message !== undefined ? { message } : {}),
+            ...(diagnostic !== undefined ? { diagnostic } : {}),
           }
           return { content: [{ type: "text", text: JSON.stringify(details) }], details, isError: true }
         }

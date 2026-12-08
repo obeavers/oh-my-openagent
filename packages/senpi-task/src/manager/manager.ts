@@ -677,20 +677,17 @@ class TaskManagerImpl implements TaskManager {
     if (this.#isolation.isolates(spec)) {
       const prepared = await this.#isolation.prepare(spec, claimed.task_id)
       if (!prepared.ok) {
-        if (!("fallbackToUnisolated" in prepared && prepared.fallbackToUnisolated)) {
-          return this.#failSpawn({
-            claimed,
-            registration,
-            spec,
-            executionMode,
-            lease,
-            error_message: `isolation_unavailable: ${prepared.reason}`,
-            failure_kind: "isolation_unavailable",
-          })
-        }
-      } else {
-        isolation = prepared
+        return this.#failSpawn({
+          claimed,
+          registration,
+          spec,
+          executionMode,
+          lease,
+          error_message: `isolation_unavailable: ${prepared.reason}`,
+          failure_kind: "isolation_unavailable",
+        })
       }
+      isolation = prepared
     }
     try {
       const renamedRecord: TaskRecord =

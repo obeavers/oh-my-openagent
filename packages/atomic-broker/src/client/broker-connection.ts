@@ -34,6 +34,7 @@ type QueuedWrite = {
   readonly onStart?: () => void
   readonly onDone?: (err?: Error | null) => void
 }
+export const DEFAULT_BROKER_REQUEST_TIMEOUT_MS = 30_000
 const cancelled = (operation: string) => new AtomicError("cancelled", { operation, sideEffectsPossible: false })
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined, operation: string): Promise<T> {
   if (!signal) return work
@@ -219,7 +220,7 @@ export function createBrokerConnection(paths: BrokerPaths, ensure: () => Promise
             }),
           )
         }
-        const timer = setTimeout(cancel, options.timeoutMs ?? 7000)
+        const timer = setTimeout(cancel, options.timeoutMs ?? DEFAULT_BROKER_REQUEST_TIMEOUT_MS)
         timer.unref?.()
         signal?.addEventListener("abort", cancel, { once: true })
         pending.set(id, {

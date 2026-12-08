@@ -276,6 +276,14 @@ export function createAtomicOperations(options: OperationsOptions) {
               assignedIntentId = updated.id
               return updated
             })
+          case "delete":
+            return serialize(async () => {
+              const result = await mutate(() => client.intentDelete({ ...call, id: args.intent_id, force: true }))
+              if (assignedIntentId === args.intent_id) assignedIntentId = undefined
+              return result
+            })
+          case "link":
+            return serialize(() => mutate(() => client.intentLink({ ...call, id: args.intent_id, goal: args.goal })))
           case "submit_review":
             return serialize(() => submitAtomicIntentReview(client, { ...call, id: args.intent_id }, mutate))
           default: {

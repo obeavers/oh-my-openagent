@@ -3,7 +3,8 @@ import type { AtomicCapability } from "./capabilities"
 import { parseAtomicCliDiagnostic } from "./contracts"
 import { AtomicError } from "./errors"
 import { ATOMIC_OUTPUT_LIMIT_BYTES, type AtomicSpawn, type AtomicSpawnOutcome } from "./process"
-export const ATOMIC_READ_TIMEOUT_MS = 5000
+export const ATOMIC_READ_TIMEOUT_MS = 15_000
+export const ATOMIC_STATUS_TIMEOUT_MS = 30_000
 export type AtomicCallOptions = {
   readonly cwd: string
   readonly signal?: AbortSignal

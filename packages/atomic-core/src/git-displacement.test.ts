@@ -103,4 +103,39 @@ describe("createGitDisplacementGate", () => {
     expect(decision).toEqual({ active: false, reason: "git shim verify failed: command_failed" })
     expect(requests).toHaveLength(1)
   })
+
+  test("#given an Atomic-only repository with hasGit false and git_bridge off #when deciding #then displacement activates without spawning git shim verify", async () => {
+    // given
+    const { decide, requests } = gate(diverged())
+
+    // when
+    const decision = await decide({
+      settings: settings(true, false),
+      repository,
+      view: "main",
+      hasGit: false,
+    })
+
+    // then
+    expect(decision).toEqual({ active: true, view: "main" })
+    expect(requests).toHaveLength(0)
+  })
+
+  test("#given hasGit false with a mutationRefusal #when deciding #then displacement stays inactive without spawning", async () => {
+    // given
+    const { decide, requests } = gate(verified())
+
+    // when
+    const decision = await decide({
+      settings: settings(true, false),
+      repository,
+      view: "main",
+      hasGit: false,
+      mutationRefusal: "identity_missing",
+    })
+
+    // then
+    expect(decision).toEqual({ active: false, reason: "identity_missing" })
+    expect(requests).toHaveLength(0)
+  })
 })

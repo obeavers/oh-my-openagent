@@ -18,6 +18,7 @@ export const Session = z.object({
   owner: z.enum(["omo", "external", "conflict", "unavailable"]),
   timeoutMs: budget.positive(),
   lifecycleRunId: z.string().optional(),
+  sessionAlreadyStarted: z.boolean().optional(),
 })
 const payload = {
   payload: z.record(z.string(), z.unknown()),

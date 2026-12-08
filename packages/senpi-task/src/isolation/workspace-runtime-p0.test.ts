@@ -44,23 +44,38 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
         },
       })
 
-      const started = await manager.start({
+      // when
+      const explore = await manager.start({
         prompt: "search code",
         parent_session_id: "parent-1",
         depth: 1,
         subagent_type: "explore",
       })
-      expect(started.kind).toBe("started")
-      if (started.kind === "started") {
-        expect(store.load(started.task_id)?.workspace).toBeUndefined()
+      const librarian = await manager.start({
+        prompt: "read docs",
+        parent_session_id: "parent-1",
+        depth: 1,
+        subagent_type: "librarian",
+      })
+
+      // then
+      expect(explore.kind).toBe("started")
+      if (explore.kind === "started") {
+        expect(store.load(explore.task_id)?.workspace).toBeUndefined()
         expect(runner.startedSpecs[0]?.cwd).toBe(atomic.repository)
+      }
+      expect(librarian.kind).toBe("started")
+      if (librarian.kind === "started") {
+        expect(store.load(librarian.task_id)?.workspace).toBeUndefined()
+        expect(runner.startedSpecs[1]?.cwd).toBe(atomic.repository)
       }
     } finally {
       await atomic.dispose()
     }
   })
 
-  test("implicit default subagent delegation falls back to unisolated when parent has no assigned intent", async () => {
+  test("#given subagents isolation is enabled and parent has no assigned intent #when delegating a writing subagent #then it fails closed unless isolated: false is explicitly passed", async () => {
+    // given
     const fixture = tempGitRepo()
     const atomic = await workspaceFixture()
     const runner = new WritingRunner()
@@ -79,25 +94,32 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
             throw new AtomicError("invalid_input", {
               operation: "workspace",
               sideEffectsPossible: false,
-              message: "Use atomic_intent new and start before launching an Atomic workspace.",
+              message: "Use atomic_intent author and start before launching an Atomic workspace.",
             })
           },
           recorder: () => () => undefined,
         },
       })
 
+      // when
       const plain = await manager.start({
         prompt: "delegate task",
         parent_session_id: "parent-1",
         depth: 1,
         category: "quick",
       })
-      expect(plain.kind).toBe("started")
-      if (plain.kind === "started") {
-        expect(store.load(plain.task_id)?.workspace).toBeUndefined()
-        expect(runner.startedSpecs[0]?.cwd).toBe(atomic.repository)
-      }
 
+      // then
+      expect(plain.kind).toBe("start_failed")
+      if (plain.kind === "start_failed") {
+        expect(plain.failure_kind).toBe("isolation_unavailable")
+        expect(plain.error_message).toContain("atomic_intent")
+        expect(plain.error_message).toContain("start")
+        expect(plain.error_message).toContain("isolated: false")
+      }
+      expect(runner.startedSpecs).toHaveLength(0)
+
+      // when
       const explicit = await manager.start({
         prompt: "explicit isolated",
         parent_session_id: "parent-1",
@@ -105,11 +127,14 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
         category: "quick",
         isolated: true,
       })
+
+      // then
       expect(explicit.kind).toBe("start_failed")
       if (explicit.kind === "start_failed") {
         expect(explicit.failure_kind).toBe("isolation_unavailable")
       }
 
+      // when
       const dag = await manager.startOwned(
         {
           prompt: "dag node",
@@ -120,11 +145,14 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
         },
         { kind: "dag", runId: "run-1" as DagRunId, nodeId: "node-a" as DagNodeId, fingerprint: "fp-1" },
       )
+
+      // then
       expect(dag.kind).toBe("start_failed")
       if (dag.kind === "start_failed") {
         expect(dag.failure_kind).toBe("isolation_unavailable")
       }
 
+      // when
       const member = await manager.start({
         prompt: "team member",
         parent_session_id: "parent-1",
@@ -133,9 +161,29 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
         team_role: "member",
         atomicTeamWorkspace: true,
       })
+
+      // then
       expect(member.kind).toBe("start_failed")
       if (member.kind === "start_failed") {
         expect(member.failure_kind).toBe("isolation_unavailable")
+      }
+      expect(runner.startedSpecs).toHaveLength(0)
+
+      // when
+      const optOut = await manager.start({
+        prompt: "explicit unisolated task",
+        parent_session_id: "parent-1",
+        depth: 1,
+        category: "quick",
+        isolated: false,
+      })
+
+      // then
+      expect(optOut.kind).toBe("started")
+      if (optOut.kind === "started") {
+        expect(store.load(optOut.task_id)?.workspace).toBeUndefined()
+        expect(runner.startedSpecs).toHaveLength(1)
+        expect(runner.startedSpecs[0]?.cwd).toBe(atomic.repository)
       }
     } finally {
       await atomic.dispose()

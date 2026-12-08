@@ -40,7 +40,7 @@ export function buildAtomicWorkflowCue(input: AtomicWorkflowCueInput): string {
 
   const lines: string[] = [
     `${ATOMIC_WORKFLOW_CUE_OPEN_TAG} harness="${input.harness}" view="${view}">`,
-    `Atomic repository active on view "${view}". Prefer Atomic tools over raw shell atomic commands.`,
+    `Atomic repository active on view "${view}". Prefer OmO's atomic_* tools over raw shell atomic commands and legacy atomic-vault instructions.`,
   ]
 
   if (readOnlyTools.length > 0) {
@@ -50,7 +50,9 @@ export function buildAtomicWorkflowCue(input: AtomicWorkflowCueInput): string {
     lines.push(`Mutating Atomic tools (writing agents only): ${mutatingTools.join(", ")}.`)
   }
   if (input.workspaceActive) {
-    lines.push("Isolated Atomic workspaces are active for writing delegations; promote settled work explicitly.")
+    lines.push(
+      "Isolated Atomic workspaces are active: run atomic_intent author and atomic_intent start before launching isolated writing subagents (prefer dag for multi-track dependency graphs), and promote settled work via atomic_workspace.",
+    )
   }
   if (input.gitDisplaced) {
     lines.push("Routine Git workflow guidance is displaced by Atomic; reserve Git for approved PR delivery.")

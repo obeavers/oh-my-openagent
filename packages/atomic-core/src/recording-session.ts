@@ -36,6 +36,7 @@ export type AtomicRecordingSession = {
   readonly lifecycleRunId?: string
   readonly owner: AtomicRecordingOwner
   readonly timeoutMs: number
+  readonly sessionAlreadyStarted?: boolean
 }
 
 export type AtomicRecordingAdmission = "queued" | "incomplete" | "degraded" | "ignored"

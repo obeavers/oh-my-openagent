@@ -1,4 +1,9 @@
-import { AtomicError, atomicOperationMutates, atomicRecordingKeyPattern } from "@oh-my-opencode/atomic-core"
+import {
+  ATOMIC_INTENT_REF_EDGES,
+  AtomicError,
+  atomicOperationMutates,
+  atomicRecordingKeyPattern,
+} from "@oh-my-opencode/atomic-core"
 import { tool, type ToolDefinition } from "@opencode-ai/plugin"
 import { createRuntimeAtomicDistillation, summarizeDistillationPlan } from "./distill"
 import { atomicFailure, executeAtomicOperation } from "./operation-call"
@@ -204,12 +209,15 @@ export function createAtomicToolsRecord(
           "submit_review",
           "review",
           "done",
+          "delete",
+          "link",
         ]),
         title: text.optional(),
         intent_id: text.optional(),
         max_nodes: schema.number().int().min(1).max(5000).optional(),
         kind: schema.enum(["feature", "review", "bug", "chore", "remediation"]).optional(),
         why: text.optional(),
+        goal: text.optional(),
         criteria: list.optional(),
         tasks: schema
           .array(
@@ -220,7 +228,7 @@ export function createAtomicToolsRecord(
             }),
           )
           .optional(),
-        refs: schema.array(schema.object({ to: text, edge: text })).optional(),
+        refs: schema.array(schema.object({ to: text, edge: schema.enum(ATOMIC_INTENT_REF_EDGES) })).optional(),
         informed_by: list.optional(),
         review: text.describe("Canonical urn:atomic:intent:<ULID> of the work to review").optional(),
         reviewer: text.describe("Name of the independent human reviewer's local Atomic identity").optional(),

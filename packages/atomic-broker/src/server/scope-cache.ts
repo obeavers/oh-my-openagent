@@ -3,7 +3,15 @@ import type { AtomicClient, AtomicStatus } from "@oh-my-opencode/atomic-core"
 const MAX_SCOPE_CACHE_ENTRIES = 256
 const SCOPE_TTL_MS = 2000
 
-function toScope(status: AtomicStatus) {
+type ScopeValue = {
+  repository: string
+  view: string
+  state: string
+  clean: boolean
+  needsReindex: boolean
+}
+
+function toScope(status: AtomicStatus): ScopeValue {
   return {
     repository: status.repository_root,
     view: status.view,
@@ -13,8 +21,20 @@ function toScope(status: AtomicStatus) {
   }
 }
 
+type AtomicViewList = Awaited<ReturnType<AtomicClient["viewList"]>>
+
+function toScopeFromViewList(list: AtomicViewList): ScopeValue {
+  const current = list.views.find((entry) => entry.name === list.current_view)
+  return {
+    repository: list.repository_root,
+    view: list.current_view,
+    state: current?.state ?? "",
+    clean: true,
+    needsReindex: false,
+  }
+}
+
 export function createScopeCache(client: AtomicClient, now = Date.now) {
-  type ScopeValue = ReturnType<typeof toScope>
   type Entry = { expires: number; value: Promise<ScopeValue>; raw?: AtomicStatus }
   const cache = new Map<string, Entry>()
 
@@ -52,10 +72,13 @@ export function createScopeCache(client: AtomicClient, now = Date.now) {
       evictIfNeeded(currentTime)
       const entry: Entry = {
         expires: currentTime + SCOPE_TTL_MS,
-        value: client.status({ cwd }).then((status) => {
-          entry.raw = status
-          return toScope(status)
-        }),
+        value:
+          typeof client.viewList === "function"
+            ? client.viewList({ cwd }).then(toScopeFromViewList)
+            : client.status({ cwd }).then((status) => {
+                entry.raw = status
+                return toScope(status)
+              }),
       }
       cache.set(cwd, entry)
       void entry.value.catch(() => {
