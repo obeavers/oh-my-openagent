@@ -118,23 +118,25 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
         try {
           source = await atomic.resolveSource(cwd, spec.parent_session_id)
         } catch (error) {
-          const implicitSubagentFallback =
-            spec.team_role !== "member" &&
-            spec.atomicRunId === undefined &&
-            spec.isolated === undefined &&
-            !legacy.isolates(spec)
           if (
-            implicitSubagentFallback &&
             error instanceof Error &&
             (error instanceof AtomicError || error.name === "AtomicError") &&
             "code" in error &&
             error.code === "invalid_input"
           ) {
-            log("Atomic subagent isolation skipped; running unisolated without an assigned intent", {
-              parentSessionId: spec.parent_session_id,
-              reason: error.message,
-            })
-            return { ok: false as const, fallbackToUnisolated: true as const, reason: error.message }
+            const detail = error.message.trim()
+            const defaultGuidance =
+              "Run atomic_intent author and atomic_intent start before launching an isolated task, or explicitly pass isolated: false to run in the shared checkout."
+            const reason =
+              detail.length > 0
+                ? spec.team_role !== "member" &&
+                  spec.atomicRunId === undefined &&
+                  spec.isolated === undefined &&
+                  !detail.includes("isolated: false")
+                  ? `${detail} Pass isolated: false to run in the shared checkout.`
+                  : detail
+                : defaultGuidance
+            return { ok: false as const, reason }
           }
           throw error
         }

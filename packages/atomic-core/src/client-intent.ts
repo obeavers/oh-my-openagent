@@ -72,6 +72,21 @@ export type AtomicIntentStatusChange =
       readonly turn?: never
     }
 
+const AtomicIntentDeleteResultSchema = z
+  .object({
+    deleted: z.boolean(),
+    id: z.string(),
+    intent_file: z.string().optional(),
+  })
+  .passthrough()
+export type AtomicIntentDeleteResult = z.infer<typeof AtomicIntentDeleteResultSchema>
+
+export type AtomicIntentLinkResult = {
+  readonly id: string
+  readonly goal: string
+  readonly raw: string
+}
+
 export type AtomicIntentOperations = {
   startIntentGoal(call: AtomicCallOptions & { readonly id: string; readonly sessionId: string }): Promise<void>
   activeIntentTurn(call: AtomicCallOptions & { readonly sessionId: string }): Promise<number>
@@ -84,6 +99,10 @@ export type AtomicIntentOperations = {
         | { readonly kind?: never; readonly review: string }
       ),
   ): Promise<AtomicIntentSummary>
+  intentDelete(
+    call: AtomicCallOptions & { readonly id: string; readonly force?: boolean },
+  ): Promise<AtomicIntentDeleteResult>
+  intentLink(call: AtomicCallOptions & { readonly id: string; readonly goal: string }): Promise<AtomicIntentLinkResult>
   intentValidate(call: AtomicCallOptions & { readonly id: string }): Promise<AtomicConformance>
   reviewerIdentity(call: AtomicCallOptions & { readonly reviewer: string }): Promise<{ id: string; name: string }>
   intentUpdateBody(
@@ -172,6 +191,37 @@ export function createIntentOperations(run: AtomicRunner, contracts: AtomicContr
       const created = (await intentList(call)).find((intent) => intent.id === id)
       if (created === undefined) throw indeterminate("intent new", `intent ${id} is missing from the intent list`)
       return created
+    },
+    async intentDelete(call) {
+      const args = ["intent", "delete", ...(call.force ? ["--force"] : []), "--json", "--", call.id]
+      const stdout = await run(
+        {
+          operation: "intent delete",
+          args,
+          mutation: true,
+          capability: "intent_delete",
+          timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS,
+        },
+        call,
+      )
+      return parseJsonContract(AtomicIntentDeleteResultSchema, stdout, {
+        operation: "intent delete",
+        sideEffectsPossible: true,
+      })
+    },
+    async intentLink(call) {
+      const args = ["intent", "link", "--no-color", `--goal=${call.goal}`, "--", call.id]
+      const stdout = await run(
+        {
+          operation: "intent link",
+          args,
+          mutation: true,
+          capability: "intent_link",
+          timeoutMs: ATOMIC_VAULT_MUTATION_TIMEOUT_MS,
+        },
+        call,
+      )
+      return { id: call.id, goal: call.goal, raw: stdout.trim() }
     },
     intentValidate(call) {
       return runConformance(

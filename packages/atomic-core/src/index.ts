@@ -1,7 +1,14 @@
 export { type AtomicClient, type AtomicProcessBinding, readAtomicVersion, createAtomicClient } from "./client"
 export type { AtomicHookDispatch } from "./client-agent"
 export { createIntentKickoff, intentKickoffReceipts } from "./intent-kickoff"
-export { atomicIntentRelations, type AtomicIntentRelation, type AtomicIntentStatusChange } from "./client-intent"
+export {
+  atomicIntentRelations,
+  type AtomicIntentDeleteResult,
+  type AtomicIntentLinkResult,
+  type AtomicIntentRelation,
+  type AtomicIntentStatusChange,
+} from "./client-intent"
+export { ATOMIC_INTENT_REF_EDGES, type AtomicIntentRefEdge } from "./intent-author"
 export type { AtomicCallOptions } from "./client-runner"
 export { buildAtomicCompactionPacket } from "./compaction-packet"
 export type { AtomicMemoryRequest, AtomicVaultContextRequest } from "./client-vault"

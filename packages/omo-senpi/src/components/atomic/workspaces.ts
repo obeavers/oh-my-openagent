@@ -44,6 +44,17 @@ export const atomicWorkspaceParameters = Type.Object(
   { additionalProperties: false },
 )
 
+const MAX_ERROR_TEXT_CHARS = 500
+const MISSING_STARTED_INTENT_MESSAGE =
+  "No started Atomic intent found. Run atomic_intent author and atomic_intent start before launching an isolated subagent, or pass isolated: false explicitly."
+
+function boundErrorText(value: string | undefined, maxChars = MAX_ERROR_TEXT_CHARS): string | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim()
+  if (trimmed.length === 0) return undefined
+  return trimmed.length <= maxChars ? trimmed : `${trimmed.slice(0, maxChars - 14)}...[truncated]`
+}
+
 function readQueuedPhase(queued: unknown): string | undefined {
   if (typeof queued !== "object" || queued === null || !("item" in queued)) return undefined
   const item = (queued as { item?: unknown }).item
@@ -258,7 +269,13 @@ export async function registerAtomicWorkspaces(
           return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details }
         } catch (error) {
           if (!(error instanceof Error)) throw error
-          const details = { code: error instanceof AtomicError ? error.code : "workspace_unavailable" }
+          const message = boundErrorText(error.message)
+          const diagnostic = error instanceof AtomicError ? boundErrorText(error.diagnostic) : undefined
+          const details = {
+            code: error instanceof AtomicError ? error.code : "workspace_unavailable",
+            ...(message !== undefined ? { message } : {}),
+            ...(diagnostic !== undefined ? { diagnostic } : {}),
+          }
           return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details, isError: true }
         }
       }
@@ -273,6 +290,8 @@ export async function registerAtomicWorkspaces(
       child.on("session_start", async (_event, input) => {
         const session = readAtomicSession(input)
         if (!session || session.cwd !== options.cwd || options.resolveOwner(session) !== "omo") return
+        // atomic session fork binds the child to the parent's view without mutating current_view;
+        // dispatching hook:session-start in the shared checkout would stack a new nested view.
         await forkAtomicChildSession({
           client,
           cwd: repositoryRoot,
@@ -287,29 +306,6 @@ export async function registerAtomicWorkspaces(
               code: error instanceof AtomicError ? error.code : "unexpected_error",
             }),
         })
-        try {
-          await client.dispatchHook({
-            cwd: session.cwd,
-            agent: "pi",
-            verb: "session-start",
-            timeoutMs: options.timeoutMs,
-            payload: {
-              cwd: session.cwd,
-              session_id: session.id,
-              parent_session_id: parentSessionId,
-              model: session.model,
-              provider: session.provider,
-              source: "startup",
-              timestamp: new Date().toISOString(),
-            },
-          })
-        } catch (error) {
-          ctx.logger.warn("Atomic child session correlation failed", {
-            parentSessionId,
-            sessionId: session.id,
-            error: error instanceof Error ? error.message : String(error),
-          })
-        }
       })
     },
     verifyMemberRecording: (descriptor, childSessionId, verifyRecorderStopped) =>
@@ -336,15 +332,19 @@ export async function registerAtomicWorkspaces(
         throw new AtomicError("invalid_input", {
           operation: "workspace",
           sideEffectsPossible: false,
-          message: "Use atomic_intent new and start before launching an Atomic workspace.",
+          message: MISSING_STARTED_INTENT_MESSAGE,
         })
       const ownedCwd = await realpath(resolve(options.cwd, cwd))
       const rel = relative(repositoryRoot, ownedCwd)
       if (rel === ".." || rel.startsWith(`..${sep}`)) {
         throw new AtomicError("unsafe_path", { operation: "workspace cwd", sideEffectsPossible: false })
       }
-      const status = await client.status({ cwd: ownedCwd, signal: AbortSignal.timeout(options.settings.timeout_ms) })
-      if (status.repository_root !== repositoryRoot) {
+      const signal = AbortSignal.timeout(options.settings.timeout_ms)
+      const repoCheck =
+        typeof client.viewList === "function"
+          ? await client.viewList({ cwd: ownedCwd, signal })
+          : await client.status({ cwd: ownedCwd, signal })
+      if (repoCheck.repository_root !== repositoryRoot) {
         throw new AtomicError("ownership_mismatch", { operation: "workspace source", sideEffectsPossible: false })
       }
       const intents = await client.intentList({
@@ -355,7 +355,7 @@ export async function registerAtomicWorkspaces(
         throw new AtomicError("invalid_input", {
           operation: "workspace",
           sideEffectsPossible: false,
-          message: "Start the assigned Atomic intent before launching an isolated child.",
+          message: MISSING_STARTED_INTENT_MESSAGE,
         })
       }
       return { cwd: ownedCwd, intent }

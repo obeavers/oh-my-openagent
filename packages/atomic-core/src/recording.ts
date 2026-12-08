@@ -294,7 +294,7 @@ export function createAtomicRecordingCoordinator(options: RecordingOptions) {
     const current: RecordingSessionState = {
       session,
       seen: new Set(),
-      started: false,
+      started: session.sessionAlreadyStarted === true,
       retired: false,
       correlation: "complete",
     }

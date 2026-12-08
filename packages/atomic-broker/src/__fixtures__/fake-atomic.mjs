@@ -23,6 +23,27 @@ else if (name === "status")
     stale_index_count: 0,
     entries: [],
   })
+else if (name === "view" && args[1] === "list")
+  reply({
+    schema_version: 1,
+    source: "local",
+    repository_root: repo,
+    remote: null,
+    current_view: "main",
+    views: [
+      {
+        name: "main",
+        current: true,
+        scope: "shared",
+        parent: null,
+        change_count: 1,
+        own_change_count: 1,
+        inherited_change_count: 0,
+        state: "merkle",
+        set_id: null,
+      },
+    ],
+  })
 else if (name === "identity") console.log("Current identity: fixture")
 else if (name === "vault")
   process.stdout.write(

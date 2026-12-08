@@ -24,9 +24,10 @@ import {
   type AtomicWorkspaceDescriptor,
   type AtomicWorkspaceService,
 } from "@oh-my-opencode/atomic-core"
+import { existsSync } from "node:fs"
 import { realpath } from "node:fs/promises"
 import { homedir } from "node:os"
-import { resolve } from "node:path"
+import { join, resolve } from "node:path"
 import {
   OmoAtomicSettingsSchema,
   resolveOmoProfileName,
@@ -225,6 +226,7 @@ export async function createOpenCodeAtomicRuntime(
     settings,
     repository: repositoryRoot,
     view: ready.currentView,
+    hasGit: existsSync(join(repositoryRoot, ".git")),
     mutationRefusal,
     signal: AbortSignal.timeout(5000),
   })

@@ -5,6 +5,15 @@ import type { AtomicCallOptions } from "./client-runner"
 import { ATOMIC_INTENT_KINDS } from "./contracts/vault"
 import { AtomicError } from "./errors"
 
+export const ATOMIC_INTENT_REF_EDGES = [
+  "depends",
+  "blockedBy",
+  "remediates",
+  "reviews",
+  "declaresImplementation",
+] as const
+export type AtomicIntentRefEdge = (typeof ATOMIC_INTENT_REF_EDGES)[number]
+
 const directiveText = z
   .string()
   .trim()
@@ -17,32 +26,34 @@ const directiveUrn = z
   .max(512)
   .regex(/^urn:[a-zA-Z0-9:._%+~/-]+$/)
 export const reviewTarget = directiveUrn.regex(/^urn:atomic:intent:[0-9A-HJKMNP-TV-Z]{26}$/)
+const repositoryPath = z
+  .string()
+  .min(1)
+  .max(512)
+  .regex(/^[^\s\\{}"'\p{Cc}\p{Zl}\p{Zp}]+$/u)
+  .refine((path) => !path.startsWith("/") && !path.startsWith("-") && !path.split("/").includes(".."))
 
 export const atomicIntentAuthorInput = z
   .strictObject({
     operation: z.literal("author"),
     title: directiveText,
-    kind: z.enum(ATOMIC_INTENT_KINDS),
+    kind: z.enum(ATOMIC_INTENT_KINDS).default("feature"),
     why: directiveText,
     criteria: z.array(directiveText).max(64),
     tasks: z
       .array(
         z.strictObject({
           text: directiveText,
-          criteria: z.array(z.number().int().positive()).max(64),
-          files: z
-            .array(
-              z
-                .string()
-                .regex(/^[\w./+@-]+$/)
-                .refine((path) => !path.startsWith("/") && !path.split("/").includes("..")),
-            )
-            .max(64),
+          criteria: z.array(z.number().int().positive()).max(64).default([]),
+          files: z.array(repositoryPath).max(64).default([]),
         }),
       )
       .max(64),
-    refs: z.array(z.strictObject({ to: directiveUrn, edge: z.string().regex(/^[a-z][a-z0-9_-]*$/) })).max(64),
-    informed_by: z.array(directiveUrn).max(64),
+    refs: z
+      .array(z.strictObject({ to: directiveUrn, edge: z.enum(ATOMIC_INTENT_REF_EDGES) }))
+      .max(64)
+      .default([]),
+    informed_by: z.array(directiveUrn).max(64).default([]),
   })
   .superRefine((draft, ctx) => {
     draft.tasks.forEach((task, index) => {
@@ -74,8 +85,8 @@ function renderIntentBody(draft: IntentDraft, uid: string): string {
 
 export async function authorAtomicIntent(client: AtomicClient, call: AtomicCallOptions, draft: IntentDraft) {
   const intent = await client.intentNew({ ...call, title: draft.title, kind: draft.kind })
+  const target = { ...call, id: intent.id }
   try {
-    const target = { ...call, id: intent.id }
     const document = await client.intentShow(target)
     const urn = reviewTarget.safeParse(document["@id"])
     if (!urn.success) {
@@ -90,6 +101,40 @@ export async function authorAtomicIntent(client: AtomicClient, call: AtomicCallO
       body: renderIntentBody(draft, urn.data.slice("urn:atomic:intent:".length)),
       informedBy: draft.informed_by,
     })
+  } catch (error) {
+    if (typeof client.intentDelete === "function") {
+      try {
+        await client.intentDelete({ ...call, id: intent.id, force: true })
+        if (!(error instanceof AtomicError)) throw error
+        throw new AtomicError(error.code, {
+          operation: error.operation,
+          sideEffectsPossible: false,
+          message: error.message,
+          diagnostic: error.diagnostic,
+        })
+      } catch (rollbackError) {
+        if (rollbackError === error || (rollbackError instanceof AtomicError && !rollbackError.sideEffectsPossible)) {
+          throw rollbackError
+        }
+        if (!(error instanceof AtomicError)) throw error
+        const rollbackDetail = rollbackError instanceof Error ? rollbackError.message : String(rollbackError)
+        throw new AtomicError(error.code, {
+          operation: error.operation,
+          sideEffectsPossible: true,
+          message: `Intent ${intent.id} was orphaned after rollback failed (${rollbackDetail}). ${error.message}`,
+          diagnostic: error.diagnostic,
+        })
+      }
+    }
+    if (!(error instanceof AtomicError)) throw error
+    throw new AtomicError(error.code, {
+      operation: error.operation,
+      sideEffectsPossible: true,
+      message: `Intent ${intent.id} was created. ${error.message}`,
+      diagnostic: error.diagnostic,
+    })
+  }
+  try {
     return { intent, validation: await client.intentValidate(target) }
   } catch (error) {
     if (!(error instanceof AtomicError)) throw error

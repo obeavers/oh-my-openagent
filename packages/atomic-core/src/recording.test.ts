@@ -583,6 +583,23 @@ test("#given a journal with a non-head in_flight entry #when restore runs #then 
   expect(dispatched).toEqual(["session-start", "stop"])
 })
 
+test("#given a session opened with sessionAlreadyStarted true #when user-prompt and stop arrive without session-start #then both are admitted and dispatched", async () => {
+  // given
+  const { coordinator, requests } = setup()
+  const resumed: AtomicRecordingSession = { ...session, sessionAlreadyStarted: true }
+  coordinator.open(resumed)
+
+  // when
+  const promptAdmitted = coordinator.enqueue(resumed, { ...base, verb: "user-prompt" })
+  const stopAdmitted = coordinator.enqueue(resumed, { ...base, verb: "stop" })
+  const flushed = await coordinator.flush(resumed)
+
+  // then
+  expect([promptAdmitted, stopAdmitted]).toEqual(["queued", "queued"])
+  expect(flushed).toBe(true)
+  expect(requests.map(({ args }) => args[3])).toEqual(["user-prompt", "stop"])
+})
+
 test("#given more than 2048 settled durable admissions #when recording continues #then older eventIds are evicted while recent ones remain deduplicated", async () => {
   // given
   let queuedCalls = 0

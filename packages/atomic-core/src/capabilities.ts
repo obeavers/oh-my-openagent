@@ -46,6 +46,8 @@ const helpProbes = {
   memory_new: ["memory new", "--kind", "--text", "--json"],
   memory_attest: ["memory attest", "<ID>"],
   intent_new: ["intent new", "--kind"],
+  intent_delete: ["intent delete", "--force", "--json"],
+  intent_link: ["intent link", "--goal", "<ID>"],
   intent_update: ["intent update", "--status"],
   intent_update_body: ["intent update", "--body-stdin", "--informed-by"],
   intent_update_body_force: ["intent update", "--body-stdin", "--force"],

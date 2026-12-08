@@ -404,4 +404,46 @@ describe("atomic client version gate", () => {
     // then
     expect(codes).toEqual(["version_unsupported", "version_unsupported"])
   })
+
+  test("#given intentDelete and intentLink #when invoked #then they pass exact flags and parse responses", async () => {
+    // given
+    const { client, requests } = clientRouting((request) => {
+      if (request.args[1] === "delete") {
+        return exited(JSON.stringify({ deleted: true, id: INTENT_ID, intent_file: ".atomic/vault/intents/1.md" }))
+      }
+      if (request.args[1] === "link") {
+        return exited(`Linked goal 'goal-a' to ${INTENT_ID}\n`)
+      }
+      return exited("", 2, `unexpected ${request.args.join(" ")}`)
+    })
+
+    // when
+    const deleted = await client.intentDelete({ ...call, id: INTENT_ID, force: true })
+    const deletedNoForce = await client.intentDelete({ ...call, id: INTENT_ID })
+    const linked = await client.intentLink({ ...call, id: INTENT_ID, goal: "goal-a" })
+
+    // then
+    expect(deleted).toEqual({ deleted: true, id: INTENT_ID, intent_file: ".atomic/vault/intents/1.md" })
+    expect(deletedNoForce.deleted).toBe(true)
+    expect(linked).toEqual({ id: INTENT_ID, goal: "goal-a", raw: `Linked goal 'goal-a' to ${INTENT_ID}` })
+    expect(requests.map((r) => r.args)).toEqual([
+      ["intent", "delete", "--force", "--json", "--", INTENT_ID],
+      ["intent", "delete", "--json", "--", INTENT_ID],
+      ["intent", "link", "--no-color", "--goal=goal-a", "--", INTENT_ID],
+    ])
+  })
+
+  test("#given status and diff reads #when invoked #then they receive the 30s status timeout budget", async () => {
+    // given
+    const { client, requests } = clientRouting((request) =>
+      request.args[0] === "status" ? exited(readFixture("status-json.txt")) : exited(readFixture("diff-json.txt")),
+    )
+
+    // when
+    await client.status(call)
+    await client.diff(call)
+
+    // then
+    expect(requests.map((r) => r.timeoutMs)).toEqual([30_000, 30_000])
+  })
 })

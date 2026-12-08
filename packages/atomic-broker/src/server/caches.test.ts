@@ -22,6 +22,8 @@ function setup() {
   roots.push(root)
   const status = JSON.parse(fixture("status-json.txt"))
   status.repository_root = root
+  const views = JSON.parse(fixture("view-list-json.txt"))
+  views.repository_root = root
   const hooks = JSON.parse(fixture("agent-status-session-json.txt"))
   const executable = join(root, "binary")
   writeFileSync(executable, "")
@@ -36,6 +38,7 @@ function setup() {
       if (error) throw error
       if (c.operation === "version") return "atomic 0.22.1"
       if (c.operation === "status") return JSON.stringify(status)
+      if (c.operation === "view list") return JSON.stringify(views)
       if (c.operation === "identity whoami") return "Current identity: local"
       if (c.operation === "agent status") return JSON.stringify(hooks)
       if (c.operation === "vault context") {
@@ -79,6 +82,7 @@ function setup() {
     executable,
     exec,
     status,
+    views,
     setTime(n: number) {
       time = n
     },
@@ -123,21 +127,77 @@ test.each(["binary_missing", "spawn_failed", "version_unsupported", "identity_mi
     expect(c.calls.filter((v) => v === "version")).toHaveLength(2)
   },
 )
-test("given a scope entry when reads, mutations and TTL settle then only fresh checkout identity is returned", async () => {
+test("given a scope entry when reads, mutations and TTL settle then view list supplies fresh checkout identity without calling status", async () => {
+  // given
   const c = setup()
   const call = (op: string, mutation: boolean) =>
     c.exec({ operation: op, args: [], mutation }, c.root, c.root, new AbortController().signal)
+
+  const initialState = c.views.views[0].state
+
+  // when
   const first = await c.scope.read(c.root)
-  c.status.state = "next"
+  c.views.views[0].state = "next"
   await call("read", false)
+
+  // then
+  expect(first).toEqual({
+    repository: c.root,
+    view: c.views.current_view,
+    state: initialState,
+    clean: true,
+    needsReindex: false,
+  })
+  expect(c.calls.filter((op) => op === "view list")).toHaveLength(1)
+  expect(c.calls.filter((op) => op === "status")).toHaveLength(0)
   expect((await c.scope.read(c.root)).state).toBe(first.state)
+
+  // when: a mutation fails with uncertain side effects, scope invalidates
   c.fail(new AtomicError("timeout", { operation: "write", sideEffectsPossible: true }))
   await expect(call("write", true)).rejects.toMatchObject({ code: "timeout" })
   c.fail()
+
+  // then
   expect((await c.scope.read(c.root)).state).toBe("next")
-  c.status.state = "third"
+  expect(c.calls.filter((op) => op === "view list")).toHaveLength(2)
+  expect(c.calls.filter((op) => op === "status")).toHaveLength(0)
+
+  // when: TTL expires
+  c.views.views[0].state = "third"
   c.setTime(2000)
+
+  // then
   expect((await c.scope.read(c.root)).state).toBe("third")
+  expect(c.calls.filter((op) => op === "view list")).toHaveLength(3)
+  expect(c.calls.filter((op) => op === "status")).toHaveLength(0)
+})
+
+test("given a seeded status in scope cache when reading within TTL then clean, needsReindex and peek return the seeded snapshot without calling viewList or status", async () => {
+  // given
+  const c = setup()
+  const seededStatus = {
+    ...c.status,
+    view: "seeded-view",
+    state: "seeded-state",
+    clean: false,
+    needs_reindex: true,
+  }
+
+  // when
+  c.scope.seed(c.root, seededStatus)
+  const read = await c.scope.read(c.root)
+
+  // then
+  expect(read).toEqual({
+    repository: c.root,
+    view: "seeded-view",
+    state: "seeded-state",
+    clean: false,
+    needsReindex: true,
+  })
+  expect(c.scope.peek(c.root)).toEqual(seededStatus)
+  expect(c.calls.filter((op) => op === "view list")).toHaveLength(0)
+  expect(c.calls.filter((op) => op === "status")).toHaveLength(0)
 })
 test("given POSIX and Windows paths in scope cache when invalidating a checkout then child paths clear without evicting sibling prefixes", async () => {
   // given
@@ -375,5 +435,6 @@ test("given cold-boot probe and scope caches wired together when probing then in
   // when: scope expires at 2000ms
   c.setTime(2000)
   await scope.read(c.root)
-  expect(c.calls.filter((op) => op === "status")).toHaveLength(3)
+  expect(c.calls.filter((op) => op === "status")).toHaveLength(2)
+  expect(c.calls.filter((op) => op === "view list")).toHaveLength(1)
 })

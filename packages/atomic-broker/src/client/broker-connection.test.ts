@@ -14,9 +14,9 @@ import { tmpdir } from "node:os"
 import { AtomicError } from "@oh-my-opencode/atomic-core"
 import { readOrCreateAuthToken } from "@oh-my-opencode/daemon-core"
 import { brokerPaths } from "../index"
-import { Request } from "../protocol/wire-schema"
+import { Request, Session } from "../protocol/wire-schema"
 import { listenBroker } from "../server/broker-server"
-import { createBrokerConnection, ConnectionLost } from "./broker-connection"
+import { createBrokerConnection, ConnectionLost, DEFAULT_BROKER_REQUEST_TIMEOUT_MS } from "./broker-connection"
 import { createBrokerRecordingPort } from "./broker-recording"
 import { decodeError, encodeError } from "../protocol/wire-error"
 function fixture() {
@@ -47,7 +47,14 @@ test("given broker identity inputs when resolving paths then home, binary and id
         environment: { ...input.environment, OMO_ATOMIC_BROKER_DIR: join(input.repository, "state") },
       }),
     ).rejects.toMatchObject({ code: "unsafe_path" })
+    expect(DEFAULT_BROKER_REQUEST_TIMEOUT_MS).toBe(30_000)
     expect(Request.safeParse({ jsonrpc: "2.0", id: 1, method: "other", params: {} }).success).toBe(false)
+    expect(
+      Session.safeParse({
+        ...recordingSession(input.repository),
+        sessionAlreadyStarted: true,
+      }).success,
+    ).toBe(true)
     const e = new AtomicError("operation_indeterminate", {
       operation: "write",
       sideEffectsPossible: true,
