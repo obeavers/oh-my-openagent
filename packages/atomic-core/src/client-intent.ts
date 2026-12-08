@@ -72,7 +72,7 @@ export type AtomicIntentStatusChange =
       readonly turn?: never
     }
 
-export const AtomicIntentDeleteResultSchema = z
+const AtomicIntentDeleteResultSchema = z
   .object({
     deleted: z.boolean(),
     id: z.string(),

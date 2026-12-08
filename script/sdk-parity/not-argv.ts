@@ -22,6 +22,7 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
       "--expires",
       "--format",
       "--from",
+      "--goal",
       "--informed-by",
       "--intent",
       "--out",
@@ -47,6 +48,10 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
   },
   "packages/atomic-core/src/client-git-bridge.ts": {
     tokens: ["--no-color", "--with-crdt"],
+    reason: "argv and call fields of the atomic child process, not omo's argv",
+  },
+  "packages/atomic-core/src/client-intent.ts": {
+    tokens: ["--no-color"],
     reason: "argv and call fields of the atomic child process, not omo's argv",
   },
   "packages/atomic-core/src/client-op.ts": {

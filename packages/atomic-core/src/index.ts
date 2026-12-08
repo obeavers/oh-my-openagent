@@ -2,7 +2,6 @@ export { type AtomicClient, type AtomicProcessBinding, readAtomicVersion, create
 export type { AtomicHookDispatch } from "./client-agent"
 export { createIntentKickoff, intentKickoffReceipts } from "./intent-kickoff"
 export {
-  AtomicIntentDeleteResultSchema,
   atomicIntentRelations,
   type AtomicIntentDeleteResult,
   type AtomicIntentLinkResult,
@@ -142,7 +141,6 @@ export {
   type AtomicCommand,
   type AtomicTransportCommand,
   ATOMIC_READ_TIMEOUT_MS,
-  ATOMIC_STATUS_TIMEOUT_MS,
 } from "./transport"
 export {
   readyProbeFromSnapshot,
