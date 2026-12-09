@@ -2881,6 +2881,11 @@
             "timeout_ms": 120000,
             "lease_seconds": 86400,
             "promotion": "manual",
+            "intent_policy": "require_started",
+            "audit": {
+              "enabled": true,
+              "block_on": "critical"
+            },
             "remote": {
               "enabled": false,
               "ttl_seconds": 7200,
@@ -2931,6 +2936,42 @@
                 "manual",
                 "on_success"
               ]
+            },
+            "intent_policy": {
+              "default": "require_started",
+              "type": "string",
+              "enum": [
+                "require_started",
+                "auto_kickoff"
+              ]
+            },
+            "audit": {
+              "default": {
+                "enabled": true,
+                "block_on": "critical"
+              },
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "block_on": {
+                  "default": "critical",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "critical",
+                    "high",
+                    "medium"
+                  ]
+                },
+                "risk_profile": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
             },
             "remote": {
               "default": {
@@ -5718,6 +5759,35 @@
                     "on_success"
                   ]
                 },
+                "intent_policy": {
+                  "type": "string",
+                  "enum": [
+                    "require_started",
+                    "auto_kickoff"
+                  ]
+                },
+                "audit": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "block_on": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "critical",
+                        "high",
+                        "medium"
+                      ]
+                    },
+                    "risk_profile": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "remote": {
                   "type": "object",
                   "properties": {
@@ -8469,6 +8539,35 @@
                     "on_success"
                   ]
                 },
+                "intent_policy": {
+                  "type": "string",
+                  "enum": [
+                    "require_started",
+                    "auto_kickoff"
+                  ]
+                },
+                "audit": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "block_on": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "critical",
+                        "high",
+                        "medium"
+                      ]
+                    },
+                    "risk_profile": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "remote": {
                   "type": "object",
                   "properties": {
@@ -11219,6 +11318,35 @@
                     "manual",
                     "on_success"
                   ]
+                },
+                "intent_policy": {
+                  "type": "string",
+                  "enum": [
+                    "require_started",
+                    "auto_kickoff"
+                  ]
+                },
+                "audit": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "block_on": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "critical",
+                        "high",
+                        "medium"
+                      ]
+                    },
+                    "risk_profile": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
                 },
                 "remote": {
                   "type": "object",
@@ -13977,6 +14105,35 @@
                       "on_success"
                     ]
                   },
+                  "intent_policy": {
+                    "type": "string",
+                    "enum": [
+                      "require_started",
+                      "auto_kickoff"
+                    ]
+                  },
+                  "audit": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "block_on": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "critical",
+                          "high",
+                          "medium"
+                        ]
+                      },
+                      "risk_profile": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  },
                   "remote": {
                     "type": "object",
                     "properties": {
@@ -16727,6 +16884,35 @@
                           "manual",
                           "on_success"
                         ]
+                      },
+                      "intent_policy": {
+                        "type": "string",
+                        "enum": [
+                          "require_started",
+                          "auto_kickoff"
+                        ]
+                      },
+                      "audit": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "block_on": {
+                            "type": "string",
+                            "enum": [
+                              "none",
+                              "critical",
+                              "high",
+                              "medium"
+                            ]
+                          },
+                          "risk_profile": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
                       },
                       "remote": {
                         "type": "object",
@@ -19479,6 +19665,35 @@
                           "on_success"
                         ]
                       },
+                      "intent_policy": {
+                        "type": "string",
+                        "enum": [
+                          "require_started",
+                          "auto_kickoff"
+                        ]
+                      },
+                      "audit": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "block_on": {
+                            "type": "string",
+                            "enum": [
+                              "none",
+                              "critical",
+                              "high",
+                              "medium"
+                            ]
+                          },
+                          "risk_profile": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
                       "remote": {
                         "type": "object",
                         "properties": {
@@ -22229,6 +22444,35 @@
                           "manual",
                           "on_success"
                         ]
+                      },
+                      "intent_policy": {
+                        "type": "string",
+                        "enum": [
+                          "require_started",
+                          "auto_kickoff"
+                        ]
+                      },
+                      "audit": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "block_on": {
+                            "type": "string",
+                            "enum": [
+                              "none",
+                              "critical",
+                              "high",
+                              "medium"
+                            ]
+                          },
+                          "risk_profile": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
                       },
                       "remote": {
                         "type": "object",
@@ -32356,6 +32600,35 @@
                     "manual",
                     "on_success"
                   ]
+                },
+                "intent_policy": {
+                  "type": "string",
+                  "enum": [
+                    "require_started",
+                    "auto_kickoff"
+                  ]
+                },
+                "audit": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "block_on": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "critical",
+                        "high",
+                        "medium"
+                      ]
+                    },
+                    "risk_profile": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
                 },
                 "remote": {
                   "type": "object",

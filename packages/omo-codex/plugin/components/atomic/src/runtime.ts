@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs"
 import { realpath } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import {
   AtomicError,
   buildAtomicCompactionPacket,
@@ -8,13 +9,18 @@ import {
   createAtomicEditedFiles,
   createAtomicOperations,
   openAtomicOpLedger,
+  type DistillationLedger,
 } from "../../../../../atomic-core/src/index"
 import type { ResolvedOmoAtomicPolicy } from "../../../../../omo-config-core/src/index"
+import { createCodexAtomicDistillation, summarizeDistillationPlan, type CodexAtomicDistillInput } from "./distill"
+import { logCodexHookError } from "./hook-error-log"
 import { serializeAtomicCompaction, serializeAtomicPointer } from "./hook-output"
+import { createCodexIntentProjection } from "./intent-projection"
 import { resolveManagedSandbox } from "./managed-recording"
 import { codexRecordingState, type CodexBackendInvocation } from "./runtime-probe"
 import { codexAtomicStateRoot, digest, type SessionState, withSession, writePrivate } from "./runtime-state"
 import { runBoundedSessionSweep } from "./session-sweep"
+import { runBoundedStopEnrich } from "./stop-enrich"
 import { runCodexWhyInjector } from "./why-injector"
 
 type Policy = ResolvedOmoAtomicPolicy
@@ -30,6 +36,42 @@ type Hook = {
 }
 
 type OperationsOptions = Parameters<typeof createAtomicOperations>[0]
+
+const INTENT_PROJECTION_OPERATIONS = new Set(["author", "new", "start", "submit_review", "link", "review"])
+const INTENT_PROJECTION_BUDGET_MS = 2_000
+const POST_SUBMIT_DISTILL_BUDGET_MS = 2_000
+
+async function runBoundedIntentProjection(
+  client: Pick<OperationsOptions["client"], "intentShow">,
+  cwd: string,
+  home?: string,
+  filterIntentId?: string,
+): Promise<void> {
+  try {
+    const projection = createCodexIntentProjection({
+      client,
+      cwd,
+      home,
+      timeoutMs: 1_500,
+      warn: (message, details) => {
+        void logCodexHookError(
+          "intent-projection",
+          new AtomicError("command_failed", {
+            operation: "intent projection",
+            sideEffectsPossible: false,
+            message: `${message} (${details["code"] ?? "unknown"})`,
+          }),
+        )
+      },
+    })
+    await Promise.race([
+      projection.projectActiveWorks(filterIntentId),
+      delay(INTENT_PROJECTION_BUDGET_MS, undefined, { ref: false }),
+    ])
+  } catch (error) {
+    await logCodexHookError("intent-projection", error)
+  }
+}
 
 export function openSessionOperations(input: {
   readonly sessionId: string
@@ -66,6 +108,7 @@ export async function runAtomicHook(
   invocation: CodexBackendInvocation,
   managedRecording = false,
   sweep: typeof runBoundedSessionSweep = runBoundedSessionSweep,
+  stopEnrich: typeof runBoundedStopEnrich = runBoundedStopEnrich,
 ): Promise<string> {
   if (!policy.authorized || !isAbsolute(hook.cwd)) return ""
   const { hook_event_name: event, session_id: sessionId, turn_id: turnId } = hook
@@ -103,6 +146,41 @@ export async function runAtomicHook(
       return ""
     })
   }
+  if (event === "Stop") {
+    return withSession(sessionId, async (store) => {
+      const cwd = await realpath(hook.cwd)
+      const state = await store.read()
+      if (!state || state.ended || state.cwd !== cwd) return ""
+      const { backend, probe, scope } = await scopeFor(cwd, policy, invocation)
+      if (scope.repository !== state.repository) return ""
+      const ownedSandbox = Boolean(
+        await resolveManagedSandbox({
+          sessionId,
+          checkout: scope.repository,
+          nonce: process.env["OMO_ATOMIC_MEMBER_LAUNCH"],
+          client: probe.client,
+          sandboxRoot: policy.settings.isolation.sandbox_root,
+        }).catch(() => undefined),
+      )
+      if (!ownedSandbox) {
+        await runBoundedIntentProjection(probe.client, scope.repository)
+      }
+      if (managedRecording || state.recording === "omo") {
+        const result = await stopEnrich({
+          sessionId,
+          cwd: scope.repository,
+          probe,
+          policy,
+          recording: backend.recording,
+          previouslyEnriched: state.enriched,
+        })
+        if (result.enriched.join("\0") !== (state.enriched ?? []).join("\0")) {
+          await store.save({ ...state, enriched: [...result.enriched] })
+        }
+      }
+      return ""
+    })
+  }
   if (event !== "SessionStart" && (event !== "UserPromptSubmit" || !turnId || hook.prompt === undefined)) return ""
   return withSession(sessionId, async (store) => {
     const cwd = await realpath(hook.cwd)
@@ -136,6 +214,7 @@ export async function runAtomicHook(
       seen: sameRepository ? previous.seen : [],
       intent: sameRepository ? previous.intent : undefined,
       edited: sameRepository ? previous.edited : undefined,
+      enriched: sameRepository ? previous.enriched : undefined,
     }
     const settings = policy.settings.context
     const packet =
@@ -160,6 +239,7 @@ export async function runAtomicHook(
       await store.save(state)
       if (event === "SessionStart" && !compactStart) {
         await sweep({ probe, policy })
+        await runBoundedIntentProjection(probe.client, scope.repository)
       }
       return compactStart ? serializeAtomicCompaction("SessionStart", packet) : ""
     }
@@ -187,6 +267,72 @@ export async function runAtomicHook(
   })
 }
 
+export async function executeAtomicDistill(input: {
+  readonly sessionId: string
+  readonly backend: CodexBackendInvocation
+  readonly args: CodexAtomicDistillInput
+  readonly policy: Policy
+  readonly cwd?: string
+  readonly home?: string
+  readonly nonce?: string
+  readonly ledger?: DistillationLedger
+}) {
+  if (!input.policy.authorized) {
+    throw new AtomicError("unauthorized", { operation: "atomic_distill", sideEffectsPossible: false })
+  }
+  const cwd = await realpath(input.cwd ?? process.cwd())
+  return withSession(input.sessionId, async (store) => {
+    const state = await store.read()
+    if (!state || state.ended) {
+      throw new AtomicError("ownership_mismatch", { operation: "Codex session", sideEffectsPossible: false })
+    }
+    const { probe, scope } = await scopeFor(cwd, input.policy, input.backend)
+    if (scope.repository !== state.repository) {
+      throw new AtomicError("ownership_mismatch", { operation: "Codex session repository", sideEffectsPossible: false })
+    }
+    const ownedSandbox = Boolean(
+      await resolveManagedSandbox({
+        sessionId: input.sessionId,
+        checkout: scope.repository,
+        nonce: input.nonce ?? process.env["OMO_ATOMIC_MEMBER_LAUNCH"],
+        client: probe.client,
+        sandboxRoot: input.policy.settings.isolation.sandbox_root,
+        home: input.home,
+      }).catch(() => undefined),
+    )
+    if (ownedSandbox) {
+      throw new AtomicError("invalid_input", {
+        operation: "atomic_distill",
+        sideEffectsPossible: false,
+        message: "Run atomic_distill from the canonical checkout.",
+      })
+    }
+    const distill = createCodexAtomicDistillation({
+      client: probe.client,
+      cwd,
+      repository: scope.repository,
+      home: input.home,
+      ledger: input.ledger,
+      assignedIntent: state.intent,
+    })
+    if (input.args.operation === "apply") {
+      if (!probe.capabilities.mutations) {
+        throw new AtomicError(process.platform === "win32" ? "unsupported_platform" : "version_unsupported", {
+          operation: "atomic_distill",
+          sideEffectsPossible: false,
+        })
+      }
+      if (probe.identity === "missing") {
+        throw new AtomicError("identity_missing", { operation: "atomic_distill", sideEffectsPossible: false })
+      }
+      await store.clearContext()
+      await store.save({ ...state, cached: undefined })
+      return distill.apply(input.args.intent_id)
+    }
+    return summarizeDistillationPlan(await distill.plan(input.args.intent_id))
+  })
+}
+
 export async function executeAtomicTool(input: {
   readonly sessionId: string
   readonly backend: CodexBackendInvocation
@@ -197,6 +343,7 @@ export async function executeAtomicTool(input: {
   readonly cwd?: string
   readonly home?: string
   readonly nonce?: string
+  readonly ledger?: DistillationLedger
 }) {
   if (!input.policy.authorized) {
     throw new AtomicError("unauthorized", { operation: "Codex component", sideEffectsPossible: false })
@@ -244,6 +391,51 @@ export async function executeAtomicTool(input: {
     const result = await operations.execute({ tool: input.tool, input: input.args, scope, ownedSandbox })
     const intent = operations.assignedIntent()
     if (intent !== state.intent) await store.save({ ...state, cached: undefined, intent })
+    if (input.tool === "atomic_intent" && !ownedSandbox) {
+      const intentOperation =
+        typeof input.args === "object" &&
+        input.args !== null &&
+        "operation" in input.args &&
+        typeof input.args.operation === "string"
+          ? input.args.operation
+          : undefined
+      if (intentOperation !== undefined && INTENT_PROJECTION_OPERATIONS.has(intentOperation)) {
+        await runBoundedIntentProjection(probe.client, scope.repository, input.home)
+      }
+      if (intentOperation === "submit_review") {
+        const submittedId =
+          typeof input.args === "object" &&
+          input.args !== null &&
+          "intent_id" in input.args &&
+          typeof input.args.intent_id === "string"
+            ? input.args.intent_id
+            : intent
+        const distillation = await Promise.race([
+          createCodexAtomicDistillation({
+            client: probe.client,
+            cwd,
+            repository: scope.repository,
+            home: input.home,
+            ledger: input.ledger,
+            assignedIntent: intent,
+            warn: (message, code) => {
+              void logCodexHookError(
+                "post-submit-review-distill",
+                new AtomicError("command_failed", {
+                  operation: "distill plan",
+                  sideEffectsPossible: false,
+                  message: `${message} (${code})`,
+                }),
+              )
+            },
+          }).onIntentSubmitted(submittedId),
+          delay(POST_SUBMIT_DISTILL_BUDGET_MS, undefined, { ref: false }),
+        ])
+        if (distillation !== undefined && result !== null && typeof result === "object" && !Array.isArray(result)) {
+          return { ...result, distillation }
+        }
+      }
+    }
     return result
   })
 }

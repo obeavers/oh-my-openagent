@@ -1,0 +1,28 @@
+Review recorded work, or attest native source-to-target readiness and accepted risk
+
+usage: atomic review [OPTIONS]
+       atomic review <COMMAND>
+
+Commands:
+  publish  Open one source-intent review, explicitly approve it, or inspect old artifacts
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --turn <SESSION:TURN>  Inspect exactly one ledger turn (SESSION:TURN), including pending work
+  -v, --verbose              Emit extra diagnostic output
+      --intent <ID>          Inspect changes with an actual recorded governing intent declaration
+      --no-color             Disable ANSI color in output
+      --change <HASH>        Inspect one recorded change (full hash or unambiguous Base32 prefix)
+      --view <NAME>          Audit every live recorded file in this view, including inherited files
+      --from <VIEW>          Proposed source view; requires --to
+      --to <VIEW>            Destination/base view; requires --from
+      --json                 
+      --html                 Open an offline file/region review viewer in the default browser
+      --no-open              Do not open a browser; emit HTML to stdout or --output
+  -o, --output <FILE>        
+      --findings <FILE>      Add exact-scope reviewer findings, criterion judgments and risk
+                             assessment
+      --risk-profile <FILE>  Override versioned change-review risk thresholds with a JSON profile
+      --details              Include the inspection worklist, intent text and diffs below the graph
+  -h, --help                 Print help
+  -V, --version              Print version

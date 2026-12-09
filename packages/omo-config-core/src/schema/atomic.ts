@@ -62,6 +62,25 @@ const OmoAtomicEnrichSchema = z
   })
   .strict()
 
+const OmoAtomicIsolationIntentPolicySchema = z.enum(["require_started", "auto_kickoff"])
+const OmoAtomicIsolationAuditBlockOnSchema = z.enum(["none", "critical", "high", "medium"])
+
+const OmoAtomicIsolationAuditShape = {
+  /** Run native `atomic review` audit before promoting a draft view on Atomic 0.23+ (default: true). */
+  enabled: z.boolean(),
+  /** Minimum finding severity that blocks automatic promotion (default: "critical"). */
+  block_on: OmoAtomicIsolationAuditBlockOnSchema,
+  /** Optional path to a custom JSON risk profile passed to `atomic review --risk-profile`. */
+  risk_profile: z.string().min(1),
+}
+
+const OmoAtomicIsolationAuditLayerSchema = z.strictObject(OmoAtomicIsolationAuditShape).partial()
+const OmoAtomicIsolationAuditSchema = z.strictObject({
+  enabled: OmoAtomicIsolationAuditShape.enabled.default(true),
+  block_on: OmoAtomicIsolationAuditShape.block_on.default("critical"),
+  risk_profile: OmoAtomicIsolationAuditShape.risk_profile.optional(),
+})
+
 const OmoAtomicIsolationShape = {
   enabled: z.boolean(),
   teams: z.boolean(),
@@ -76,6 +95,8 @@ const OmoAtomicIsolationShape = {
   timeout_ms: z.number().int().min(1000).max(600_000),
   lease_seconds: z.number().int().min(60).max(86_400),
   promotion: z.enum(["manual", "on_success"]),
+  /** Policy when launching isolated work without an active intent: require_started or auto_kickoff (default: "require_started"). */
+  intent_policy: OmoAtomicIsolationIntentPolicySchema,
 }
 
 export const OmoAtomicBrokerTransportSchema = z.enum(["auto", "cli", "reactor", "napi"])
@@ -115,6 +136,7 @@ const OmoAtomicOciIsolationSchema = z.strictObject({
 const OmoAtomicIsolationLayerSchema = z
   .strictObject({
     ...OmoAtomicIsolationShape,
+    audit: OmoAtomicIsolationAuditLayerSchema,
     remote: z.strictObject(OmoAtomicRemoteIsolationShape).partial(),
     oci: z.strictObject(OmoAtomicOciIsolationShape).partial(),
   })
@@ -130,6 +152,8 @@ const OmoAtomicIsolationSchema = z.strictObject({
   timeout_ms: OmoAtomicIsolationShape.timeout_ms.default(120_000),
   lease_seconds: OmoAtomicIsolationShape.lease_seconds.default(86_400),
   promotion: OmoAtomicIsolationShape.promotion.default("manual"),
+  intent_policy: OmoAtomicIsolationShape.intent_policy.default("require_started"),
+  audit: OmoAtomicIsolationAuditSchema.default(() => OmoAtomicIsolationAuditSchema.parse({})),
   remote: OmoAtomicRemoteIsolationSchema.default(() => OmoAtomicRemoteIsolationSchema.parse({})),
   oci: OmoAtomicOciIsolationSchema.default(() => OmoAtomicOciIsolationSchema.parse({})),
 })
@@ -205,6 +229,10 @@ export const OmoAtomicSettingsSchema = z
   .strict()
 
 export type OmoAtomicBrokerTransport = z.infer<typeof OmoAtomicBrokerTransportSchema>
+export type OmoAtomicIsolationIntentPolicy = z.infer<typeof OmoAtomicIsolationIntentPolicySchema>
+export type OmoAtomicIsolationAuditBlockOn = z.infer<typeof OmoAtomicIsolationAuditBlockOnSchema>
+export type OmoAtomicIsolationAuditSettings = z.infer<typeof OmoAtomicIsolationAuditSchema>
+export type OmoAtomicIsolationSettings = z.infer<typeof OmoAtomicIsolationSchema>
 export type OmoAtomicMemoryScope = z.infer<typeof AtomicMemoryScopeSchema>
 export type OmoAtomicContextSettings = z.infer<typeof OmoAtomicContextSettingsSchema>
 export type OmoAtomicRecordingSettings = z.infer<typeof OmoAtomicRecordingSettingsSchema>

@@ -193,14 +193,14 @@ describe("transport selection", () => {
     await client.status({ cwd: paths.repository })
     await client.queryPlan({ cwd: paths.repository, plan: JSON.parse(cliCapture("query-plan-input.json")) })
     await client.vaultContext({ cwd: paths.repository })
-    await client.viewList({ cwd: paths.repository })
+    await client.queryEntities({ cwd: paths.repository, filePath: "src/greet.ts" })
 
     // then
     expect(transport.kind).toBe("napi")
     expect(selection()).toMatchObject({ requested: "napi", active: "napi" })
     expect(initialStatus).toEqual(JSON.parse(cliCapture("status-json.txt")))
     expect(probes).toEqual(["status --json", "query plan", "vault context"])
-    expect(replay.requests.map((request) => request.args.slice(0, 2).join(" "))).toEqual(["view list"])
+    expect(replay.requests.map((request) => request.args.slice(0, 2).join(" "))).toEqual(["query entities"])
   })
 
   test("#given auto is requested and libatomic passes parity #when selected #then napi activates with requested auto", async () => {

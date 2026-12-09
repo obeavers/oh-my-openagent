@@ -56,7 +56,7 @@ test.each([
 
     // then
     expect(result.kind).toBe(kind)
-    expect(fixture.validations).toEqual([{ cwd: member.sandbox_dir, reviews: 2 }])
+    expect(fixture.validations).toEqual([{ cwd: member.sandbox_dir, reviews: 1 }])
     expect(fixture.insertCount()).toBe(inserted)
     if (publication === "violating") {
       const report = JSON.parse(readFixture("query-validate-publication-violation-json.txt"))
@@ -88,13 +88,13 @@ test("does not mistake an unrecorded edit after stop for a projected sibling cha
   expect(await readFile(join(last.sandbox_dir, "turn.txt"), "utf8")).toBe("first\nunrecorded\nlast edit\n")
 })
 
-for (const fault of ["orphan", "unknown", "final-only"] as const) {
+for (const fault of ["orphan", "unknown", "blocked"] as const) {
   test(`blocks ${fault} triage without mutating either workspace`, async () => {
     // given
     const member = await settledMember()
     if (fault === "orphan") fixture.faults.orphan = true
     if (fault === "unknown") fixture.faults.verdict = "passes-in-a-future-version"
-    if (fault === "final-only") fixture.faults.finalVerdict = "blocked"
+    if (fault === "blocked") fixture.faults.verdict = "blocked"
     // when
     const result = await fixture.service.promote(member.workspace_id)
     // then
@@ -212,4 +212,162 @@ test("interrupted insertion blocks a later cooperating promotion", async () => {
   await expect(fixture.service.promote(next.workspace_id)).rejects.toMatchObject({ code: "operation_indeterminate" })
   // then
   expect(fixture.insertCount()).toBe(0)
+})
+
+test("#given Atomic 0.23 with audit.block_on=medium and a medium finding #when promoting #then promotion returns audit_blocked without inserting", async () => {
+  // given
+  const baseIsolation = OmoAtomicSettingsSchema.parse({ enabled: true }).isolation
+  const v023 = await workspaceFixture({
+    version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+    isolation: {
+      ...baseIsolation,
+      audit: { enabled: true, block_on: "medium" },
+    },
+  })
+  try {
+    v023.faults.reviewReport = JSON.parse(readFixture("review-from-to-json.txt", "0.23"))
+    const { descriptor } = await v023.prepare()
+    await v023.writeChange(descriptor.workspace_id)
+    const stopped = await v023.service.stop(descriptor.workspace_id, async () => undefined)
+
+    // when
+    const result = await v023.service.promote(stopped.workspace_id)
+
+    // then
+    expect(result.kind).toBe("audit_blocked")
+    if (result.kind === "audit_blocked") {
+      expect(result.auditSummary.blocked).toBe(true)
+      expect(result.auditSummary.blockOn).toBe("medium")
+      expect(result.auditSummary.counts.medium).toBe(1)
+      expect(result.descriptor.phase).toBe("stopped")
+    }
+    expect(v023.insertCount()).toBe(0)
+  } finally {
+    await v023.dispose()
+  }
+})
+
+test("#given Atomic 0.23 with audit.block_on=critical and a medium finding #when promoting #then promotion succeeds with auditSummary attached", async () => {
+  // given
+  const baseIsolation = OmoAtomicSettingsSchema.parse({ enabled: true }).isolation
+  const v023 = await workspaceFixture({
+    version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+    isolation: {
+      ...baseIsolation,
+      audit: { enabled: true, block_on: "critical" },
+    },
+  })
+  try {
+    v023.faults.reviewReport = JSON.parse(readFixture("review-from-to-json.txt", "0.23"))
+    const { descriptor } = await v023.prepare()
+    await v023.writeChange(descriptor.workspace_id)
+    const stopped = await v023.service.stop(descriptor.workspace_id, async () => undefined)
+
+    // when
+    const result = await v023.service.promote(stopped.workspace_id)
+
+    // then
+    expect(result.kind).toBe("promoted")
+    if (result.kind === "promoted") {
+      expect(result.auditSummary).toMatchObject({
+        riskRating: "medium",
+        totalFindings: 1,
+        blocked: false,
+        blockOn: "critical",
+      })
+    }
+    expect(v023.insertCount()).toBe(1)
+  } finally {
+    await v023.dispose()
+  }
+})
+
+test("#given Atomic 0.23 with audit disabled #when promoting #then promotion succeeds without auditSummary", async () => {
+  // given
+  const baseIsolation = OmoAtomicSettingsSchema.parse({ enabled: true }).isolation
+  const v023 = await workspaceFixture({
+    version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+    isolation: {
+      ...baseIsolation,
+      audit: { enabled: false, block_on: "medium" },
+    },
+  })
+  try {
+    v023.faults.reviewReport = JSON.parse(readFixture("review-from-to-json.txt", "0.23"))
+    const { descriptor } = await v023.prepare()
+    await v023.writeChange(descriptor.workspace_id)
+    const stopped = await v023.service.stop(descriptor.workspace_id, async () => undefined)
+
+    // when
+    const result = await v023.service.promote(stopped.workspace_id)
+
+    // then
+    expect(result.kind).toBe("promoted")
+    if (result.kind === "promoted") {
+      expect(result.auditSummary).toBeUndefined()
+    }
+    expect(v023.insertCount()).toBe(1)
+  } finally {
+    await v023.dispose()
+  }
+})
+
+test("#given an integrated 0.23 run #when finishRunDetailed evaluates audit #then medium blocks under block_on=medium and passes under block_on=critical", async () => {
+  // given
+  const baseIsolation = OmoAtomicSettingsSchema.parse({ enabled: true }).isolation
+  const v023 = await workspaceFixture({
+    version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+    isolation: {
+      ...baseIsolation,
+      audit: { enabled: true, block_on: "medium" },
+    },
+  })
+  try {
+    v023.faults.reviewReport = JSON.parse(readFixture("review-from-to-json.txt", "0.23"))
+    const binding = {
+      cwd: v023.repository,
+      sessionId: "lead",
+      workItem: v023.intent,
+      runId: "audit-run",
+      promotion: "on_success" as const,
+    }
+    await v023.service.createRun(binding)
+    const child = await v023.service.prepare({
+      ...binding,
+      sessionId: "worker",
+      recorderSessionId: "lead",
+      executor: "pi",
+      leaseSeconds: 60,
+    })
+    const id = child.descriptor.workspace_id
+    await v023.writeChange(id)
+    await v023.service.stop(id, async () => undefined)
+    await v023.service.integrate(id)
+
+    // when: default isolation.audit.block_on = medium blocks run promotion
+    const blocked = await v023.service.finishRunDetailed({ ...binding, workspaces: [id], explicit: true })
+    expect(blocked).toMatchObject({
+      status: "review_required",
+      reason: "audit_blocked",
+      auditSummary: { blocked: true, blockOn: "medium", totalFindings: 1 },
+    })
+    expect(v023.insertCount()).toBe(1)
+
+    // when: per-call override with block_on = critical allows run promotion with auditSummary
+    const promoted = await v023.service.finishRunDetailed({
+      ...binding,
+      workspaces: [id],
+      explicit: true,
+      audit: { enabled: true, block_on: "critical" },
+    })
+
+    // then
+    expect(promoted).toMatchObject({
+      status: "promoted",
+      auditSummary: { blocked: false, blockOn: "critical", riskRating: "medium", totalFindings: 1 },
+    })
+    expect(v023.insertCount()).toBe(2)
+  } finally {
+    await v023.dispose()
+  }
 })

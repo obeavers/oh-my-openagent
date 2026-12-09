@@ -6,7 +6,10 @@ import * as z from "zod"
 import {
   AtomicError,
   AtomicWorkspaceDescriptorSchema,
+  configuredSandboxHandoff,
+  createAtomicRecordingGuard,
   createAtomicWorkspaceService,
+  createIntentKickoff,
   type AtomicWorkspaceDescriptor,
 } from "../../../../../atomic-core/src/index"
 import { processOwnerProbe } from "@oh-my-opencode/isolation-core/process-identity"
@@ -16,9 +19,14 @@ import { capability, startManagedCodex } from "./managed-codex"
 import { supportsAtomicSqlite, unsupportedNodeError } from "./node-runtime"
 import { codexManagedRecordingReceipts, readLaunchReceipt, recordManagedHook } from "./managed-recording"
 import { codexAtomicCliPath, type CodexBackendInvocation } from "./runtime-probe"
-import { runAtomicHook } from "./runtime"
+import { openSessionOperations, runAtomicHook } from "./runtime"
 import { runManagedMember } from "./workspace-member-run"
 import { ownsWorkspaceSession, teamRunOwnerSession, workspaceOwnerSession } from "./workspace-owner"
+
+const WORKSPACE_ID_PATTERN = /^atomic-[0-9a-f]{32}$/
+const RUN_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/
+const MISSING_STARTED_INTENT_MESSAGE =
+  "No started Atomic intent found. Run atomic_intent author and atomic_intent start before launching an isolated team member."
 
 const owner = {
   team: z.uuid(),
@@ -43,11 +51,26 @@ const request = z.discriminatedUnion("operation", [
       .max(64),
   }),
   z.strictObject({
+    operation: z.literal("list"),
+    team: owner.team,
+    teamDir: z.string().refine(isAbsolute),
+    member: owner.member.optional(),
+    run_id: z.string().regex(RUN_ID_PATTERN).optional(),
+  }),
+  z.strictObject({
     operation: z.literal("run"),
     ...teamLock,
-    intent: z.string().min(1).max(256),
+    intent: z.string().min(1).max(256).optional(),
     prompt: z.string().min(1).max(32768),
     transport: z.enum(["codex_app", "multi_agent_v2"]),
+  }),
+  z.strictObject({
+    operation: z.literal("remediate"),
+    ...teamLock,
+    descriptor: AtomicWorkspaceDescriptorSchema.optional(),
+    workspace_id: z.string().regex(WORKSPACE_ID_PATTERN).optional(),
+    remediates: z.string().regex(WORKSPACE_ID_PATTERN).optional(),
+    run_id: z.string().regex(RUN_ID_PATTERN).optional(),
   }),
   z.strictObject({
     operation: z.enum(["inspect", "promote", "cleanup"]),
@@ -66,6 +89,29 @@ function assertWorkspaceOwner(input: { team: string; member: string; descriptor:
   if (!ownsWorkspaceSession(input, input.descriptor.session_id)) {
     throw new AtomicError("ownership_mismatch", { operation: "Codex team owner", sideEffectsPossible: false })
   }
+}
+
+function teamOwnsWorkspace(
+  input: { readonly team: string; readonly member?: string },
+  descriptor: AtomicWorkspaceDescriptor,
+): boolean {
+  if (descriptor.executor !== "codex") return false
+  if (input.member !== undefined) {
+    return ownsWorkspaceSession({ team: input.team, member: input.member }, descriptor.session_id)
+  }
+  return (
+    descriptor.run_id === input.team ||
+    descriptor.session_id.startsWith(`codex-team:${input.team}:`) ||
+    descriptor.session_id.startsWith(`${input.team}:`)
+  )
+}
+
+function readQueuedPhase(queued: unknown): string | undefined {
+  if (typeof queued !== "object" || queued === null || !("item" in queued)) return undefined
+  const item = (queued as { item?: unknown }).item
+  if (typeof item !== "object" || item === null || !("phase" in item)) return undefined
+  const phase = (item as { phase?: unknown }).phase
+  return typeof phase === "string" ? phase : undefined
 }
 
 const lockedTeam = z.object({ teamId: z.uuid() })
@@ -104,7 +150,8 @@ export async function runWorkspace(
     return input.members.map((entry) => entry.descriptor)
   }
   const policy = readCodexAtomicPolicy()
-  const teamIsolationEnabled = policy.settings.isolation.enabled && policy.settings.isolation.teams
+  const { isolation } = policy.settings
+  const teamIsolationEnabled = isolation.enabled && isolation.teams
   if (input.operation === "policy") {
     return { enabled: policy.authorized && teamIsolationEnabled && supportsAtomicSqlite() }
   }
@@ -116,6 +163,13 @@ export async function runWorkspace(
     throw capability(
       "Atomic team isolation is disabled by atomic.isolation.enabled or atomic.isolation.teams; select Git explicitly.",
     )
+  }
+  if (input.operation === "run" && input.intent === undefined && isolation.intent_policy === "require_started") {
+    throw new AtomicError("invalid_input", {
+      operation: "Codex workspace",
+      sideEffectsPossible: false,
+      message: MISSING_STARTED_INTENT_MESSAGE,
+    })
   }
   if (!(await holdsTeamLock(input))) {
     throw new AtomicError("ownership_mismatch", { operation: "Codex team lock", sideEffectsPossible: false })
@@ -135,8 +189,30 @@ export async function runWorkspace(
     policy.settings.recording.owner !== "external" &&
     probe.capabilities.recording &&
     !probe.hookInstalledAgents.includes("codex")
-  const { isolation } = policy.settings
   const resolvedHome = process.env["HOME"] || process.env["USERPROFILE"] || homedir()
+
+  if (input.operation === "list") {
+    const guard = await createAtomicRecordingGuard({
+      client: probe.client,
+      home: resolvedHome,
+      repository,
+      sandboxRoot: isolation.sandbox_root,
+    })
+    const workspaces: AtomicWorkspaceDescriptor[] = []
+    for (const id of await guard.store.ids()) {
+      try {
+        const descriptor = await guard.store.load(id)
+        if (!teamOwnsWorkspace(input, descriptor)) continue
+        if (input.run_id !== undefined && descriptor.run_id !== input.run_id) continue
+        workspaces.push(descriptor)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        process.stderr.write(`[atomic] Skipping unreadable workspace ${id}: ${message}\n`)
+      }
+    }
+    return { workspaces }
+  }
+
   const service = await createAtomicWorkspaceService({
     home: resolvedHome,
     isolation,
@@ -165,7 +241,59 @@ export async function runWorkspace(
       sessionId: teamRunOwnerSession(input.team),
       workspaces: input.workspaces,
       explicit: true,
+      audit: isolation.audit,
     })
+  }
+  if (input.operation === "remediate") {
+    const targetId = input.remediates ?? input.workspace_id ?? input.descriptor?.workspace_id
+    if (targetId === undefined) {
+      throw new AtomicError("invalid_input", {
+        operation: "remediate",
+        sideEffectsPossible: false,
+        message: "remediate requires descriptor, remediates, or workspace_id.",
+      })
+    }
+    const actual = await service.load(targetId)
+    if (input.descriptor !== undefined) readyDescriptor(input.descriptor, actual)
+    if (actual.executor !== "codex") {
+      throw new AtomicError("ownership_mismatch", { operation: "remediate", sideEffectsPossible: false })
+    }
+    assertWorkspaceOwner({ team: input.team, member: input.member, descriptor: actual })
+    const targetRunId = input.run_id ?? actual.run_id
+    if (!targetRunId || actual.run_id !== targetRunId) {
+      throw new AtomicError("invalid_input", {
+        operation: "remediate",
+        sideEffectsPossible: false,
+        message: "Remediation requires a workspace belonging to an Atomic run.",
+      })
+    }
+    const queued = backend.inspectRunChild ? await backend.inspectRunChild(targetId) : null
+    const queuedPhase = readQueuedPhase(queued)
+    if (queuedPhase !== undefined && queuedPhase !== "remediation") {
+      throw new AtomicError("invalid_input", {
+        operation: "remediate",
+        sideEffectsPossible: false,
+        message: "Workspace is not awaiting remediation.",
+      })
+    }
+    const prepared = await service.prepare({
+      cwd: repository,
+      runId: targetRunId,
+      remediates: targetId,
+      sessionId: workspaceOwnerSession(input, randomUUID()),
+      recorderSessionId: teamRunOwnerSession(input.team),
+      executor: "codex",
+      workItem: actual.work_item,
+      leaseSeconds: isolation.lease_seconds,
+      handoff: configuredSandboxHandoff(isolation),
+    })
+    await allocated(prepared.descriptor)
+    return {
+      run_id: targetRunId,
+      remediates: targetId,
+      cwd: prepared.cwd,
+      descriptor: prepared.descriptor,
+    }
   }
   if (input.operation !== "run") {
     assertWorkspaceOwner(input)
@@ -183,7 +311,7 @@ export async function runWorkspace(
       const descriptor = actual.phase === "integrated" ? actual : await service.integrate(actual.workspace_id)
       return { kind: "integrated", descriptor } as const
     }
-    return service.promote(actual.workspace_id)
+    return service.promote(actual.workspace_id, isolation.audit)
   }
   if (probe.hookInstalledAgents.includes("codex") || policy.settings.recording.owner === "external") {
     throw capability("An external Atomic recorder is visible; Codex Atomic isolation is unavailable.")
@@ -207,13 +335,50 @@ export async function runWorkspace(
   const runId = input.team
   const runView = `omo-run-${runId}`
   const runOwner = teamRunOwnerSession(runId)
+  let resolvedIntent = input.intent
+  if (resolvedIntent === undefined) {
+    const intents = await probe.client.intentList({ cwd: repository })
+    resolvedIntent = intents.find((entry) => entry.status === "in_progress")?.id
+    if (resolvedIntent === undefined) {
+      const operations = openSessionOperations({
+        sessionId: runOwner,
+        intent: undefined,
+        client: probe.client,
+        context: backend.context(policy.settings.context, () => undefined),
+        repository,
+      })
+      const scope = await backend.scope(repository)
+      const kickoff = createIntentKickoff(probe.client, (_session, code) =>
+        process.stderr.write(`[atomic] Intent kickoff skipped: ${code}\n`),
+      )
+      const title = input.prompt.trim().replace(/\s+/g, " ").slice(0, 120) || "Codex team member work"
+      resolvedIntent = await kickoff.start(runOwner, title, async () => ({
+        operations,
+        scope,
+        save: () => undefined,
+      }))
+    }
+    if (resolvedIntent === undefined) {
+      throw new AtomicError("invalid_input", {
+        operation: "Codex workspace",
+        sideEffectsPossible: false,
+        message: "Auto-kickoff could not create and start an Atomic intent.",
+      })
+    }
+  } else if (isolation.intent_policy === "auto_kickoff") {
+    const intents = await probe.client.intentList({ cwd: repository })
+    const existing = intents.find((entry) => entry.id === resolvedIntent)
+    if (existing !== undefined && existing.status !== "in_progress") {
+      await probe.client.intentUpdateStatus({ cwd: repository, id: resolvedIntent, status: "in_progress" })
+    }
+  }
   const views = await probe.client.viewList({ cwd: repository })
   if (!views.views.some((view) => view.name === runView)) {
     await service.createRun({
       cwd: repository,
       runId,
       sessionId: runOwner,
-      workItem: input.intent,
+      workItem: resolvedIntent,
       promotion: "manual",
     })
   }
@@ -225,7 +390,7 @@ export async function runWorkspace(
     view: probe.currentView,
     runId,
     recorderSessionId: runOwner,
-    intent: input.intent,
+    intent: resolvedIntent,
     prompt: input.prompt,
     nonce,
     allocated,

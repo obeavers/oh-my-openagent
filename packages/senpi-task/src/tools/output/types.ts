@@ -1,4 +1,5 @@
 import type { AgentToolResult } from "@code-yeongyu/senpi"
+import type { AtomicAuditSummary } from "@oh-my-opencode/atomic-core"
 import type { IsolationDetails } from "../../isolation/details"
 
 import type { TaskManager } from "../../manager"
@@ -79,6 +80,8 @@ export type TaskSnapshot = {
   readonly run_stats?: TaskRunStats
   readonly isolation?: IsolationDetails
   readonly workspace_id?: string
+  readonly atomic_triage_code?: string
+  readonly atomic_audit_summary?: AtomicAuditSummary
   readonly lost?: LostBreadcrumbs
 }
 

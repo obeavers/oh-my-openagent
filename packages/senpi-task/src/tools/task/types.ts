@@ -1,3 +1,4 @@
+import type { AtomicAuditSummary } from "@oh-my-opencode/atomic-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import type { AgentDefinition, SkillInvocationState } from "../../agents"
@@ -182,6 +183,8 @@ export type TaskToolDetails = {
   readonly atomic_run_id?: string
   readonly atomic_run_view?: string
   readonly atomic_promotion?: DagPromotion
+  readonly atomic_triage_code?: string
+  readonly atomic_audit_summary?: AtomicAuditSummary
   readonly reason?: string
   readonly run_stats?: TaskRunStats
   readonly skills?: TaskSkillSummary

@@ -1,6 +1,7 @@
 import {
   AtomicError,
   configuredSandboxHandoff,
+  type AtomicAuditSummary,
   type AtomicWorkspaceDescriptor,
   type AtomicWorkspaceService,
 } from "@oh-my-opencode/atomic-core"
@@ -64,10 +65,17 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
   const stamps = new Map<string, Promise<void>>()
   let warnedLegacyMerge = false
 
-  function save(recordId: string, descriptor: AtomicWorkspaceDescriptor): void {
+  function save(recordId: string, descriptor: AtomicWorkspaceDescriptor, auditSummary?: AtomicAuditSummary): void {
     ports.store.mutate(recordId, (record) =>
       record.workspace?.descriptor.workspace_id === descriptor.workspace_id
-        ? { ...record, workspace: { ...record.workspace, descriptor } }
+        ? {
+            ...record,
+            workspace: {
+              ...record.workspace,
+              descriptor,
+              ...(auditSummary === undefined ? {} : { audit_summary: auditSummary }),
+            },
+          }
         : record,
     )
   }
@@ -218,8 +226,18 @@ export function createTaskWorkspaceRuntime(ports: WorkspacePorts) {
         save(taskId, await atomic.service.integrate(id))
       } else if (success && workspace.apply && workspace.promotion === "on_success") {
         const promotion = await atomic.service.promote(id)
-        save(taskId, promotion.descriptor)
-        if (promotion.kind === "promoted") {
+        const auditSummary =
+          promotion.kind === "promoted" || promotion.kind === "audit_blocked" ? promotion.auditSummary : undefined
+        save(taskId, promotion.descriptor, auditSummary)
+        if (promotion.kind === "audit_blocked") {
+          log("Atomic workspace promotion blocked by review audit", {
+            taskId,
+            workspaceId: id,
+            riskRating: promotion.auditSummary.riskRating,
+            blockOn: promotion.auditSummary.blockOn,
+            blockingFindings: promotion.auditSummary.blockingFindings.length,
+          })
+        } else if (promotion.kind === "promoted") {
           try {
             await atomic.service.cleanup(id)
           } catch (error) {

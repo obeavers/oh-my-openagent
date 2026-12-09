@@ -226,12 +226,209 @@ describe("napi transport contract", () => {
     expect(JSON.parse(readLengthDelimitedField(plan, 1)?.toString() ?? "null")).toEqual(PLAN)
   })
 
+  test("#given v0.23 view list, review, log, intent list, and memory list replies #when run in process #then every response matches the CLI JSON contract with zero subprocesses", async () => {
+    // given
+    const hashA = Buffer.alloc(32, 0x11)
+    const hashB = Buffer.alloc(32, 0x22)
+    const viewReply = Buffer.concat([
+      lengthDelimitedField(
+        1,
+        Buffer.concat([
+          stringField(1, "feat"),
+          varintField(2, 1),
+          stringField(3, "dev"),
+          lengthDelimitedField(4, lengthDelimitedField(1, hashB)),
+          varintField(5, 1),
+          boolField(6, true),
+          varintField(9, 1),
+          varintField(10, 3),
+        ]),
+      ),
+      lengthDelimitedField(
+        1,
+        Buffer.concat([
+          stringField(1, "dev"),
+          varintField(2, 2),
+          lengthDelimitedField(4, lengthDelimitedField(1, hashA)),
+          varintField(5, 3),
+          boolField(6, false),
+          varintField(9, 3),
+          varintField(10, 0),
+        ]),
+      ),
+    ])
+    const reviewPayload = JSON.stringify({ schema_version: 1, target: { kind: "view", view: "feat" }, findings: [] })
+    const reviewReply = lengthDelimitedField(
+      1,
+      Buffer.concat([stringField(1, "atomic.review.v1"), lengthDelimitedField(2, Buffer.from(reviewPayload, "utf8"))]),
+    )
+    const logPage1 = Buffer.concat([
+      lengthDelimitedField(
+        1,
+        Buffer.concat([
+          lengthDelimitedField(1, lengthDelimitedField(1, hashB)),
+          varintField(2, 2),
+          lengthDelimitedField(3, lengthDelimitedField(1, hashB)),
+          stringField(4, "feat commit"),
+          lengthDelimitedField(6, Buffer.concat([stringField(1, "Ada"), stringField(2, "ada@example.com")])),
+          lengthDelimitedField(7, Buffer.concat([varintField(1, 1700000000), varintField(2, 123456000)])),
+          boolField(10, true),
+        ]),
+      ),
+      lengthDelimitedField(2, Buffer.from("cursor-2")),
+    ])
+    const logPage2 = lengthDelimitedField(
+      1,
+      Buffer.concat([
+        lengthDelimitedField(1, lengthDelimitedField(1, hashA)),
+        varintField(2, 0),
+        lengthDelimitedField(3, lengthDelimitedField(1, hashA)),
+        stringField(4, "init"),
+        lengthDelimitedField(7, Buffer.concat([varintField(1, 1700000000), varintField(2, 0)])),
+      ]),
+    )
+    const intentReply = lengthDelimitedField(
+      1,
+      Buffer.concat([
+        stringField(2, "01intent"),
+        stringField(3, "Ship v0.23"),
+        varintField(4, 2),
+        stringField(11, "feature"),
+        stringField(12, "unattested"),
+        stringField(13, "unverified"),
+        stringField(23, "in-progress"),
+      ]),
+    )
+    const memoryReply = lengthDelimitedField(
+      1,
+      Buffer.concat([
+        stringField(2, "01mem"),
+        stringField(12, "unattested"),
+        stringField(13, "unverified"),
+        stringField(14, "decision"),
+        stringField(15, "active"),
+        varintField(16, 2),
+      ]),
+    )
+    const { library, napi, replay } = await harness((request, method) => {
+      if (method === "/atomic.ViewService/ListViews") return viewReply
+      if (method === "/atomic.ReviewService/GenerateReview") return reviewReply
+      if (method === "/atomic.RepositoryQueryService/Log") {
+        return readLengthDelimitedField(request, 4) === undefined ? logPage1 : logPage2
+      }
+      if (method === "/atomic.VaultService/ListVaultEntries") {
+        const kind = readFields(request).find((f) => f.field === 2)?.value
+        return kind === 1 ? intentReply : memoryReply
+      }
+      throw new Error(`unexpected ${method}`)
+    })
+
+    // when
+    const views = JSON.parse(
+      await napi.transport.execute(
+        { operation: "view list", args: ["view", "list", "--json", "--all"], mutation: false },
+        CALL,
+      ),
+    )
+    const review = JSON.parse(
+      await napi.transport.execute(
+        { operation: "review", args: ["review", "--json", "--from=feat", "--to=dev"], mutation: false },
+        CALL,
+      ),
+    )
+    const log = JSON.parse(
+      await napi.transport.execute(
+        {
+          operation: "log",
+          args: ["log", "--format", "json", "--view=feat", "--path=src/a.ts", "--tags-only"],
+          mutation: false,
+        },
+        CALL,
+      ),
+    )
+    const intents = JSON.parse(
+      await napi.transport.execute(
+        { operation: "intent list", args: ["intent", "list", "--json"], mutation: false },
+        CALL,
+      ),
+    )
+    const memories = JSON.parse(
+      await napi.transport.execute(
+        { operation: "memory list", args: ["memory", "list", "--json", "--limit=5"], mutation: false },
+        CALL,
+      ),
+    )
+
+    // then
+    expect(replay.requests).toEqual([])
+    expect(views).toMatchObject({
+      schema_version: 1,
+      source: "local",
+      repository_root: CALL.cwd,
+      remote: null,
+      current_view: "feat",
+    })
+    expect(views.views).toMatchObject([
+      {
+        name: "dev",
+        current: false,
+        scope: "shared",
+        parent: null,
+        change_count: 3,
+        own_change_count: 3,
+        inherited_change_count: 0,
+        set_id: null,
+      },
+      {
+        name: "feat",
+        current: true,
+        scope: "draft",
+        parent: "dev",
+        change_count: 4,
+        own_change_count: 1,
+        inherited_change_count: 3,
+        set_id: null,
+      },
+    ])
+    expect(review).toEqual(JSON.parse(reviewPayload))
+    expect(log).toHaveLength(2)
+    expect(log[0]).toMatchObject({
+      sequence: 2,
+      message: "feat commit",
+      authors: [{ name: "Ada", email: "ada@example.com" }],
+      timestamp: "2023-11-14T22:13:20.123456+00:00",
+      is_tagged: true,
+    })
+    expect(log[1]).toMatchObject({
+      sequence: 0,
+      message: "init",
+      timestamp: "2023-11-14T22:13:20+00:00",
+      is_tagged: false,
+    })
+    expect("authors" in log[1]).toBe(false)
+    expect(intents).toEqual([
+      {
+        attested: "unattested",
+        id: "01intent",
+        kind: "feature",
+        status: "in-progress",
+        title: "Ship v0.23",
+        verifies: "unverified",
+      },
+    ])
+    expect(memories).toEqual([
+      { about: 2, attested: "unattested", id: "01mem", kind: "decision", status: "active", verifies: "unverified" },
+    ])
+    const reviewCall = library.calls.find((c) => c.method === "/atomic.ReviewService/GenerateReview")
+    expect(readLengthDelimitedField(reviewCall?.request ?? Buffer.alloc(0), 6)?.toString()).toBe("feat")
+    expect(readLengthDelimitedField(reviewCall?.request ?? Buffer.alloc(0), 7)?.toString()).toBe("dev")
+  })
+
   test("#given operations libatomic cannot answer with CLI parity #when they run through the napi transport #then the CLI answers them unchanged", async () => {
     // given
     const { cli, client, library, napi, planCommand } = await harness(() => planReply(cliCapture("query-plan.json")))
 
     // when
-    const views = await client.viewList(CALL)
     const entities = await client.queryEntities({ ...CALL, filePath: "src/greet.ts" })
     const flaggedPlan = await napi.transport.execute(
       { ...planCommand, args: [...planCommand.args, "--view=dev"] },
@@ -243,7 +440,6 @@ describe("napi transport contract", () => {
     )
 
     // then
-    expect(views).toEqual(await cli.viewList(CALL))
     expect(entities).toEqual(await cli.queryEntities({ ...CALL, filePath: "src/greet.ts" }))
     expect(flaggedPlan).toBe(cliCapture("query-plan.json"))
     expect(zeroLimit).toBe(cliCapture("query-search-json.txt"))
@@ -258,10 +454,6 @@ describe("napi transport failures", () => {
     const inProcess = createLibatomicTransport(library.addon)
 
     // when
-    const viewList = inProcess.execute(
-      { operation: "view list", args: ["view", "list", "--json"], mutation: false },
-      CALL,
-    )
     const entities = inProcess.execute(
       { operation: "query entities", args: ["query", "entities", "--json", "--", "src/a.ts"], mutation: false },
       CALL,
@@ -270,10 +462,44 @@ describe("napi transport failures", () => {
       { operation: "session show", args: ["session", "show", "--json", "--", "s1"], mutation: false },
       CALL,
     )
+    const triage = inProcess.execute(
+      { operation: "triage candidates", args: ["triage", "candidates", "--json"], mutation: false },
+      CALL,
+    )
+    const remoteViews = inProcess.execute(
+      { operation: "view list", args: ["view", "list", "--json", "--remote=origin"], mutation: false },
+      CALL,
+    )
+    const halfRangeReview = inProcess.execute(
+      { operation: "review", args: ["review", "--json", "--from=feat"], mutation: false },
+      CALL,
+    )
+    const findingsReview = inProcess.execute(
+      { operation: "review", args: ["review", "--json", "--view=feat", "--findings"], mutation: false },
+      CALL,
+    )
+    const reverseLog = inProcess.execute(
+      { operation: "log", args: ["log", "--format", "json", "--reverse"], mutation: false },
+      CALL,
+    )
+    const acceptedCodes = inProcess.execute(
+      { operation: "status", args: ["status", "--json"], mutation: false, acceptedExitCodes: [0, 2] },
+      CALL,
+    )
     const badStatusArgs = inProcess.execute({ operation: "status", args: ["status", "--short"], mutation: false }, CALL)
 
     // then
-    for (const outcome of [viewList, entities, sessionShow, badStatusArgs]) {
+    for (const outcome of [
+      entities,
+      sessionShow,
+      triage,
+      remoteViews,
+      halfRangeReview,
+      findingsReview,
+      reverseLog,
+      acceptedCodes,
+      badStatusArgs,
+    ]) {
       await expect(outcome).rejects.toMatchObject({ code: "unsupported_capability", sideEffectsPossible: false })
     }
     expect(library.calls).toEqual([])

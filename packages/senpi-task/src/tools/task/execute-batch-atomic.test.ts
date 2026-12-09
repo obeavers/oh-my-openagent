@@ -243,4 +243,80 @@ describe("executeBatch Atomic parallel run views", () => {
     expect(specs[1]?.atomicRunId).toBe(res.details.atomic_run_id)
     expect(finishedRuns).toHaveLength(0)
   })
+
+  test("#given a foreground batch where finishAtomicRunDetailed returns audit_blocked #when batch finishes #then details surface review_required, AUDIT_BLOCKED, and auditSummary", async () => {
+    // given
+    const records = new Map<string, TaskRecord>()
+    let nextId = 0
+    const auditSummary = {
+      riskRating: "medium",
+      totalFindings: 1,
+      counts: { critical: 0, high: 0, medium: 1, low: 0, info: 0 },
+      blocked: true,
+      blockOn: "medium" as const,
+      blockingFindings: [{ severity: "medium", summary: "Unvalidated boundary" }],
+    }
+
+    const manager = createFakeManager({
+      start: async (spec) => {
+        nextId += 1
+        const taskId = `task-audit-${nextId}`
+        const descriptor =
+          spec.atomicRunId === undefined
+            ? undefined
+            : integratedDescriptor(`atomic-${String(nextId).padStart(32, "0")}`, spec.atomicRunId)
+        records.set(
+          taskId,
+          makeRecord({
+            task_id: taskId,
+            name: spec.name ?? taskId,
+            status: "completed",
+            residency_state: "disposed",
+            final_response: `done-${nextId}`,
+            ...(descriptor === undefined
+              ? {}
+              : {
+                  workspace: { provider: "atomic" as const, descriptor, apply: true, promotion: "on_success" as const },
+                }),
+          }),
+        )
+        return { kind: "started", task_id: taskId, run_epoch: 1, name: spec.name ?? taskId, status: "running" }
+      },
+      get: (taskId) => records.get(taskId),
+      waitFor: async (taskId) => {
+        const record = records.get(taskId)
+        if (record === undefined) throw new Error(`missing record ${taskId}`)
+        return record
+      },
+      startAtomicRun: async (_sessionId, runId) => `omo-run-${runId}`,
+      finishAtomicRunDetailed: async () => ({
+        status: "review_required",
+        reason: "audit_blocked",
+        auditSummary,
+      }),
+    })
+
+    const execute = buildTaskExecute(makeDeps(manager))
+
+    // when
+    const res = await execute(
+      "tc-batch-audit",
+      {
+        tasks: [
+          { category: "quick", prompt: "write A", description: "write A" },
+          { category: "quick", prompt: "write B", description: "write B" },
+        ],
+      },
+      undefined,
+      undefined,
+      CTX,
+    )
+
+    // then
+    expect(res.details.atomic_promotion).toBe("review_required")
+    expect(res.details.atomic_triage_code).toBe("AUDIT_BLOCKED")
+    expect(res.details.atomic_audit_summary).toEqual(auditSummary)
+    const contentText = res.content[0]?.type === "text" ? res.content[0].text : ""
+    expect(contentText).toContain("(review_required: audit_blocked)")
+  })
 })

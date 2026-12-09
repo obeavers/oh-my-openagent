@@ -16,6 +16,7 @@ import {
   AtomicQuerySearchSchema,
   AtomicValidationReportSchema,
 } from "./query"
+import { AtomicReviewPublishResultSchema, AtomicReviewReportSchema } from "./review"
 import { parseSandboxMaterialized, parseSandboxPointer, parseSandboxStaged } from "./sandbox"
 import { AtomicAttestedTriageReviewSchema, AtomicTriageCandidatesSchema, AtomicTriageReviewSchema } from "./triage"
 import {
@@ -74,6 +75,8 @@ const contracts022 = {
   triageCandidates: AtomicTriageCandidatesSchema,
   triageReview: AtomicTriageReviewSchema,
   triageReviewAttested: AtomicAttestedTriageReviewSchema,
+  review: AtomicReviewReportSchema,
+  reviewPublish: AtomicReviewPublishResultSchema,
   parseConformance,
   parseCreatedIntentId,
   parseMemoryVerification,
@@ -84,6 +87,10 @@ const contracts022 = {
   parseAtomicSessionFork,
 } as const
 
+const contracts023 = {
+  ...contracts022,
+} as const
+
 type CapturedContracts = typeof contracts022
 export type AtomicContracts = {
   readonly [K in keyof CapturedContracts]: CapturedContracts[K] extends z.ZodType
@@ -91,7 +98,10 @@ export type AtomicContracts = {
     : CapturedContracts[K]
 }
 
-const contractFamilies: Readonly<Partial<Record<string, AtomicContracts>>> = { "0.22": contracts022 }
+const contractFamilies: Readonly<Partial<Record<string, AtomicContracts>>> = {
+  "0.22": contracts022,
+  "0.23": contracts023,
+}
 
 export function contractsForAtomicVersion(version: AtomicVersion): AtomicContracts {
   return contractFamilies[atomicVersionFamily(version)] ?? contracts022

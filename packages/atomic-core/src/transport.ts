@@ -23,12 +23,21 @@ type AcceptsReport = (exitCode: number | null, stdout: string, stderr: string) =
 /** What a caller asks the runner for: a mutation always names the capability it needs. */
 export type AtomicCommand = AtomicArgv &
   (
-    | { readonly mutation: false; readonly capability?: AtomicCapability; readonly acceptsReport?: AcceptsReport }
+    | {
+        readonly mutation: false
+        readonly capability?: AtomicCapability
+        readonly acceptsReport?: AcceptsReport
+        readonly acceptedExitCodes?: readonly number[]
+      }
     | { readonly mutation: true; readonly capability: AtomicCapability }
   )
 
-/** What a transport executes once the runner admitted it. A report predicate is a function, so it never crosses a wire. */
-export type AtomicTransportCommand = AtomicArgv & { readonly mutation: boolean; readonly acceptsReport?: AcceptsReport }
+/** What a transport executes once the runner admitted it. Serializable acceptedExitCodes can cross the broker wire. */
+export type AtomicTransportCommand = AtomicArgv & {
+  readonly mutation: boolean
+  readonly acceptsReport?: AcceptsReport
+  readonly acceptedExitCodes?: readonly number[]
+}
 
 export type AtomicProcessBinding = {
   readonly executable: string
@@ -43,6 +52,8 @@ export type AtomicTransport = {
 }
 // Exit 3 is Atomic's general refusal code (an unknown view, a non-reversible operation, a held lock).
 const NOT_REPOSITORY = /Not in an Atomic repository/
+const SPAN_MIGRATION_REQUIRED =
+  /migrate-spans|legacy v2 span|schema.?5.*span|span.*schema.?5|native span recording.*required/i
 // Atomic opens its store exclusively, so a command that overlaps another one (a recorder hook, a second tool)
 // is refused before it does any work: exit 3 for reads, exit 128 with atomic:REPOSITORY for writes. That
 // refusal is safe to retry for reads and mutations alike.
@@ -57,11 +68,20 @@ function stdoutOrThrow(outcome: AtomicSpawnOutcome, command: AtomicTransportComm
       if (outcome.exitCode === 3 && NOT_REPOSITORY.test(outcome.stderr)) {
         throw new AtomicError("not_repository", { ...context, sideEffectsPossible: false, diagnostic: outcome.stderr })
       }
+      if (outcome.exitCode !== 0 && SPAN_MIGRATION_REQUIRED.test(outcome.stderr)) {
+        throw new AtomicError("span_migration_required", {
+          ...context,
+          sideEffectsPossible: false,
+          diagnostic: outcome.stderr,
+        })
+      }
       const reportExit =
         outcome.exitCode !== 0 &&
+        outcome.exitCode !== null &&
         diagnostic?.form !== "usage" &&
         !command.mutation &&
-        command.acceptsReport?.(outcome.exitCode, outcome.stdout, outcome.stderr)
+        ((command.acceptedExitCodes?.includes(outcome.exitCode) ?? false) ||
+          (command.acceptsReport?.(outcome.exitCode, outcome.stdout, outcome.stderr) ?? false))
       if ((outcome.exitCode !== 0 && !reportExit) || diagnostic?.form === "usage") {
         const cliCode = diagnostic !== undefined && diagnostic.form !== "message" ? ` ${diagnostic.code}` : ""
         throw new AtomicError("command_failed", {

@@ -300,7 +300,7 @@ describe("atomic client hook dispatch", () => {
 })
 
 describe("atomic client version gate", () => {
-  const newer = { major: 0, minor: 23, patch: 0, text: "0.23.0" }
+  const newer = { major: 0, minor: 24, patch: 0, text: "0.24.0" }
   const memoryHelp = "usage: atomic memory new [OPTIONS]\n  --kind <KIND>\n  --text <TEXT>\n  --json\n"
   const lesson = { ...call, kind: "lesson", text: "fixture lesson" } as const
 
@@ -367,7 +367,7 @@ describe("atomic client version gate", () => {
     const clients = [
       createAtomicClient(binding),
       createAtomicClient(binding),
-      createAtomicClient({ ...binding, version: { ...newer, patch: 1, text: "0.23.1" } }),
+      createAtomicClient({ ...binding, version: { ...newer, patch: 1, text: "0.24.1" } }),
       createAtomicClient({ ...binding, executable: "/opt/atomic/cache-alternate/atomic" }),
     ]
 

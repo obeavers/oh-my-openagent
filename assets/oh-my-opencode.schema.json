@@ -10004,6 +10004,35 @@
                 "on_success"
               ]
             },
+            "intent_policy": {
+              "type": "string",
+              "enum": [
+                "require_started",
+                "auto_kickoff"
+              ]
+            },
+            "audit": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "block_on": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "critical",
+                    "high",
+                    "medium"
+                  ]
+                },
+                "risk_profile": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            },
             "remote": {
               "type": "object",
               "properties": {

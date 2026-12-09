@@ -40,8 +40,16 @@ export {
   type AtomicIntentKind,
   type AtomicIntentStatus,
   type AtomicMemoryKind,
+  type AtomicAuditSummary,
   type AtomicQueryAskResult,
+  type AtomicReviewBlockOn,
+  type AtomicReviewFinding,
+  type AtomicReviewPublishResult,
+  type AtomicReviewReport,
+  type AtomicReviewSeverity,
   type AtomicSessionFork,
+  collectAtomicReviewFindings,
+  summarizeAtomicReviewReport,
   type AtomicSignedProvenance,
   type AtomicStatus,
   parseAtomicSessionFork,
@@ -79,6 +87,11 @@ export { AtomicError, type AtomicErrorCode } from "./errors"
 export { type AtomicOpLedger, openAtomicOpLedger } from "./op-ledger"
 export { type AtomicBatchKind, atomicBatchRewriteKind } from "./op-transaction"
 export { runAtomicGitBridge } from "./git-bridge"
+export {
+  type GitAtomicAdoptionReport,
+  type InspectGitAtomicAdoptionOptions,
+  inspectGitAtomicAdoption,
+} from "./git-adoption"
 export { type AtomicGitDisplacement, createGitDisplacementGate } from "./git-displacement"
 export {
   type AtomicGitBridgeInput,

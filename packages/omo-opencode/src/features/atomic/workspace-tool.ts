@@ -48,7 +48,7 @@ export function createAtomicWorkspaceTool(options: {
         }
 
         if (operation === "finish_run") {
-          return await executeFinishRun({ runId, workspaceIds, scope, service, config, ctx })
+          return await executeFinishRun({ runId, workspaceIds, runtime, scope, service, config, ctx })
         }
 
         if (operation === "remediate") {
@@ -98,7 +98,11 @@ export function createAtomicWorkspaceTool(options: {
                   .find((entry) => entry.sessionId === child.session_path)
               : undefined
           await atomic.stop(id, { taskId: task?.id, cancelTask: background.cancelTask.bind(background) })
-          if (operation === "promote") return workspace.run_id ? service.integrate(id) : service.promote(id)
+          if (operation === "promote") {
+            if (workspace.run_id) return service.integrate(id)
+            const audit = runtime.settings?.isolation?.audit
+            return audit !== undefined ? service.promote(id, audit) : service.promote(id)
+          }
           return service.cleanup(id)
         }
         return JSON.stringify(await runWithTeamLock(config, ctx.sessionID, { workspaceId: id }, apply))

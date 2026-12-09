@@ -36,6 +36,7 @@ type Branch = {
 export async function workspaceFixture(
   options: {
     readonly isolation?: OmoAtomicSettings["isolation"]
+    readonly version?: import("./contracts").AtomicVersion
     readonly settleParent?: (scope: { cwd: string; sessionId: string }) => Promise<boolean>
     readonly setTimer?: import("./workspace").AtomicWorkspaceOptions["setTimer"]
     readonly clearTimer?: import("./workspace").AtomicWorkspaceOptions["clearTimer"]
@@ -66,6 +67,7 @@ export async function workspaceFixture(
     leaseExpired: false,
     closure: "none" as "none" | "reviewed" | "unreviewed",
     publication: "conforming" as "conforming" | "violating",
+    reviewReport: undefined as unknown,
     sandboxUnavailable: false,
   }
   const sandboxRequests: Parameters<AtomicSpawn>[0][] = []
@@ -165,7 +167,7 @@ export async function workspaceFixture(
         source: "local",
         repository_root: cwd,
         remote: null,
-        current_view: branch.name,
+        current_view: branch.released ? target.name : branch.name,
         views: [...branches.values()].map((item) => ({
           name: item.name,
           current: item === branch,
@@ -277,8 +279,18 @@ export async function workspaceFixture(
         }
       }
     }
+    if (args[0] === "review") {
+      return output(
+        faults.reviewReport ?? {
+          schema_version: 5,
+          purpose: "local_view_comparison_review",
+          view_comparison: { files: [] },
+        },
+      )
+    }
     if (command === "triage review") {
-      const verdict = ++reviews % 2 === 0 ? faults.finalVerdict : faults.verdict
+      reviews += 1
+      const verdict = faults.verdict
       const source = branches.get(last)
       if (source === undefined) return failure("missing sandbox")
       const candidates = source.hashes.filter((hash) => !target.hashes.includes(hash))
@@ -344,7 +356,7 @@ export async function workspaceFixture(
     }
     throw new Error(`Unhandled Atomic command: ${args.join(" ")}`)
   }
-  const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
+  const version = options.version ?? { major: 0, minor: 22, patch: 1, text: "0.22.1" }
   const executable = join(temp, "atomic")
   const client = createAtomicClient({ executable, spawn, environment: {}, version })
   const service = await createAtomicWorkspaceService({

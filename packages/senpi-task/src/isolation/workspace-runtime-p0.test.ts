@@ -3,7 +3,10 @@ import { spawnSync } from "node:child_process"
 import { AtomicError, type AtomicWorkspaceDescriptor } from "@oh-my-opencode/atomic-core"
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 
+import { readFixture } from "../../../atomic-core/src/__fixtures__/replay-spawn"
 import { workspaceFixture } from "../../../atomic-core/src/workspace-test-fixture"
+import { buildTaskSnapshot } from "../tools/output/snapshot"
+import { recordSummary } from "../tools/task/result-details"
 import type { DagNodeId, DagRunId } from "../dag/types"
 import { atomicAllocationOwner, ownsAtomicTaskWorkspace } from "./workspace-lifecycle-owner"
 import { createTaskManager } from "../manager/manager"
@@ -430,6 +433,85 @@ describe("Senpi P0-4 & P1-1 task/team atomic isolation", () => {
 
       // then
       expect(cleaned).toEqual([workspaceId])
+    } finally {
+      await atomic.dispose()
+    }
+  })
+
+  test("#given an isolated single task with promotion on_success #when Atomic 0.23 audit blocks promotion #then workspace is retained without cleanup and audit summary is persisted and surfaced", async () => {
+    // given
+    const fixture = tempGitRepo()
+    const baseIsolation = OmoAtomicSettingsSchema.parse({ enabled: true }).isolation
+    const auditIsolation = {
+      ...baseIsolation,
+      enabled: true,
+      tasks: true,
+      subagents: true,
+      promotion: "on_success" as const,
+      audit: { enabled: true, block_on: "medium" as const },
+    }
+    const atomic = await workspaceFixture({
+      version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+      isolation: auditIsolation,
+    })
+    atomic.faults.reviewReport = JSON.parse(readFixture("review-from-to-json.txt", "0.23"))
+    const runner = new WritingRunner()
+    const cleaned: string[] = []
+    try {
+      const { manager, store } = makeIsolationManager({
+        fixture,
+        runner,
+        cwd: atomic.repository,
+        atomicWorkspace: {
+          service: {
+            ...atomic.service,
+            cleanup: async (id: string) => {
+              cleaned.push(id)
+              return await atomic.service.cleanup(id)
+            },
+          },
+          settings: auditIsolation,
+          resolveSource: async () => ({ cwd: atomic.repository, intent: atomic.intent }),
+          recorder: () => () => undefined,
+        },
+      })
+
+      // when
+      const started = await manager.start(isolatedSpec({ name: "audit-blocked-task", parent_session_id: "parent-1" }))
+      expect(started.kind).toBe("started")
+      if (started.kind !== "started") throw new Error("expected task to start")
+      const workspaceId = store.load(started.task_id)?.workspace?.descriptor.workspace_id
+      if (workspaceId === undefined) throw new Error("expected atomic workspace descriptor")
+      await atomic.writeChange(workspaceId, store.load(started.task_id)?.child_session_id)
+      runner.settle(started.task_id, { status: "completed", finalResponse: "done" })
+      const settled = await manager.waitFor(started.task_id)
+
+      // then: workspace retained, no cleanup, audit summary persisted on disk and surfaced on summary/snapshot
+      expect(cleaned).toEqual([])
+      expect(settled.workspace?.descriptor.phase).toBe("stopped")
+      expect(settled.workspace?.descriptor.retained_reason).toBe("review_blocked")
+      expect(settled.workspace?.descriptor.triage_code).toBe("AUDIT_BLOCKED")
+      expect(settled.workspace?.audit_summary).toMatchObject({
+        blocked: true,
+        blockOn: "medium",
+        totalFindings: 1,
+      })
+      const reloaded = store.load(started.task_id)
+      expect(reloaded?.workspace?.audit_summary).toMatchObject({
+        blocked: true,
+        blockOn: "medium",
+        totalFindings: 1,
+      })
+      expect(recordSummary(settled)).toMatchObject({
+        workspace_id: workspaceId,
+        atomic_triage_code: "AUDIT_BLOCKED",
+        atomic_audit_summary: { blocked: true, blockOn: "medium", totalFindings: 1 },
+      })
+      expect(buildTaskSnapshot(settled, fixture.projectDir, Date.now())).toMatchObject({
+        workspace_id: workspaceId,
+        atomic_triage_code: "AUDIT_BLOCKED",
+        atomic_audit_summary: { blocked: true, blockOn: "medium", totalFindings: 1 },
+      })
     } finally {
       await atomic.dispose()
     }

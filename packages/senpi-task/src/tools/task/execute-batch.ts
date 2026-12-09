@@ -1,4 +1,5 @@
 import type { AgentToolResult, AgentToolUpdateCallback } from "@code-yeongyu/senpi"
+import type { AtomicAuditSummary } from "@oh-my-opencode/atomic-core"
 
 import type { DagPromotion } from "../../dag/types"
 import type { StartResult, TaskManager } from "../../manager"
@@ -293,6 +294,9 @@ async function syncResult(
   const runEpoch = items.find((item) => item.task_id === taskId)?.run_epoch
   const runInBackground = items.some((item) => item.run_in_background === true)
   let atomicPromotion: DagPromotion | undefined
+  let atomicAuditSummary: AtomicAuditSummary | undefined
+  let atomicTriageCode: string | undefined
+  let atomicPromotionReason: string | undefined
   if (input.atomicRun !== undefined && !runInBackground) {
     const { runId, sessionId, writingItemIndexes } = input.atomicRun
     const integratedWorkspaces: string[] = []
@@ -316,14 +320,31 @@ async function syncResult(
     if (
       allWritingSucceeded &&
       integratedWorkspaces.length === writingItemIndexes.size &&
-      input.manager.finishAtomicRun
+      (input.manager.finishAtomicRunDetailed || input.manager.finishAtomicRun)
     ) {
-      atomicPromotion = await input.manager.finishAtomicRun({
-        sessionId,
-        runId,
-        workspaces: integratedWorkspaces,
-        kind: "tasks",
-      })
+      if (input.manager.finishAtomicRunDetailed) {
+        const detailed = await input.manager.finishAtomicRunDetailed({
+          sessionId,
+          runId,
+          workspaces: integratedWorkspaces,
+          kind: "tasks",
+        })
+        atomicPromotion = detailed.status
+        if (detailed.status === "promoted" && detailed.auditSummary !== undefined) {
+          atomicAuditSummary = detailed.auditSummary
+        } else if (detailed.status === "review_required") {
+          atomicPromotionReason = detailed.reason
+          atomicAuditSummary = detailed.auditSummary
+          atomicTriageCode = detailed.triage_code ?? (detailed.reason === "audit_blocked" ? "AUDIT_BLOCKED" : undefined)
+        }
+      } else if (input.manager.finishAtomicRun) {
+        atomicPromotion = await input.manager.finishAtomicRun({
+          sessionId,
+          runId,
+          workspaces: integratedWorkspaces,
+          kind: "tasks",
+        })
+      }
     } else {
       await input.manager.discardAtomicRun?.({
         sessionId,
@@ -337,10 +358,14 @@ async function syncResult(
       }
     }
   }
-  const runSummary =
-    input.atomicRun === undefined
+  const promotionTag =
+    atomicPromotion === undefined
       ? ""
-      : `\n[atomic_run_view: ${input.atomicRun.runView}${atomicPromotion ? ` (${atomicPromotion})` : ""}]`
+      : atomicPromotionReason === undefined
+        ? ` (${atomicPromotion})`
+        : ` (${atomicPromotion}: ${atomicPromotionReason})`
+  const runSummary =
+    input.atomicRun === undefined ? "" : `\n[atomic_run_view: ${input.atomicRun.runView}${promotionTag}]`
   return result(
     appendMissingSkills(
       `${syncText(status, outputs)}${runSummary}`,
@@ -359,6 +384,8 @@ async function syncResult(
             atomic_run_id: input.atomicRun.runId,
             atomic_run_view: input.atomicRun.runView,
             ...(atomicPromotion === undefined ? {} : { atomic_promotion: atomicPromotion }),
+            ...(atomicTriageCode === undefined ? {} : { atomic_triage_code: atomicTriageCode }),
+            ...(atomicAuditSummary === undefined ? {} : { atomic_audit_summary: atomicAuditSummary }),
           }),
     },
   )

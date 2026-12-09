@@ -37,13 +37,26 @@ function continuationFooter(taskId: string): string {
   return `\n\n[task_id: ${taskId} - continue with task_send(to="${taskId}", message="...")]`
 }
 
+function auditBlockedFooter(record: TaskRecord): string {
+  const workspace = record.workspace
+  if (workspace === undefined) return ""
+  const summary = workspace.audit_summary
+  const blocked = workspace.descriptor.triage_code === "AUDIT_BLOCKED" || summary?.blocked === true
+  if (!blocked) return ""
+  const detail =
+    summary === undefined
+      ? "triage_code=AUDIT_BLOCKED"
+      : `risk=${summary.riskRating}, blocking=${summary.blockingFindings.length}, block_on=${summary.blockOn}`
+  return `\n\n[atomic_workspace ${workspace.descriptor.workspace_id}: promotion blocked by review audit (${detail}); workspace retained for review]`
+}
+
 function syncResult(
   record: TaskRecord,
   mode: TaskToolMode,
   skills: ReturnType<typeof buildStartSpec>["skills"],
 ): AgentToolResult<TaskToolDetails> {
   const body = record.final_response ?? record.error_message ?? `Task ${record.status}`
-  return result(appendMissingSkills(body + continuationFooter(record.task_id), skills), {
+  return result(appendMissingSkills(body + auditBlockedFooter(record) + continuationFooter(record.task_id), skills), {
     ...recordDetails(record, mode),
     ...(skills === undefined ? {} : { skills }),
   })

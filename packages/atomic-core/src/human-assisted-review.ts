@@ -35,7 +35,18 @@ export async function prepareHumanAssistedReview(
   const html = join(directory, "review.html")
   try {
     const { feature: view, target: into } = triage.inputs
-    await client.triageReviewHtml({ ...call, view, into, output: html })
+    const supportsNativeReview =
+      client.version !== undefined && (client.version.major > 0 || client.version.minor >= 23)
+    if (supportsNativeReview) {
+      try {
+        await client.reviewHtml({ ...call, from: view, to: into, output: html })
+      } catch (error) {
+        if (!(error instanceof AtomicError) || error.code !== "version_unsupported") throw error
+        await client.triageReviewHtml({ ...call, view, into, output: html })
+      }
+    } else {
+      await client.triageReviewHtml({ ...call, view, into, output: html })
+    }
     const report = {
       kind: "human_assisted" as const,
       triage,

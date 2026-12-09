@@ -8,6 +8,8 @@ import { atomicHash } from "./workspace-descriptor"
 import { verifiedSandbox } from "./workspace-owner"
 import { absent, sandboxCwd, workspaceError } from "./workspace-paths"
 
+const SNAPSHOT_BATCH_CONCURRENCY = 8
+
 export function sameSet(left: readonly string[], right: readonly string[]) {
   const members = new Set(left)
   return (
@@ -83,8 +85,10 @@ export async function promotionSnapshot(client: AtomicClient, descriptor: Atomic
     )
   }
   const listing = await client.viewList({ cwd })
-  const member = await viewSnapshot(client, cwd, descriptor.view, descriptor.stopped_source, undefined, listing)
-  const canonical = await viewSnapshot(client, cwd, descriptor.target_view, undefined, undefined, listing)
+  const [member, canonical] = await Promise.all([
+    viewSnapshot(client, cwd, descriptor.view, descriptor.stopped_source, undefined, listing),
+    viewSnapshot(client, cwd, descriptor.target_view, undefined, undefined, listing),
+  ])
   if (source.state !== member.state || target.state !== canonical.state) {
     throw workspaceError(
       "promotion_conflict",
@@ -103,10 +107,11 @@ export async function stoppedSourceProjection(
   if (!status.clean || status.entries.length !== 0) return undefined
   const cwd = descriptor.repository_root
   const listing = await client.viewList({ cwd })
-  const source = await viewSnapshot(client, cwd, descriptor.view, undefined, descriptor, listing)
-  const target = new Set(
-    (await viewSnapshot(client, cwd, descriptor.target_view, undefined, undefined, listing)).hashes,
-  )
+  const [source, targetSnapshot] = await Promise.all([
+    viewSnapshot(client, cwd, descriptor.view, undefined, descriptor, listing),
+    viewSnapshot(client, cwd, descriptor.target_view, undefined, undefined, listing),
+  ])
+  const target = new Set(targetSnapshot.hashes)
   if (status.state !== source.state) {
     throw workspaceError("promotion_conflict", "stop", "The sandbox and source view states do not agree.")
   }
@@ -121,18 +126,24 @@ export async function stoppedSourceProjection(
 // E1: the shared file index can label a later sibling addition deleted in an unchanged child.
 export async function verifyChildDeletions(client: AtomicClient, descriptor: AtomicWorkspaceDescriptor) {
   const status = await verifiedSandbox(client, descriptor)
-  for (const { code, path } of status.entries) {
-    if (code !== "D") continue
-    const cwd = descriptor.repository_root
-    const [last] = await client.log({ cwd, view: descriptor.view, all: true, path, limit: 1 })
-    const change = last && (await client.change({ cwd, hash: last.hash }))
-    const hunks = change?.hunks.filter((h) => h.path === path)
-    if (!hunks?.length || hunks.some((h) => h.hunk_type === "FileDel"))
-      throw workspaceError(
-        "promotion_conflict",
-        "child recording",
-        "Deletion has no live file in the child's recorded history.",
-      )
+  const deletions = status.entries.filter(({ code }) => code === "D")
+  const cwd = descriptor.repository_root
+  for (let index = 0; index < deletions.length; index += SNAPSHOT_BATCH_CONCURRENCY) {
+    const batch = deletions.slice(index, index + SNAPSHOT_BATCH_CONCURRENCY)
+    await Promise.all(
+      batch.map(async ({ path }) => {
+        const [last] = await client.log({ cwd, view: descriptor.view, all: true, path, limit: 1 })
+        const change = last && (await client.change({ cwd, hash: last.hash }))
+        const hunks = change?.hunks.filter((h) => h.path === path)
+        if (!hunks?.length || hunks.some((h) => h.hunk_type === "FileDel")) {
+          throw workspaceError(
+            "promotion_conflict",
+            "child recording",
+            "Deletion has no live file in the child's recorded history.",
+          )
+        }
+      }),
+    )
   }
 }
 
@@ -152,51 +163,70 @@ export function sourceFilesVerified(input: {
   )
 }
 
+async function projectSinglePath(root: string, name: string): Promise<readonly [string, string]> {
+  const path = sandboxCwd(root, name)
+  if (path === root) throw workspaceError("unsafe_path", "file projection", "A change names the root directory.")
+  try {
+    const info = await lstat(path)
+    if ((await realpath(dirname(path))) !== dirname(path)) {
+      throw workspaceError("unsafe_path", "file projection", "A reviewed file is reached through a symlink.")
+    }
+    const mode = info.mode & 0o111
+    // A tracked link is content: record its target text and never follow it out of the root.
+    if (info.isSymbolicLink()) {
+      const target = await readlink(path)
+      return [name, `symlink:${process.platform === "win32" ? target.replaceAll("\\", "/") : target}`]
+    }
+    if (info.isDirectory()) {
+      return [name, `directory:${mode}`]
+    }
+    if (info.isFile()) {
+      await using file = await open(
+        path,
+        constants.O_RDONLY |
+          (process.platform === "win32" ? 0 : (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)),
+      )
+      const hash = createHash("sha256")
+      for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk)
+      return [name, `file:${mode}:${hash.digest("hex")}`]
+    }
+    throw workspaceError("unsafe_path", "file projection", "A reviewed path is not a regular file or directory.")
+  } catch (error) {
+    if (!absent(error)) throw error
+    return [name, "absent"]
+  }
+}
+
 export async function fileProjection(root: string, paths: readonly string[]) {
   const result = new Map<string, string>()
-  for (const name of paths) {
-    const path = sandboxCwd(root, name)
-    if (path === root) throw workspaceError("unsafe_path", "file projection", "A change names the root directory.")
-    try {
-      const info = await lstat(path)
-      if ((await realpath(dirname(path))) !== dirname(path)) {
-        throw workspaceError("unsafe_path", "file projection", "A reviewed file is reached through a symlink.")
-      }
-      const mode = info.mode & 0o111
-      // A tracked link is content: record its target text and never follow it out of the root.
-      if (info.isSymbolicLink()) {
-        const target = await readlink(path)
-        result.set(name, `symlink:${process.platform === "win32" ? target.replaceAll("\\", "/") : target}`)
-      } else if (info.isDirectory()) {
-        result.set(name, `directory:${mode}`)
-      } else if (info.isFile()) {
-        await using file = await open(
-          path,
-          constants.O_RDONLY |
-            (process.platform === "win32" ? 0 : (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)),
-        )
-        const hash = createHash("sha256")
-        for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk)
-        result.set(name, `file:${mode}:${hash.digest("hex")}`)
-      } else {
-        throw workspaceError("unsafe_path", "file projection", "A reviewed path is not a regular file or directory.")
-      }
-    } catch (error) {
-      if (!absent(error)) throw error
-      result.set(name, "absent")
-    }
+  for (let index = 0; index < paths.length; index += SNAPSHOT_BATCH_CONCURRENCY) {
+    const batch = paths.slice(index, index + SNAPSHOT_BATCH_CONCURRENCY)
+    const entries = await Promise.all(batch.map((name) => projectSinglePath(root, name)))
+    for (const [name, digest] of entries) result.set(name, digest)
   }
   return result
 }
 
 export async function reviewedPaths(client: AtomicClient, cwd: string, hashes: readonly string[]) {
   const paths = new Set<string>()
-  for (const hash of hashes) {
-    const change = await client.change({ cwd, hash })
-    if (change.hash !== hash || change.hunks.length === 0) {
-      throw workspaceError("invalid_response", "change", "Could not verify the reviewed change and its affected paths.")
+  for (let index = 0; index < hashes.length; index += SNAPSHOT_BATCH_CONCURRENCY) {
+    const batch = hashes.slice(index, index + SNAPSHOT_BATCH_CONCURRENCY)
+    const changes = await Promise.all(
+      batch.map(async (hash) => {
+        const change = await client.change({ cwd, hash })
+        if (change.hash !== hash || change.hunks.length === 0) {
+          throw workspaceError(
+            "invalid_response",
+            "change",
+            "Could not verify the reviewed change and its affected paths.",
+          )
+        }
+        return change
+      }),
+    )
+    for (const change of changes) {
+      for (const hunk of change.hunks) paths.add(hunk.path)
     }
-    for (const hunk of change.hunks) paths.add(hunk.path)
   }
   return [...paths].sort()
 }

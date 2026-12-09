@@ -98,11 +98,13 @@ export async function sweepWorkspace(
       return retain("view_missing")
     }
     if (member.parent !== descriptor.source_view) return retain("view_ownership_unverified")
-    const source = await viewSnapshot(client, cwd, descriptor.view)
+    const [source, target] = await Promise.all([
+      viewSnapshot(client, cwd, descriptor.view, undefined, undefined, listing),
+      viewSnapshot(client, cwd, descriptor.target_view, undefined, undefined, listing),
+    ])
     if (source.state !== member.state || (resume && source.state !== descriptor.cleanup_proof?.state)) {
       return retain("view_changed")
     }
-    const target = await viewSnapshot(client, cwd, descriptor.target_view)
     if ((descriptor.integrated_generation ?? descriptor.promoted_generation) !== source.state) {
       if (source.state !== descriptor.base_state) return retain("unpromoted_changes")
     } else {
@@ -111,8 +113,10 @@ export async function sweepWorkspace(
     }
     let released = false
     if (treeExists) {
-      const status = await client.status({ cwd: descriptor.sandbox_dir })
-      released = resume && status.view === descriptor.target_view
+      if (resume) {
+        const sandboxViews = await client.viewList({ cwd: descriptor.sandbox_dir })
+        released = sandboxViews.current_view === descriptor.target_view
+      }
       const verified = await verifiedSandbox(client, descriptor, released ? descriptor.target_view : descriptor.view)
       if (
         !verified.clean ||

@@ -96,6 +96,55 @@ test("given a read that accepts a report exit when executed over the broker then
   expect(local).toEqual([acceptsReport])
   expect(socket).toBe(0)
 })
+test("given a read with serializable acceptedExitCodes when executed over the broker then it crosses the wire without acceptsReport", async () => {
+  // given
+  const sent: unknown[] = []
+  let localCalls = 0
+  const transport = createBrokerTransport(
+    {
+      request: async (_method, params) => {
+        sent.push(params)
+        return { stdout: '{"valid":false}' }
+      },
+      close: async () => {},
+    },
+    {
+      kind: "cli",
+      async execute() {
+        localCalls += 1
+        return "local"
+      },
+    },
+  )
+  const acceptsReport = () => true
+
+  // when
+  const stdout = await transport.execute(
+    {
+      operation: "intent validate",
+      args: ["intent", "validate", "--json"],
+      mutation: false,
+      acceptedExitCodes: [0, 2],
+      acceptsReport,
+    },
+    { cwd: "/repo" },
+  )
+
+  // then
+  expect(stdout).toBe('{"valid":false}')
+  expect(localCalls).toBe(0)
+  expect(sent).toEqual([
+    {
+      cwd: "/repo",
+      command: {
+        operation: "intent validate",
+        args: ["intent", "validate", "--json"],
+        mutation: false,
+        acceptedExitCodes: [0, 2],
+      },
+    },
+  ])
+})
 async function daemonFixture() {
   const root = realpathSync(mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "bc-"))),
     home = join(root, "h"),

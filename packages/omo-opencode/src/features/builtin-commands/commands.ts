@@ -9,11 +9,12 @@ import { HANDOFF_TEMPLATE } from "./templates/handoff"
 import { REMOVE_AI_SLOPS_TEMPLATE, REMOVE_AI_SLOPS_TEAM_MODE_ADDENDUM } from "./templates/remove-ai-slops"
 import { HYPERPLAN_TEMPLATE } from "./templates/hyperplan"
 import { REWIND_TEMPLATE } from "./templates/rewind"
+import { ATOMIC_REVIEW_TEMPLATE } from "./templates/atomic-review"
 
 interface LoadBuiltinCommandsOptions {
   useRegisteredAgents?: boolean
   teamModeEnabled?: boolean
-  /** `/rewind` exists only while the Atomic runtime is active. */
+  /** `/rewind` and `/atomic-review` exist only while the Atomic runtime is active. */
   atomicEnabled?: boolean
 }
 
@@ -124,6 +125,14 @@ ${HYPERPLAN_TEMPLATE}
 ${REWIND_TEMPLATE}
 </command-instruction>`,
     },
+    "atomic-review": {
+      description: "(builtin) Generate an Atomic semantic review and audit report for the current view or range",
+      argumentHint:
+        "[--from <view> --to <view>] [--view <view>] [--intent <id>] [--change <hash>] [--risk-profile <profile>] [--details] [--html]",
+      template: `<command-instruction>
+${ATOMIC_REVIEW_TEMPLATE}
+</command-instruction>`,
+    },
   }
 }
 
@@ -136,7 +145,7 @@ export function loadBuiltinCommands(
   const commands: BuiltinCommands = {}
 
   for (const [name, definition] of Object.entries(builtinCommandDefinitions)) {
-    if (name === "rewind" && options?.atomicEnabled !== true) continue
+    if ((name === "rewind" || name === "atomic-review") && options?.atomicEnabled !== true) continue
     if (!disabled.has(name as BuiltinCommandName)) {
       const { argumentHint: _argumentHint, ...openCodeCompatible } = definition
       commands[name] = { ...openCodeCompatible, name } as CommandDefinition

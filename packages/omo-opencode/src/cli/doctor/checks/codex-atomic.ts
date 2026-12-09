@@ -1,3 +1,4 @@
+import { AtomicError } from "@oh-my-opencode/atomic-core"
 import {
   codexManagedRecordingReceipts,
   codexRecordingState,
@@ -122,7 +123,11 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
       ],
     }
   }
-  const status = await probe.client.status({ cwd }).catch(() => undefined)
+  let statusError: AtomicError | undefined
+  const status = await probe.client.status({ cwd }).catch((error: unknown) => {
+    if (error instanceof AtomicError) statusError = error
+    return undefined
+  })
   const owner = codexRecordingState(policy, probe.hookInstalledAgents, {
     platform: deps.platform ?? process.platform,
     capabilities: probe.capabilities,
@@ -163,11 +168,19 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
     })
   }
   if (status === undefined) {
-    issues.push({
-      title: "status_unavailable",
-      description: "Unable to read Atomic repository status.",
-      severity: "warning",
-    })
+    issues.push(
+      statusError?.code === "span_migration_required"
+        ? {
+            title: statusError.code,
+            description: statusError.recovery,
+            severity: "warning",
+          }
+        : {
+            title: "status_unavailable",
+            description: "Unable to read Atomic repository status.",
+            severity: "warning",
+          },
+    )
   } else if (status.needs_reindex) {
     issues.push({
       title: "stale_index",
@@ -222,6 +235,7 @@ export async function checkCodexAtomic(deps: CodexAtomicDoctorDeps = {}): Promis
       `Identity: ${probe.identity}`,
       `Index: ${status ? (status.needs_reindex ? "needs reindex" : "current") : "unknown"}`,
       `Platform capability: ${probe.capabilities.mutations ? "reads and semantic writes" : "read-only"}`,
+      ...(statusError?.code === "span_migration_required" ? [`Migration hint: ${statusError.recovery}`] : []),
       ...(await atomicCapabilityDetails(probe.client, AbortSignal.timeout(5000))),
       ...publication.details,
       `Recording owner: ${formatCodexRecordingOwner(owner)}`,

@@ -135,7 +135,7 @@ describe("probeAtomic", () => {
     const dirs = layout()
     const environment = { PATH: dirs.trustedBin }
     const old = cliOutput({ "--version": exited("atomic 0.21.9\n") })
-    const newer = cliOutput({ "--version": exited("atomic 0.23.0\n") })
+    const newer = cliOutput({ "--version": exited("atomic 0.24.0\n") })
     const garbled = cliOutput({ "--version": exited("atomic version unknown\n") })
 
     // when

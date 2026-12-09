@@ -113,3 +113,72 @@ test("#given a short or empty change list #when enriching directly #then the cli
   }
   expect(requests).toHaveLength(0)
 })
+
+test("#given an absorbed-commit turn receipt with empty or missing hashes #when enriching #then absorbed hashes are tolerated and valid siblings still enrich", async () => {
+  // given
+  const absorbedHash = "dddddddddddddddddddddddddddddddd"
+  const replay = createReplaySpawn(({ args }: AtomicSpawnRequest) => {
+    if (args[1] === "enrich" && args[2] === "--help") return exited(ENRICH_HELP)
+    if (args[1] === "enrich") {
+      if (args.includes(`--change=${absorbedHash}`)) {
+        return exited("", 1, `error: change ${absorbedHash} not found (absorbed)`)
+      }
+      return exited("Enriched.\n")
+    }
+    if (args[0] === "session" && args[1] === "show") {
+      const sessionId = args.at(-1) ?? ""
+      return exited(
+        JSON.stringify([
+          { session_id: sessionId, turn_count: 3 },
+          [
+            { session_id: sessionId, turn_number: 1, change_hashes: [] },
+            { session_id: sessionId, turn_number: 2, change_hashes: [absorbedHash], absorbed_into: B },
+            { session_id: sessionId, turn_number: 3, change_hashes: [A] },
+          ],
+        ]),
+      )
+    }
+    return exited("", 4, "unexpected operation")
+  })
+  const client = createAtomicClient({
+    executable: "atomic",
+    environment: {},
+    version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+    spawn: replay.spawn,
+  })
+  const timers: { callback: () => void; ms: number }[] = []
+  const warnings: string[] = []
+  const scheduler = createAtomicEnrichScheduler({
+    client,
+    cwd: "/checkout",
+    debounceMs: 5000,
+    warn: (code) => warnings.push(code),
+    setTimer: (callback, ms) => {
+      const handle = { callback, ms }
+      timers.push(handle)
+      return handle
+    },
+    clearTimer: () => undefined,
+  })
+
+  // when
+  scheduler.recorded("s-absorbed")
+  for (const timer of timers.splice(0)) timer.callback()
+  await scheduler.flush()
+  // Second stop with the same ledger should not re-attempt the remembered absorbed hash
+  scheduler.recorded("s-absorbed")
+  for (const timer of timers.splice(0)) timer.callback()
+  await scheduler.flush()
+
+  // then
+  expect(warnings).toEqual([])
+  const enrichCalls = replay.requests
+    .filter((r) => r.args[1] === "enrich" && r.args[2] !== "--help")
+    .map((r) => r.args.slice(2))
+  expect(enrichCalls).toEqual([
+    [`--change=${absorbedHash}`, `--change=${B}`, `--change=${A}`],
+    [`--change=${absorbedHash}`],
+    [`--change=${B}`],
+    [`--change=${A}`],
+  ])
+})

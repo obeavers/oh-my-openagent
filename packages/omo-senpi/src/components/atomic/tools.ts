@@ -22,7 +22,7 @@ const recovery = shape({
 const tools = {
   atomic_vcs: {
     description:
-      "Inspect Atomic status, diff, log, a recorded change with its provenance, signed change provenance (provenance), a view's review candidates, a triage review summary (triage), or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
+      "Inspect Atomic status, diff, log, a recorded change with its provenance, signed change provenance (provenance), a view's review candidates, a triage review summary (triage), an Atomic 0.23+ review audit report or HTML (review), or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
     parameters: shape({
       operation: operation(
         "status",
@@ -33,6 +33,7 @@ const tools = {
         "triage",
         "view_split",
         "provenance",
+        "review",
         "evidence_manifest",
         "evidence_verify",
         "evidence_render",
@@ -43,6 +44,15 @@ const tools = {
       identity: Type.Optional(text),
       view: Type.Optional(text),
       into: Type.Optional(text),
+      from: Type.Optional(text),
+      to: Type.Optional(text),
+      intent: Type.Optional(text),
+      change: Type.Optional(text),
+      turn: Type.Optional(text),
+      findings: Type.Optional(text),
+      risk_profile: Type.Optional(text),
+      details: Type.Optional(Type.Boolean()),
+      html: Type.Optional(Type.Boolean()),
       evidence_dir: Type.Optional(
         Type.String({ description: "Repository-relative subdirectory under .omo/evidence/." }),
       ),
@@ -133,7 +143,7 @@ const tools = {
   },
   atomic_intent: {
     description:
-      "Author or inspect Atomic intents, read intent dependency graphs, or prepare an independent human review. Never signs.",
+      "Author or inspect Atomic intents, read intent dependency graphs, publish an Atomic 0.23+ review (publish_review), or prepare an independent human review. Never signs.",
     parameters: shape({
       operation: operation(
         "new",
@@ -149,6 +159,7 @@ const tools = {
         "done",
         "delete",
         "link",
+        "publish_review",
       ),
       intent_id: Type.Optional(text),
       max_nodes: Type.Optional(Type.Integer({ minimum: 1, maximum: 5000 })),
@@ -174,6 +185,9 @@ const tools = {
       ),
       view: Type.Optional(text),
       into: Type.Optional(text),
+      change: Type.Optional(text),
+      findings: Type.Optional(text),
+      dry_run: Type.Optional(Type.Boolean()),
     }),
     sequential: true,
   },
@@ -221,6 +235,23 @@ function attachHint(result: unknown, hint: string): unknown {
   return { result: result ?? null, hint }
 }
 
+function hasSlowStatusHint(result: unknown): boolean {
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    !Array.isArray(result) &&
+    "slow_status_hint" in result &&
+    typeof (result as { slow_status_hint?: unknown }).slow_status_hint === "string" &&
+    (result as { slow_status_hint: string }).slow_status_hint.length > 0
+  )
+}
+
+function isReadOnlyWorkspaceCall(tool: string, input: unknown): boolean {
+  if (tool !== "atomic_workspace" || typeof input !== "object" || input === null || Array.isArray(input)) return false
+  const op = (input as { operation?: unknown }).operation
+  return op === "list" || op === "inspect"
+}
+
 function submittedIntentId(tool: string, input: unknown, assigned: string | undefined): string | undefined {
   if (tool !== "atomic_intent" || typeof input !== "object" || input === null) return undefined
   const { operation, intent_id } = input as { operation?: unknown; intent_id?: unknown }
@@ -256,7 +287,7 @@ export function registerAtomicTools(
       description:
         workspace === undefined
           ? "Discard an in-flight Atomic recording entry after verifying its session."
-          : "Inspect, promote, clean up, finalize a run view (finish_run), or open a remediation workspace (remediate) for an owned Atomic workspace, or discard an in-flight recording entry.",
+          : "List, inspect, promote, clean up, finalize a run view (finish_run), or open a remediation workspace (remediate) for an owned Atomic workspace, or discard an in-flight recording entry.",
       parameters:
         workspace === undefined
           ? recovery
@@ -280,7 +311,11 @@ export function registerAtomicTools(
       ...("sequential" in tool ? { executionMode: "sequential" } : {}),
       async execute(_id: string, input: unknown, signal: AbortSignal | undefined, _update: unknown, eventCtx: unknown) {
         try {
-          if (session.mutationRefusal !== undefined && atomicOperationMutates(name, input)) {
+          if (
+            session.mutationRefusal !== undefined &&
+            !isReadOnlyWorkspaceCall(name, input) &&
+            atomicOperationMutates(name, input)
+          ) {
             throw new AtomicError(session.mutationRefusal, { operation: name, sideEffectsPossible: false })
           }
           if (
@@ -298,9 +333,13 @@ export function registerAtomicTools(
           const startedAt = measureStatus ? performance.now() : 0
           const rawResult = await operations.execute({ tool: name, input, scope, signal, ownedSandbox })
           let result: unknown = rawResult
-          if (measureStatus && performance.now() - startedAt > slowStatusThresholdMs) {
-            slowStatusHintShown = true
-            result = attachHint(rawResult, SLOW_STATUS_HINT)
+          if (measureStatus) {
+            if (hasSlowStatusHint(rawResult)) {
+              slowStatusHintShown = true
+            } else if (performance.now() - startedAt > slowStatusThresholdMs) {
+              slowStatusHintShown = true
+              result = attachHint(rawResult, SLOW_STATUS_HINT)
+            }
           }
           const assigned = operations.assignedIntent()
           if (assigned !== undefined && assigned !== previous) session.saveAssignment(assigned)

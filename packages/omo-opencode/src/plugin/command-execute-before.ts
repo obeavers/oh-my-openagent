@@ -51,6 +51,8 @@ export function createCommandExecuteBeforeHandler(args: {
   atomicOverride?: (sessionId: string, args: string) => Promise<string>
   /** Present only while Atomic is active; runs the guarded undo and returns its JSON result. */
   rewind?: (sessionID: string) => Promise<string>
+  /** Present only while Atomic is active; runs the read-only semantic review and returns its JSON result. */
+  atomicReview?: (sessionID: string, args?: string) => Promise<string>
 }): (input: CommandExecuteBeforeInput, output: CommandExecuteBeforeOutput) => Promise<void> {
   const { directory, hooks } = args
 
@@ -75,6 +77,11 @@ export function createCommandExecuteBeforeHandler(args: {
     if (normalizedCommand === "rewind" && sessionID && args.rewind) {
       const result = await args.rewind(sessionID)
       output.parts.push({ type: "text", text: `<atomic-rewind>\n${result}\n</atomic-rewind>`, synthetic: true })
+      return
+    }
+    if (normalizedCommand === "atomic-review" && sessionID && args.atomicReview) {
+      const result = await args.atomicReview(sessionID, input.arguments)
+      output.parts.push({ type: "text", text: `<atomic-review>\n${result}\n</atomic-review>`, synthetic: true })
       return
     }
     if (normalizedCommand === "stop-continuation" && sessionID) {

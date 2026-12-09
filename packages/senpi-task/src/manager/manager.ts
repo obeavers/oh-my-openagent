@@ -950,6 +950,23 @@ class TaskManagerImpl implements TaskManager {
     })
   }
 
+  async finishAtomicRunDetailed(run: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly workspaces: readonly string[]
+    readonly kind?: "tasks" | "teams"
+  }) {
+    const atomic = this.#options.atomicWorkspace
+    if (!atomic?.settings.enabled || !atomic.settings[run.kind ?? "tasks"]) {
+      throw new Error("The Atomic run service is unavailable.")
+    }
+    return atomic.service.finishRunDetailed({
+      sessionId: run.sessionId,
+      runId: run.runId,
+      workspaces: run.workspaces,
+    })
+  }
+
   recoverAtomicCompletion(record: TaskRecord): Promise<TaskRecord> {
     return this.#isolation.recoverCompletion(record)
   }

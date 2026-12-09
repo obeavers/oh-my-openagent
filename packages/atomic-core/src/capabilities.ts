@@ -1,4 +1,4 @@
-import { realpath } from "node:fs/promises"
+import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { inAtomicCapabilitySandbox } from "./capability-sandbox"
 import type { AtomicProcessBinding } from "./client"
@@ -8,7 +8,8 @@ import {
   type AtomicHookVerb,
   parseAtomicCliDiagnostic,
 } from "./contracts"
-import type { AtomicSpawn } from "./process"
+import { atomicHome } from "./environment"
+import { spawnAtomicProcess, type AtomicSpawn } from "./process"
 import type { AtomicVersion } from "./contracts/version"
 
 const helpProbes = {
@@ -62,6 +63,10 @@ const helpProbes = {
   op_restore: ["op restore", "<ID_OR_PREFIX>", "--json"],
   view_switch_force: ["view switch", "--force"],
   session_fork: ["session fork", "--at-turn", "--child"],
+  review: ["review", "--json", "--view"],
+  review_from_to: ["review", "--from", "--to", "--json"],
+  review_publish: ["review publish", "--source", "--dry-run", "--json"],
+  doctor_migrate_spans: ["doctor migrate-spans", "--dry-run"],
 } as const
 
 const capabilityNames = [
@@ -76,6 +81,8 @@ const capabilityNames = [
   "vault_candidates_only",
   "remote_sandbox",
   "oci_stage",
+  "review",
+  "doctor_migrate_spans",
 ] as const
 
 type DiagnosticCapability = (typeof capabilityNames)[number]
@@ -86,7 +93,88 @@ type ProbeResult = boolean | undefined
 type CachedProbe = { readonly promise: Promise<ProbeResult>; expiresAt?: number }
 
 const DEFAULT_NEGATIVE_CACHE_TTL_MS = 30_000
+const DISK_CACHE_SCHEMA_VERSION = 1
 const resultsBySpawn = new WeakMap<AtomicSpawn, Map<string, CachedProbe>>()
+
+type DiskCapabilityCache = {
+  readonly schema_version: number
+  readonly entries: Record<string, { readonly result: boolean; readonly expiresAt?: number }>
+}
+
+async function binaryStamp(executable: string): Promise<string | undefined> {
+  try {
+    const resolved = await realpath(executable)
+    const info = await stat(resolved)
+    return JSON.stringify([resolved, Math.trunc(info.mtimeMs), info.size])
+  } catch {
+    return undefined
+  }
+}
+
+function diskCachePath(environment: Readonly<Record<string, string>>): string | undefined {
+  const home = atomicHome(environment)
+  if (home === undefined) return undefined
+  return join(home, ".omo", "cache", "atomic-capabilities.json")
+}
+
+async function readDiskCapability(
+  environment: Readonly<Record<string, string>>,
+  key: string,
+  nowMs: number,
+): Promise<boolean | undefined> {
+  const filePath = diskCachePath(environment)
+  if (filePath === undefined) return undefined
+  try {
+    const parsed = JSON.parse(await readFile(filePath, "utf8")) as Partial<DiskCapabilityCache>
+    if (
+      parsed.schema_version !== DISK_CACHE_SCHEMA_VERSION ||
+      typeof parsed.entries !== "object" ||
+      parsed.entries === null
+    ) {
+      return undefined
+    }
+    const entry = parsed.entries[key]
+    if (entry === undefined || typeof entry.result !== "boolean") return undefined
+    if (entry.expiresAt !== undefined && entry.expiresAt <= nowMs) return undefined
+    return entry.result
+  } catch {
+    return undefined
+  }
+}
+
+async function writeDiskCapability(
+  environment: Readonly<Record<string, string>>,
+  key: string,
+  result: boolean,
+  expiresAt?: number,
+): Promise<void> {
+  const filePath = diskCachePath(environment)
+  if (filePath === undefined) return
+  try {
+    let entries: Record<string, { readonly result: boolean; readonly expiresAt?: number }> = {}
+    try {
+      const existing = JSON.parse(await readFile(filePath, "utf8")) as Partial<DiskCapabilityCache>
+      if (
+        existing.schema_version === DISK_CACHE_SCHEMA_VERSION &&
+        typeof existing.entries === "object" &&
+        existing.entries !== null
+      ) {
+        entries = { ...existing.entries }
+      }
+    } catch {
+      // Fresh cache file.
+    }
+    entries[key] = expiresAt === undefined ? { result } : { result, expiresAt }
+    await mkdir(dirname(filePath), { recursive: true })
+    const tmp = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
+    await writeFile(tmp, `${JSON.stringify({ schema_version: DISK_CACHE_SCHEMA_VERSION, entries }, null, 2)}\n`, {
+      mode: 0o600,
+    })
+    await rename(tmp, filePath)
+  } catch {
+    // Disk capability cache is purely an optimization; failures must never break probes.
+  }
+}
 
 function probeCache(spawn: AtomicSpawn): Map<string, CachedProbe> {
   const existing = resultsBySpawn.get(spawn)
@@ -192,13 +280,36 @@ export function createAtomicCapabilityProbe(
     })
   }
 
+  const useDiskCache = binding.spawn === spawnAtomicProcess
+  let stampPromise: Promise<string | undefined> | undefined
+
+  function getBinaryStamp(): Promise<string | undefined> {
+    if (!useDiskCache) return Promise.resolve(undefined)
+    stampPromise ??= binaryStamp(binding.executable)
+    return stampPromise
+  }
+
   function supports(name: AtomicCapability): Promise<ProbeResult> {
     const results = probeCache(binding.spawn)
     const key = JSON.stringify([binding.executable, version.text, name])
     const cached = results.get(key)
     if (cached !== undefined && (cached.expiresAt === undefined || cached.expiresAt > now())) return cached.promise
+    const run = async (): Promise<ProbeResult> => {
+      const stamp = await getBinaryStamp()
+      const diskKey = stamp === undefined ? undefined : JSON.stringify([stamp, version.text, name])
+      if (diskKey !== undefined) {
+        const hit = await readDiskCapability(binding.environment, diskKey, now())
+        if (hit !== undefined) return hit
+      }
+      const result = await probe(name)
+      if (diskKey !== undefined && result !== undefined) {
+        const expiresAt = result ? undefined : now() + negativeTtlMs
+        await writeDiskCapability(binding.environment, diskKey, result, expiresAt)
+      }
+      return result
+    }
     const entry: CachedProbe = {
-      promise: probe(name).then(
+      promise: run().then(
         (result) => {
           if (result !== true && results.get(key) === entry) {
             entry.expiresAt = now() + negativeTtlMs

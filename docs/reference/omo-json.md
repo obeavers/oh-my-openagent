@@ -157,6 +157,10 @@ Only the user layer (`~/.omo/omo.json[c]`, its harness blocks and profiles) may 
 | `isolation.timeout_ms` | integer 1000 to 600000 | `120000` | Per workspace operation |
 | `isolation.lease_seconds` | integer 60 to 86400 | `86400` | Lifecycle lease, renewed when a process adopts the workspace |
 | `isolation.promotion` | `manual`, `on_success` | `manual` | `manual` waits for `atomic_workspace promote` / `finish_run`; `on_success` promotes a settled run/task on completion or deletion in OpenCode and Senpi |
+| `isolation.intent_policy` | `require_started`, `auto_kickoff` | `require_started` | `require_started` requires an active intent before isolated writing work; `auto_kickoff` creates a lightweight session intent automatically when none is active |
+| `isolation.audit.enabled` | boolean | `true` | On Atomic 0.23.0+, run `atomic review --from <draft> --to <target>` during workspace and run promotion |
+| `isolation.audit.block_on` | `none`, `critical`, `high`, `medium` | `critical` | Minimum finding severity that blocks promotion with `audit_blocked` |
+| `isolation.audit.risk_profile` | string | unset | Optional Atomic review risk profile passed as `--risk-profile` during promotion audit |
 | `isolation.remote.enabled` | boolean | `false` | Hand a child sandbox to a remote runner through a scoped Atomic grant |
 | `isolation.remote.ttl_seconds` | integer 1 to 31536000 | `7200` | Grant lifetime, capped at `isolation.lease_seconds` |
 | `isolation.remote.capabilities` | array of strings | `[]` | Capabilities the grant carries, such as `view.read` |

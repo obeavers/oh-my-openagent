@@ -4,13 +4,36 @@ const DEFAULT_VAULT_LIMIT = 5
 const DEFAULT_VAULT_BUDGET_CHARS = 8000
 
 /**
- * Read-only CLI commands verified to have 100% document parity with libatomic 0.22.1.
+ * Read-only CLI commands verified to have 100% document parity with libatomic 0.22.1 / 0.23.0.
  * Intentionally excluded (routed to the CLI):
- * - `query entities`: libatomic 0.22.1 EntityQuery returns KGNode without kind/end_line/column/exported.
- * - `session show`: libatomic 0.22.1 /atomic.ProvenanceService/GetSession rejects local calls.
+ * - `query entities`: EntityQuery returns KGNode without kind/end_line/column/exported.
+ * - `session show`: /atomic.ProvenanceService/GetSession rejects local calls.
+ * - `triage candidates`: libatomic 0.23.0 /atomic.TriageService/ListTriageCandidates rejects local calls.
+ * - `change`: /atomic.RepositoryQueryService/GetChange omits decoded hunks outside binary change_bundle.
+ * - `vault show`: /atomic.VaultService/GetVaultEntry does not accept revision or return content_authority.
  */
 export type NapiOperation =
   | { readonly kind: "status" }
+  | { readonly kind: "view_list" }
+  | {
+      readonly kind: "review"
+      readonly turn?: string
+      readonly intent?: string
+      readonly change?: string
+      readonly view?: string
+      readonly fromView?: string
+      readonly toView?: string
+    }
+  | {
+      readonly kind: "log"
+      readonly limit?: number
+      readonly view?: string
+      readonly path?: string
+      readonly all: boolean
+      readonly tagsOnly: boolean
+    }
+  | { readonly kind: "intent_list" }
+  | { readonly kind: "memory_list"; readonly limit?: number }
   | { readonly kind: "query_plan"; readonly plan: string }
   | { readonly kind: "query_search"; readonly query: string; readonly limit?: number }
   | {
@@ -44,6 +67,208 @@ function parsePositiveUint32(raw: string): number | undefined {
 
 function hasPrefix(args: readonly string[], prefix: readonly string[]): boolean {
   return args.length >= prefix.length && prefix.every((part, index) => args[index] === part)
+}
+
+function readOptionValue(
+  args: readonly string[],
+  index: number,
+  names: readonly string[],
+): { readonly value: string; readonly nextIndex: number } | undefined {
+  const arg = args[index] ?? ""
+  for (const name of names) {
+    if (arg.startsWith(`${name}=`)) {
+      const value = arg.slice(name.length + 1)
+      return value.length > 0 ? { value, nextIndex: index + 1 } : undefined
+    }
+    if (arg === name) {
+      const next = args[index + 1]
+      return next !== undefined && next.length > 0 && !next.startsWith("-")
+        ? { value: next, nextIndex: index + 2 }
+        : undefined
+    }
+  }
+  return undefined
+}
+
+function parseViewList(args: readonly string[]): NapiOperation | undefined {
+  if (!hasPrefix(args, ["view", "list"])) return undefined
+  let json = false
+  let all = false
+  for (let index = 2; index < args.length; index += 1) {
+    const arg = args[index] ?? ""
+    if (arg === "--json" && !json) json = true
+    else if ((arg === "--all" || arg === "-a") && !all) all = true
+    else if (arg === "--no-color") continue
+    else return undefined
+  }
+  return json ? { kind: "view_list" } : undefined
+}
+
+function parseReview(args: readonly string[]): NapiOperation | undefined {
+  if (!hasPrefix(args, ["review"])) return undefined
+  let json = false
+  let turn: string | undefined
+  let intent: string | undefined
+  let change: string | undefined
+  let view: string | undefined
+  let fromView: string | undefined
+  let toView: string | undefined
+  let index = 1
+  while (index < args.length) {
+    const arg = args[index] ?? ""
+    if (arg === "--json" && !json) {
+      json = true
+      index += 1
+      continue
+    }
+    if (arg === "--no-color") {
+      index += 1
+      continue
+    }
+    const turnOpt = turn === undefined ? readOptionValue(args, index, ["--turn"]) : undefined
+    if (turnOpt !== undefined) {
+      turn = turnOpt.value
+      index = turnOpt.nextIndex
+      continue
+    }
+    const intentOpt = intent === undefined ? readOptionValue(args, index, ["--intent"]) : undefined
+    if (intentOpt !== undefined) {
+      intent = intentOpt.value
+      index = intentOpt.nextIndex
+      continue
+    }
+    const changeOpt = change === undefined ? readOptionValue(args, index, ["--change"]) : undefined
+    if (changeOpt !== undefined) {
+      change = changeOpt.value
+      index = changeOpt.nextIndex
+      continue
+    }
+    const viewOpt = view === undefined ? readOptionValue(args, index, ["--view"]) : undefined
+    if (viewOpt !== undefined) {
+      view = viewOpt.value
+      index = viewOpt.nextIndex
+      continue
+    }
+    const fromOpt = fromView === undefined ? readOptionValue(args, index, ["--from"]) : undefined
+    if (fromOpt !== undefined) {
+      fromView = fromOpt.value
+      index = fromOpt.nextIndex
+      continue
+    }
+    const toOpt = toView === undefined ? readOptionValue(args, index, ["--to"]) : undefined
+    if (toOpt !== undefined) {
+      toView = toOpt.value
+      index = toOpt.nextIndex
+      continue
+    }
+    return undefined
+  }
+  if (!json) return undefined
+  if ((fromView !== undefined) !== (toView !== undefined)) return undefined
+  const targetCount =
+    Number(turn !== undefined) +
+    Number(intent !== undefined) +
+    Number(change !== undefined) +
+    Number(view !== undefined) +
+    Number(fromView !== undefined)
+  if (targetCount !== 1) return undefined
+  return { kind: "review", turn, intent, change, view, fromView, toView }
+}
+
+function parseLog(args: readonly string[]): NapiOperation | undefined {
+  if (!hasPrefix(args, ["log"])) return undefined
+  let json = false
+  let limit: number | undefined
+  let view: string | undefined
+  let path: string | undefined
+  let all = false
+  let tagsOnly = false
+  let index = 1
+  while (index < args.length) {
+    const arg = args[index] ?? ""
+    if (arg === "--no-color") {
+      index += 1
+      continue
+    }
+    if (arg === "--all" && !all) {
+      all = true
+      index += 1
+      continue
+    }
+    if (arg === "--tags-only" && !tagsOnly) {
+      tagsOnly = true
+      index += 1
+      continue
+    }
+    const formatOpt = !json ? readOptionValue(args, index, ["--format", "-f"]) : undefined
+    if (formatOpt !== undefined) {
+      if (formatOpt.value !== "json") return undefined
+      json = true
+      index = formatOpt.nextIndex
+      continue
+    }
+    const countOpt = limit === undefined ? readOptionValue(args, index, ["--count", "-n"]) : undefined
+    if (countOpt !== undefined) {
+      limit = parsePositiveUint32(countOpt.value)
+      if (limit === undefined) return undefined
+      index = countOpt.nextIndex
+      continue
+    }
+    const viewOpt = view === undefined ? readOptionValue(args, index, ["--view"]) : undefined
+    if (viewOpt !== undefined) {
+      view = viewOpt.value
+      index = viewOpt.nextIndex
+      continue
+    }
+    const pathOpt = path === undefined ? readOptionValue(args, index, ["--path"]) : undefined
+    if (pathOpt !== undefined) {
+      path = pathOpt.value
+      index = pathOpt.nextIndex
+      continue
+    }
+    return undefined
+  }
+  return json ? { kind: "log", limit, view, path, all, tagsOnly } : undefined
+}
+
+function parseIntentList(args: readonly string[]): NapiOperation | undefined {
+  if (!hasPrefix(args, ["intent", "list"])) return undefined
+  let json = false
+  for (let index = 2; index < args.length; index += 1) {
+    const arg = args[index] ?? ""
+    if (arg === "--json" && !json) json = true
+    else if (arg === "--no-color") continue
+    else return undefined
+  }
+  return json ? { kind: "intent_list" } : undefined
+}
+
+function parseMemoryList(args: readonly string[]): NapiOperation | undefined {
+  if (!hasPrefix(args, ["memory", "list"])) return undefined
+  let json = false
+  let limit: number | undefined
+  let index = 2
+  while (index < args.length) {
+    const arg = args[index] ?? ""
+    if (arg === "--json" && !json) {
+      json = true
+      index += 1
+      continue
+    }
+    if (arg === "--no-color") {
+      index += 1
+      continue
+    }
+    const limitOpt = limit === undefined ? readOptionValue(args, index, ["--limit"]) : undefined
+    if (limitOpt !== undefined) {
+      limit = parsePositiveUint32(limitOpt.value)
+      if (limit === undefined) return undefined
+      index = limitOpt.nextIndex
+      continue
+    }
+    return undefined
+  }
+  return json ? { kind: "memory_list", limit } : undefined
 }
 
 function parseQuerySearch(args: readonly string[]): NapiOperation | undefined {
@@ -161,7 +386,9 @@ function parseVaultContext(args: readonly string[]): NapiOperation | undefined {
  * unsupported commands, or unrecognized flags so `createNapiTransport` routes them to the CLI.
  */
 export function parseNapiOperation(command: AtomicTransportCommand): NapiOperation | undefined {
-  if (command.mutation) return undefined
+  if (command.mutation || command.acceptsReport !== undefined || command.acceptedExitCodes !== undefined) {
+    return undefined
+  }
   if (command.operation === "query plan") {
     const exact = command.args.length === 3 && hasPrefix(command.args, ["query", "plan", "--json"])
     return exact && command.stdin !== undefined ? { kind: "query_plan", plan: command.stdin } : undefined
@@ -170,6 +397,16 @@ export function parseNapiOperation(command: AtomicTransportCommand): NapiOperati
   switch (command.operation) {
     case "status":
       return command.args.length === 2 && hasPrefix(command.args, ["status", "--json"]) ? { kind: "status" } : undefined
+    case "view list":
+      return parseViewList(command.args)
+    case "review":
+      return parseReview(command.args)
+    case "log":
+      return parseLog(command.args)
+    case "intent list":
+      return parseIntentList(command.args)
+    case "memory list":
+      return parseMemoryList(command.args)
     case "query search":
       return parseQuerySearch(command.args)
     case "query code":

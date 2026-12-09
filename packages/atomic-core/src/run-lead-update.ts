@@ -32,9 +32,13 @@ export async function updateRunLead(client: AtomicClient, store: WorkspaceStore,
     intent = await read(),
     existing = new Set(intent.hasTask.flatMap((t) => t.touchesFile ?? []))
   const missing = paths.filter((p) => !existing.has(p))
+  if (!missing.length) {
+    const listing = await client.viewList({ cwd })
+    if (listing.current_view !== run.lead || listing.repository_root !== cwd) throw fail()
+    return
+  }
   const status = await client.status({ cwd })
   if (status.view !== run.lead || status.repository_root !== cwd) throw fail()
-  if (!missing.length) return
   if (!status.clean || status.entries.length || !missing.every(quotable)) throw fail()
   const dir = join(cwd, ".vault", "intents", intent["@id"].slice("urn:atomic:intent:".length))
   if (!(await directory(dir))) throw fail()

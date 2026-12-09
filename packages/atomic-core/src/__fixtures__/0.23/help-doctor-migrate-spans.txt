@@ -1,0 +1,10 @@
+Migrate the repository to native span recording
+
+usage: atomic doctor migrate-spans [OPTIONS]
+
+Options:
+      --dry-run   Report the current span-capability state without writing anything
+  -v, --verbose   Emit extra diagnostic output
+      --no-color  Disable ANSI color in output
+  -h, --help      Print help
+  -V, --version   Print version

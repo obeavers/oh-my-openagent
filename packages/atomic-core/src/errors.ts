@@ -4,6 +4,7 @@ export const ATOMIC_ERROR_CODES = [
   "version_unsupported",
   "unsupported_platform",
   "unsupported_capability",
+  "span_migration_required",
   "unauthorized",
   "not_repository",
   "identity_missing",
@@ -50,6 +51,10 @@ const ERROR_POLICY: Readonly<Record<AtomicErrorCode, ErrorPolicy>> = {
   unsupported_capability: {
     transient: false,
     recovery: "This Atomic release does not provide the required capability.",
+  },
+  span_migration_required: {
+    transient: false,
+    recovery: "Run 'atomic doctor migrate-spans' to migrate legacy v2 spans to native schema-5 span recording.",
   },
   unauthorized: { transient: false, recovery: "Enable Atomic in the user omo.json; project config cannot enable it." },
   not_repository: { transient: false, recovery: "Run 'atomic init' in the repository, then retry." },

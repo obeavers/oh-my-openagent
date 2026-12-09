@@ -4,6 +4,7 @@ import { type AtomicGitOperations, createGitOperations } from "./client-git-brid
 import { type AtomicIntentOperations, createIntentOperations } from "./client-intent"
 import { type AtomicOpOperations, createOpOperations } from "./client-op"
 import { type AtomicQueryOperations, createQueryOperations } from "./client-query"
+import { type AtomicReviewOperations, createReviewOperations } from "./client-review"
 import { type AtomicCallOptions, createAtomicRunner } from "./client-runner"
 import { type AtomicSandboxOperations, createSandboxOperations } from "./client-sandbox"
 import { type AtomicVaultOperations, createVaultOperations } from "./client-vault"
@@ -18,6 +19,7 @@ export type AtomicClient = AtomicVcsOperations &
   AtomicGitOperations &
   AtomicOpOperations &
   AtomicQueryOperations &
+  AtomicReviewOperations &
   AtomicVaultOperations &
   AtomicIntentOperations &
   AtomicSandboxOperations &
@@ -77,6 +79,7 @@ export function createAtomicClient(
     ...createGitOperations(run),
     ...createOpOperations(run),
     ...createQueryOperations(run, contracts, capabilities.supports),
+    ...createReviewOperations(run, contracts, options.version),
     ...createVaultOperations(run, contracts),
     ...createIntentOperations(run, contracts),
     ...createAgentOperations(run, contracts),

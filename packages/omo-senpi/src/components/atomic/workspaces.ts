@@ -9,6 +9,7 @@ import {
   createAtomicWorkspaceService,
   forkAtomicChildSession,
   workspaceCommands,
+  type AtomicWorkspaceDescriptor,
 } from "@oh-my-opencode/atomic-core"
 import {
   atomicAllocationOwner,
@@ -30,6 +31,7 @@ const runIdSchema = Type.String({ pattern: RUN_ID_PATTERN.source })
 export const atomicWorkspaceParameters = Type.Object(
   {
     operation: Type.Union([
+      Type.Literal("list"),
       Type.Literal("inspect"),
       Type.Literal("promote"),
       Type.Literal("cleanup"),
@@ -71,6 +73,7 @@ export async function registerAtomicWorkspaces(
     readonly settings: AtomicTaskWorkspacePort["settings"]
     readonly cwd: string
     readonly inspectRunChild?: (id: string) => Promise<unknown>
+    readonly kickoffIntent?: (sessionId: string, title: string) => Promise<string | undefined>
     readonly port: AtomicRecordingPort
     readonly timeoutMs: number
     readonly resolveOwner: (
@@ -169,6 +172,24 @@ export async function registerAtomicWorkspaces(
           if (surface?.cwd !== options.cwd || !Value.Check(atomicWorkspaceParameters, input)) {
             throw new AtomicError("invalid_input", { operation: "workspace", sideEffectsPossible: false })
           }
+          if (input.operation === "list") {
+            const guard = await runGuard()
+            const workspaces: AtomicWorkspaceDescriptor[] = []
+            for (const id of await guard.store.ids()) {
+              let item: AtomicWorkspaceDescriptor
+              try {
+                item = await service.load(id)
+              } catch (error) {
+                if (error instanceof Error && "code" in error && error.code === "ENOENT") continue
+                throw error
+              }
+              if (!ownsAtomicTaskWorkspace(surface.id, item.session_id)) continue
+              if (input.run_id !== undefined && item.run_id !== input.run_id) continue
+              workspaces.push(item)
+            }
+            const details = { workspaces }
+            return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details }
+          }
           if (input.operation === "finish_run") {
             const runId = input.run_id
             const workspaceIds = input.workspace_ids
@@ -188,13 +209,41 @@ export async function registerAtomicWorkspaces(
                 })
               }
             }
-            const outcome = await service.finishRun({
-              runId,
-              sessionId: surface.id,
+            const detailed =
+              typeof service.finishRunDetailed === "function"
+                ? await service.finishRunDetailed({
+                    runId,
+                    sessionId: surface.id,
+                    workspaces: workspaceIds,
+                    explicit: true,
+                  })
+                : {
+                    status: await service.finishRun({
+                      runId,
+                      sessionId: surface.id,
+                      workspaces: workspaceIds,
+                      explicit: true,
+                    }),
+                  }
+            const details = {
+              run_id: runId,
               workspaces: workspaceIds,
-              explicit: true,
-            })
-            const details = { run_id: runId, workspaces: workspaceIds, outcome }
+              outcome: detailed.status,
+              ...("reason" in detailed && detailed.reason !== undefined ? { reason: detailed.reason } : {}),
+              ...("auditSummary" in detailed && detailed.auditSummary !== undefined
+                ? { auditSummary: detailed.auditSummary }
+                : {}),
+              ...("triage" in detailed && detailed.triage !== undefined ? { triage: detailed.triage } : {}),
+              ...("triage_code" in detailed && detailed.triage_code !== undefined
+                ? { triage_code: detailed.triage_code }
+                : {}),
+              ...("triage_review_target" in detailed && detailed.triage_review_target !== undefined
+                ? { triage_review_target: detailed.triage_review_target }
+                : {}),
+              ...("violations" in detailed && detailed.violations !== undefined
+                ? { violations: detailed.violations }
+                : {}),
+            }
             return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details }
           }
           if (input.operation === "remediate") {
@@ -327,7 +376,13 @@ export async function registerAtomicWorkspaces(
       })
     },
     async resolveSource(cwd, sessionId) {
-      const intent = sessions.get(sessionId)?.assignedIntent()
+      const autoKickoff = options.settings.intent_policy === "auto_kickoff"
+      let intent = sessions.get(sessionId)?.assignedIntent()
+      let kickedOff = false
+      if (intent === undefined && autoKickoff && options.kickoffIntent !== undefined) {
+        intent = await options.kickoffIntent(sessionId, "Isolated subagent work")
+        kickedOff = true
+      }
       if (intent === undefined)
         throw new AtomicError("invalid_input", {
           operation: "workspace",
@@ -347,16 +402,28 @@ export async function registerAtomicWorkspaces(
       if (repoCheck.repository_root !== repositoryRoot) {
         throw new AtomicError("ownership_mismatch", { operation: "workspace source", sideEffectsPossible: false })
       }
-      const intents = await client.intentList({
+      let intents = await client.intentList({
         cwd: ownedCwd,
         signal: AbortSignal.timeout(options.settings.timeout_ms),
       })
       if (!intents.some((item) => item.id === intent && item.status === "in_progress")) {
-        throw new AtomicError("invalid_input", {
-          operation: "workspace",
-          sideEffectsPossible: false,
-          message: MISSING_STARTED_INTENT_MESSAGE,
-        })
+        if (autoKickoff && !kickedOff && options.kickoffIntent !== undefined) {
+          const started = await options.kickoffIntent(sessionId, "Isolated subagent work")
+          if (started !== undefined) {
+            intent = started
+            intents = await client.intentList({
+              cwd: ownedCwd,
+              signal: AbortSignal.timeout(options.settings.timeout_ms),
+            })
+          }
+        }
+        if (!intents.some((item) => item.id === intent && item.status === "in_progress")) {
+          throw new AtomicError("invalid_input", {
+            operation: "workspace",
+            sideEffectsPossible: false,
+            message: MISSING_STARTED_INTENT_MESSAGE,
+          })
+        }
       }
       return { cwd: ownedCwd, intent }
     },

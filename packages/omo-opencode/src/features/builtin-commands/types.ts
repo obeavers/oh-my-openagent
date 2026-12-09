@@ -1,7 +1,15 @@
 import type { CommandDefinition } from "../claude-code-command-loader"
 
 export type BuiltinCommandName =
-  "goal" | "refactor" | "ulw-execute" | "stop-continuation" | "handoff" | "remove-ai-slops" | "hyperplan" | "rewind"
+  | "goal"
+  | "refactor"
+  | "ulw-execute"
+  | "stop-continuation"
+  | "handoff"
+  | "remove-ai-slops"
+  | "hyperplan"
+  | "rewind"
+  | "atomic-review"
 
 export interface BuiltinCommandConfig {
   disabled_commands?: BuiltinCommandName[]

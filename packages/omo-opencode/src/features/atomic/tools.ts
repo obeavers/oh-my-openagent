@@ -82,7 +82,7 @@ export function createAtomicToolsRecord(
           },
     atomic_vcs: define(
       "atomic_vcs",
-      "Read Atomic status, diff, log, one recorded change with its provenance, signed change provenance (provenance), a view's review candidates, a triage review summary (triage), or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
+      "Read Atomic status, diff, log, one recorded change with its provenance, signed change provenance (provenance), a view's review candidates, a semantic review/audit report (review), a triage review summary (triage), or a proposed pull request stack for a view (view_split, a dry run that creates nothing); or capture, verify or render Merkle-pinned QA evidence.",
       {
         operation: schema.enum([
           "status",
@@ -90,6 +90,7 @@ export function createAtomicToolsRecord(
           "log",
           "change",
           "candidates",
+          "review",
           "triage",
           "view_split",
           "provenance",
@@ -102,7 +103,16 @@ export function createAtomicToolsRecord(
         sign: schema.boolean().optional(),
         identity: text.optional(),
         view: text.optional(),
+        from: text.optional(),
+        to: text.optional(),
         into: text.optional(),
+        intent: text.optional(),
+        change: text.optional(),
+        turn: text.optional(),
+        findings: text.optional(),
+        risk_profile: text.optional(),
+        details: schema.boolean().optional(),
+        html: schema.boolean().optional(),
         evidence_dir: text.describe("Repository-relative subdirectory under .omo/evidence/.").optional(),
         manifest: schema
           .object({
@@ -195,7 +205,7 @@ export function createAtomicToolsRecord(
     atomic_sync: define("atomic_sync", "Synchronize the Atomic vault index.", {}),
     atomic_intent: define(
       "atomic_intent",
-      "Author or inspect Atomic intents, read intent dependency graphs, or prepare an independent human review. Never signs.",
+      "Author or inspect Atomic intents, read intent dependency graphs, prepare an independent human review, or publish review findings (publish_review). Never signs.",
       {
         operation: schema.enum([
           "new",
@@ -208,6 +218,7 @@ export function createAtomicToolsRecord(
           "start",
           "submit_review",
           "review",
+          "publish_review",
           "done",
           "delete",
           "link",
@@ -234,6 +245,9 @@ export function createAtomicToolsRecord(
         reviewer: text.describe("Name of the independent human reviewer's local Atomic identity").optional(),
         view: text.optional(),
         into: text.optional(),
+        change: text.optional(),
+        findings: text.optional(),
+        dry_run: schema.boolean().optional(),
       },
     ),
     atomic_memory: define(

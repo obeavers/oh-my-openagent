@@ -1,0 +1,1 @@
+ℹ Repository has no span capability: recorded changes are graph-origin. `atomic doctor migrate-spans` would enable native span recording.

@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process"
-import { promisify } from "node:util"
 import {
   AtomicError,
   atomicMutationRefusal,
   createGitDisplacementGate,
+  inspectGitAtomicAdoption,
   probeAtomic,
   type AtomicGitDisplacement,
 } from "@oh-my-opencode/atomic-core"
@@ -18,7 +17,6 @@ import { atomicRecordingDetails } from "./atomic-recording"
 import { atomicPublicationDetails } from "./atomic-publication-details"
 
 const name = "Atomic"
-const run = promisify(execFile)
 const STEP_TIMEOUT_MS = 5000
 
 export type AtomicDoctorDeps = {
@@ -34,30 +32,21 @@ function gitDisplacementDetail(displacement: AtomicGitDisplacement): string {
     : `Git displacement (displacement.git_master): inactive (${displacement.reason})`
 }
 
-async function gitAdoption(cwd: string, untracked: Set<string>): Promise<string[]> {
-  const flags = { cwd, timeout: 1500, maxBuffer: 8 * 1024 * 1024 }
+async function gitAdoption(cwd: string, untracked: Set<string>, timeoutMs?: number): Promise<string[]> {
   try {
-    const [{ stdout: tracked }, { stdout: exposed }] = await Promise.all([
-      run("git", ["ls-files", "--cached", "-z"], flags),
-      run(
-        "git",
-        ["ls-files", "--others", "--exclude-standard", "--directory", "-z", "--", ".atomic", ".vault", ".atomicignore"],
-        flags,
-      ),
-    ])
-    const count = new Set(tracked.split("\0").filter((path) => untracked.has(path))).size
-    const visible = [
-      ...new Set(
-        exposed
-          .split("\0")
-          .filter(Boolean)
-          .map((path) => path.split("/")[0]),
-      ),
-    ]
+    const { environment, spawn } = atomicProcessOptions()
+    const report = await inspectGitAtomicAdoption({
+      cwd,
+      untrackedPaths: untracked,
+      environment,
+      spawn,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    })
+    if (report === undefined) return ["Git adoption comparison unavailable."]
     return [
-      `Git-tracked files untracked by Atomic: ${count}`,
-      `Atomic metadata untracked and unignored in Git: ${visible.join(", ") || "none"}`,
-      ...(count === 0
+      `Git-tracked files untracked by Atomic: ${report.unrecordedCount}`,
+      `Atomic metadata untracked and unignored in Git: ${report.exposedMetadata.join(", ") || "none"}`,
+      ...(report.unrecordedCount === 0
         ? []
         : ["To adopt files, run atomic add and atomic record, or atomic git import to preserve history."]),
     ]
@@ -114,6 +103,7 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
                 : "Onboarding hint: run `atomic init` in this directory to initialize an Atomic repository.",
             ]
           : []),
+        ...(error.code === "span_migration_required" ? [`Migration hint: ${error.recovery}`] : []),
         gitDisplacementDetail({ active: false, reason: error.code }),
       ],
       issues: [
@@ -161,8 +151,10 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
     ],
   ] as const)
     if (condition) issues.push({ title, description, severity: "warning" })
+  let statusError: AtomicError | undefined
   const status = await ready.client.status({ cwd, signal: budget() }).catch((error: unknown) => {
     if (!(error instanceof AtomicError)) throw error
+    statusError = error
     issues.push({ title: error.code, description: error.recovery, severity: "warning" })
     return undefined
   })
@@ -234,11 +226,13 @@ export async function checkAtomic(deps: AtomicDoctorDeps = {}): Promise<CheckRes
       "Recording attribution in a shared checkout is approximate.",
       ...broker.details,
       ...(recording?.details ?? []),
+      ...(statusError?.code === "span_migration_required" ? [`Migration hint: ${statusError.recovery}`] : []),
       ...(status === undefined
         ? []
         : await gitAdoption(
             ready.repositoryRoot,
             new Set(status.entries.filter((entry) => entry.status === "untracked").map((entry) => entry.path)),
+            deps.stepTimeoutMs,
           )),
     ],
   }

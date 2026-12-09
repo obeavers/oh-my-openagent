@@ -14,7 +14,8 @@ import {
 } from "../../../../../atomic-core/src/index"
 import { isCliEntry } from "../../../scripts/entry-guard.mjs"
 import { readCodexAtomicPolicy } from "../../../shared/src/config-loader"
-import { executeAtomicTool, runAtomicHook } from "./runtime"
+import { codexAtomicDistillInput } from "./distill"
+import { executeAtomicDistill, executeAtomicTool, runAtomicHook } from "./runtime"
 import { runAtomicBrokerCli } from "../../../../../atomic-broker/src/index"
 import { codexAtomicEnvironment, codexBackendInvocation } from "./runtime-probe"
 import { recordManagedHook } from "./managed-recording"
@@ -223,6 +224,19 @@ export async function main(args: readonly string[]): Promise<void> {
       process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`)
       return
     }
+    if (name === "atomic_distill") {
+      if (!supportsAtomicSqlite()) throw unsupportedNodeError()
+      const parsed = codexAtomicDistillInput.safeParse(await readJson(inline))
+      if (!parsed.success) throw invalidInput()
+      const result = await executeAtomicDistill({
+        backend,
+        sessionId: session.data,
+        args: parsed.data,
+        policy: readCodexAtomicPolicy(),
+      })
+      process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`)
+      return
+    }
     const entry = Object.entries(atomicOperationInputs).find(([key]) => key === name)
     if (!entry) throw invalidInput()
     if (!supportsAtomicSqlite()) throw unsupportedNodeError()
@@ -268,7 +282,8 @@ export async function main(args: readonly string[]): Promise<void> {
       command === "loop" ||
       command === "completion-override" ||
       evidence ||
-      failure.code === "unsupported_capability"
+      failure.code === "unsupported_capability" ||
+      failure.code === "span_migration_required"
         ? { message: failure.message }
         : {}
     process.stdout.write(`${JSON.stringify({ ok: false, error: { ...publicError(failure), ...details } })}\n`)

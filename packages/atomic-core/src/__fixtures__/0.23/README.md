@@ -1,3 +1,3 @@
 # Atomic 0.23 fixtures
 
-Reserved for captures from an isolated Atomic 0.23 checkout and HOME. Do not copy 0.22.1 bytes here as 0.23 evidence. Simulated 0.23 tests replay the 0.22.1 contract explicitly until actual captures are available.
+Captured from an isolated Atomic 0.23.0 binary (`atomic 0.23.0`) in a disposable repository with a fresh `HOME` and scrubbed machine paths. Includes `--version`, `view list --json`, `review --view <name> --json`, `review --from <draft> --to <target> --json`, `doctor migrate-spans --dry-run`, and `--help` probes for `review`, `review publish`, and `doctor migrate-spans`.

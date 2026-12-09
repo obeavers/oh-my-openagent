@@ -19,7 +19,8 @@ import { cleanupAtomicRunView } from "./atomic-run-view-cleanup"
 export type TeamAtomicWorkspaces = Omit<ReturnType<typeof createTeamAtomicWorkspaces>, "service" | "cleanupRunView"> & {
   readonly cleanupRunView?: (runId: string) => Promise<void>
   readonly service: () => Promise<
-    Pick<AtomicWorkspaceService, "load" | "promote" | "cleanup" | "integrate" | "finishRun" | "prepare">
+    Pick<AtomicWorkspaceService, "load" | "promote" | "cleanup" | "integrate" | "finishRun" | "prepare"> &
+      Partial<Pick<AtomicWorkspaceService, "finishRunDetailed">>
   >
 }
 
@@ -63,7 +64,18 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
     if (owner !== "omo")
       throw refusal("Set up a healthy OpenCode recorder before creating isolated members.", "recording_owner_conflict")
     const operations = await runtime.sessionOperations(leadSessionId)
-    const workItem = operations.assignedIntent()
+    let workItem = operations.assignedIntent()
+    if (!workItem && runtime.settings.isolation.intent_policy === "auto_kickoff" && runtime.kickoffIntent) {
+      workItem = await runtime
+        .kickoffIntent(leadSessionId, `Team work in ${cwd}`, cwd, client)
+        .catch((error: unknown) => {
+          log("[atomic] Team workspace auto-kickoff intent failed", {
+            leadSessionId,
+            code: error instanceof AtomicError ? error.code : "unexpected_error",
+          })
+          return undefined
+        })
+    }
     const intents = await runtime.ready.client.intentList({ cwd })
     if (!workItem || !intents.some((intent) => intent.id === workItem && intent.status === "in_progress")) {
       throw refusal("Use atomic_intent new and start before creating isolated members.")
@@ -179,7 +191,13 @@ export function createTeamAtomicWorkspaces(runtime: ActiveAtomicRuntime, ctx: Pl
 
   async function finishTeamRun(runId: string, leadSessionId: string, workspaces: readonly string[]) {
     const service = await runtime.workspaceService()
-    return service.finishRun({ runId, sessionId: leadSessionId, workspaces })
+    const audit = runtime.settings?.isolation?.audit
+    return service.finishRun({
+      runId,
+      sessionId: leadSessionId,
+      workspaces,
+      ...(audit !== undefined ? { audit } : {}),
+    })
   }
 
   async function list(leadSessionId: string): Promise<AtomicWorkspaceDescriptor[]> {

@@ -303,6 +303,7 @@ describe("OpenCode run-view promotion and remediation", () => {
         runId: "run_promo_1",
         sessionId: "ses_lead",
         workspaces: ["atomic-0123456789abcdef0123456789abcdef"],
+        audit: { enabled: true, block_on: "critical" },
       },
     ])
   })
@@ -569,5 +570,263 @@ describe("OpenCode run-view promotion and remediation", () => {
     expect(listedRun.workspaces.map((w: AtomicWorkspaceDescriptor) => w.workspace_id)).toEqual([teamWs.workspace_id])
     expect(ownInspect.workspace_id).toBe(taskWs.workspace_id)
     expect(intruderInspect.error?.code).toBe("unauthorized")
+  })
+
+  test("#given isolation.audit blocks promotion #when promote and finish_run execute #then audit_blocked and auditSummary are returned and audit options are forwarded", async () => {
+    // given
+    const taskWs = makeDescriptor({
+      workspace_id: "atomic-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      session_id: "ses_lead:task:11111111-1111-4111-8111-111111111111",
+    })
+    const runWs = makeDescriptor({
+      workspace_id: "atomic-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      run_id: "run-audit-1",
+      session_id: "ses_lead:team:22222222-2222-4222-8222-222222222222",
+    })
+    const descriptors = new Map<string, AtomicWorkspaceDescriptor>([
+      [taskWs.workspace_id, taskWs],
+      [runWs.workspace_id, runWs],
+    ])
+    const auditSummary = {
+      passed: false,
+      blockOn: "high" as const,
+      riskRating: "critical",
+      blockingFindings: [
+        { severity: "critical", category: "security", title: "SQL injection", file: "src/db.ts", line: 42 },
+      ],
+      totalFindings: 1,
+    }
+    const reviewReport = { risk_rating: "critical", findings: auditSummary.blockingFindings }
+    const promoteArgs: unknown[] = []
+    const finishDetailedArgs: unknown[] = []
+    const service = {
+      load: async (id: string) => {
+        const found = descriptors.get(id)
+        if (!found) throw Object.assign(new Error("missing"), { code: "ENOENT" })
+        return found
+      },
+      promote: async (id: string, audit?: unknown) => {
+        promoteArgs.push({ id, audit })
+        return { kind: "audit_blocked" as const, descriptor: taskWs, reviewReport, auditSummary }
+      },
+      finishRun: async () => "review_required" as const,
+      finishRunDetailed: async (request: Record<string, unknown>) => {
+        finishDetailedArgs.push(request)
+        return {
+          status: "review_required" as const,
+          reason: "audit_blocked" as const,
+          auditSummary,
+          reviewReport,
+        }
+      },
+      integrate: async () => runWs,
+      cleanup: async () => taskWs,
+      prepare: async () => ({ cwd: taskWs.sandbox_dir, descriptor: taskWs }),
+    }
+    const toolDef = createAtomicWorkspaceTool({
+      runtime: unsafeTestValue<ActiveAtomicRuntime>({
+        settings: OmoAtomicSettingsSchema.parse({
+          enabled: true,
+          isolation: { audit: { enabled: true, block_on: "high", risk_profile: "strict" } },
+        }),
+        scope: async (cwd: string) =>
+          unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["scope"]>>>({
+            cwd,
+            repository: "/repo",
+            view: "dev",
+            clean: true,
+            needsReindex: false,
+          }),
+        backend: {},
+      }),
+      atomic: unsafeTestValue<TeamAtomicWorkspaces>({
+        service: async () => unsafeTestValue<Awaited<ReturnType<TeamAtomicWorkspaces["service"]>>>(service),
+        stop: async () => {},
+      }),
+      background: unsafeTestValue<Parameters<typeof createAtomicWorkspaceTool>[0]["background"]>({
+        getTasksByParentSession: () => [],
+        cancelTask: async () => false,
+      }),
+    })
+    const toolCtx = unsafeTestValue<Parameters<typeof toolDef.execute>[1]>({
+      sessionID: "ses_lead",
+      directory: "/repo",
+      abort: new AbortController().signal,
+      ask: async () => {},
+    })
+
+    // when
+    const promoted = JSON.parse(
+      await toolDef.execute({ operation: "promote", workspace_id: taskWs.workspace_id }, toolCtx),
+    )
+    const finished = JSON.parse(
+      await toolDef.execute(
+        { operation: "finish_run", run_id: "run-audit-1", workspace_ids: [runWs.workspace_id] },
+        toolCtx,
+      ),
+    )
+
+    // then
+    expect(promoteArgs).toEqual([
+      { id: taskWs.workspace_id, audit: { enabled: true, block_on: "high", risk_profile: "strict" } },
+    ])
+    expect(promoted).toMatchObject({ kind: "audit_blocked", auditSummary, reviewReport })
+    expect(finishDetailedArgs).toEqual([
+      {
+        runId: "run-audit-1",
+        sessionId: "ses_lead",
+        workspaces: [runWs.workspace_id],
+        explicit: true,
+        audit: { enabled: true, block_on: "high", risk_profile: "strict" },
+      },
+    ])
+    expect(finished).toMatchObject({
+      run_id: "run-audit-1",
+      workspaces: [runWs.workspace_id],
+      outcome: "review_required",
+      reason: "audit_blocked",
+      auditSummary,
+      reviewReport,
+    })
+  })
+
+  test("#given on_success promotion is blocked by audit #when settleTaskWorkspace completes #then workspace is retained without cleanup", async () => {
+    // given
+    const calls: string[] = []
+    const descriptor = makeDescriptor()
+    const recording = unsafeTestValue<AtomicRecordingPort>({
+      record: async () => {},
+      flush: async () => ({
+        started: true,
+        pending: 0,
+        failure: false,
+        blocked: false,
+        ended: true,
+        turnOpen: false,
+        correlation: "complete",
+        ackedVerbs: ["session-start", "session-end"],
+      }),
+    })
+    const runtime = unsafeTestValue<ActiveAtomicRuntime>({
+      settings: OmoAtomicSettingsSchema.parse({
+        enabled: true,
+        isolation: { promotion: "on_success", audit: { enabled: true, block_on: "critical" } },
+      }),
+      backend: { recording },
+      workspaceService: async () =>
+        unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["workspaceService"]>>>({
+          stop: async (_id: string, settle: () => Promise<void>) => {
+            await settle()
+            calls.push("stop")
+            return descriptor
+          },
+          promote: async () => {
+            calls.push("promote")
+            return {
+              kind: "audit_blocked",
+              descriptor,
+              reviewReport: {},
+              auditSummary: {
+                passed: false,
+                blockOn: "critical",
+                riskRating: "critical",
+                blockingFindings: [{ severity: "critical", title: "Secret leaked" }],
+                totalFindings: 1,
+              },
+            }
+          },
+          cleanup: async () => {
+            calls.push("cleanup")
+            return { kind: "cleaned", descriptor }
+          },
+        }),
+    })
+    const sessionId = `ses_audit_blocked_${Math.random()}`
+    const lane = bindWorkspaceRecording(
+      runtime,
+      {
+        agent: "opencode",
+        sessionId,
+        generation: 1,
+        cwd: descriptor.sandbox_dir,
+        repository: "/repo",
+        checkout: descriptor.sandbox_dir,
+        owner: "omo",
+        timeoutMs: 1000,
+      },
+      descriptor,
+    )
+    if (lane === undefined) throw new Error("workspace recording lane was not bound")
+
+    try {
+      // when
+      await settleTaskWorkspace(sessionId, "completed")
+
+      // then
+      expect(calls).toEqual(["stop", "promote"])
+    } finally {
+      closeWorkspaceRecording(sessionId)
+    }
+  })
+
+  test("#given team isolation intent_policy auto_kickoff vs require_started #when startTeam runs without an intent #then only auto_kickoff kicks off an intent", async () => {
+    // given
+    const buildWorkspaces = (intentPolicy: "require_started" | "auto_kickoff") => {
+      const kickoffCalls: string[] = []
+      const intents: Array<{ id: string; status: string }> = []
+      const runtime = unsafeTestValue<ActiveAtomicRuntime>({
+        teamIsolation: true,
+        workspaceActive: true,
+        leaseSeconds: 600,
+        settings: OmoAtomicSettingsSchema.parse({
+          enabled: true,
+          isolation: { intent_policy: intentPolicy },
+        }),
+        scope: async (cwd: string) =>
+          unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["scope"]>>>({
+            cwd,
+            repository: "/repo",
+            view: "dev",
+            clean: true,
+            needsReindex: false,
+          }),
+        recordingOwner: async () => "omo",
+        kickoffIntent: async (sessionId) => {
+          kickoffCalls.push(sessionId)
+          intents.push({ id: "INTENT-TEAM-AUTO", status: "in_progress" })
+          return "INTENT-TEAM-AUTO"
+        },
+        sessionOperations: async () =>
+          unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["sessionOperations"]>>>({
+            assignedIntent: () => undefined,
+          }),
+        ready: {
+          client: {
+            intentList: async () => intents,
+          },
+        },
+        workspaceService: async () =>
+          unsafeTestValue<Awaited<ReturnType<ActiveAtomicRuntime["workspaceService"]>>>({
+            createRun: async () => "omo-run-1",
+            prepare: async () => ({ cwd: "/tmp/wt", descriptor: makeDescriptor() }),
+          }),
+      })
+      const workspaces = createTeamAtomicWorkspaces(
+        runtime,
+        unsafeTestValue<Parameters<typeof createTeamAtomicWorkspaces>[1]>({ client: {}, directory: "/repo" }),
+      )
+      return { workspaces, kickoffCalls }
+    }
+
+    // when / then: require_started rejects without calling kickoffIntent
+    const strict = buildWorkspaces("require_started")
+    await expect(strict.workspaces.startTeam("/repo", "ses_lead")).rejects.toMatchObject({ code: "invalid_input" })
+    expect(strict.kickoffCalls).toEqual([])
+
+    // when / then: auto_kickoff kicks off and admits
+    const auto = buildWorkspaces("auto_kickoff")
+    const started = await auto.workspaces.startTeam("/repo", "ses_lead")
+    expect(started.kind).toBe("atomic")
+    expect(auto.kickoffCalls).toEqual(["ses_lead"])
   })
 })

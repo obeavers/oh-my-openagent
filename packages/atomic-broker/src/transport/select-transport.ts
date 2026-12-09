@@ -32,6 +32,26 @@ function withoutTimings(value: unknown): unknown {
   )
 }
 
+function normalizeVaultContext(vault: Awaited<ReturnType<AtomicClient["vaultContext"]>>) {
+  const scores = new Set<number>()
+  let hasTiedScores = false
+  for (const memory of vault.memories) {
+    if (scores.has(memory.score)) hasTiedScores = true
+    scores.add(memory.score)
+  }
+  const memories = hasTiedScores
+    ? [...vault.memories].sort(
+        (a, b) => b.score - a.score || a.memory_id.localeCompare(b.memory_id) || a.path.localeCompare(b.path),
+      )
+    : vault.memories
+  return {
+    schema_version: vault.schema_version,
+    retrieval: vault.retrieval,
+    memories,
+    ...(hasTiedScores ? {} : { context_markdown: vault.context_markdown }),
+  }
+}
+
 /** Runs one read through the CLI and through the candidate; returns why the candidate cannot be used, if so. */
 async function mismatch<T>(probe: {
   readonly subject: string
@@ -137,7 +157,7 @@ export async function selectAtomicTransport(
       plan: await client.queryPlan({ ...call, plan: PROBE_PLAN }),
       vault: await client.vaultContext(call),
     }),
-    facts: ({ status, plan, vault }) => ({ status, plan: withoutTimings(plan), vault }),
+    facts: ({ status, plan, vault }) => ({ status, plan: withoutTimings(plan), vault: normalizeVaultContext(vault) }),
     onExpected: ({ status }) => {
       initialStatus = status
     },
@@ -145,7 +165,7 @@ export async function selectAtomicTransport(
   if (reason !== undefined) return fallback(reason, initialStatus)
   const napi = createNapiTransport({ addon: loaded.addon, cli })
   const detail = boundedText(
-    `status, query (plan/search/code/callers/neighbors), and vault context in process (${loaded.library}); other operations through the CLI`,
+    `status, view list, log, review, query (plan/search/code/callers/neighbors), and vault (context/intent list/memory list) in process (${loaded.library}); other operations through the CLI`,
   )
   return {
     transport: napi.transport,
