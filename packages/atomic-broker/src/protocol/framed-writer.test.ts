@@ -13,6 +13,7 @@ function fakeSocket(
 ) {
   const written: string[] = []
   const pendingCallbacks: ((err?: Error | null) => void)[] = []
+  const writeWaiters: (() => void)[] = []
   let drainListener: (() => void) | undefined
   let paused = 0
   let resumed = 0
@@ -34,6 +35,7 @@ function fakeSocket(
       } else {
         cb?.(null)
       }
+      writeWaiters.shift()?.()
       return overrides.writeResult ?? true
     },
     pause() {
@@ -53,9 +55,19 @@ function fakeSocket(
     socket,
     written,
     pendingCallbacks,
+    nextWrite: () =>
+      new Promise<void>((resolve) => {
+        writeWaiters.push(resolve)
+      }),
     emitDrain: () => drainListener?.(),
     counts: () => ({ paused, resumed, destroyed }),
   }
+}
+
+function nextImmediate(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve)
+  })
 }
 
 describe("framed writer", () => {
@@ -107,18 +119,20 @@ describe("framed writer", () => {
 
   test("#given Windows named-pipe scheduling #when frames are enqueued #then flushes defer to a timer turn and chain across writes", async () => {
     // given
-    const { socket, written, pendingCallbacks } = fakeSocket({ deferCallback: true })
+    const { socket, written, pendingCallbacks, nextWrite } = fakeSocket({ deferCallback: true })
     const writer = createFramedWriter(socket, { platform: "win32" })
     const done: string[] = []
 
     // when
+    const firstWrite = nextWrite()
     writer.enqueue({ frame: "a\n", onDone: () => done.push("a") })
     await Promise.resolve()
     const afterMicrotask = [...written]
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await firstWrite
+    const secondWrite = nextWrite()
     writer.enqueue({ frame: "b\n", onDone: () => done.push("b") })
     pendingCallbacks.shift()?.(null)
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await secondWrite
     pendingCallbacks.shift()?.(null)
 
     // then
@@ -153,7 +167,8 @@ describe("framed writer", () => {
     writer.enqueue({ frame: "pending\n", onDone: (err) => errors.push(err) })
     writer.dispose()
     writer.enqueue({ frame: "after\n", onDone: (err) => errors.push(err) })
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await nextImmediate()
+    await nextImmediate()
 
     // then
     expect(written).toEqual([])
