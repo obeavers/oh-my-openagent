@@ -64,23 +64,47 @@ function isJsRuntimeExecutable(execPath: string): boolean {
   return JS_RUNTIME_BASENAMES.has(basename(execPath).toLowerCase())
 }
 
+type PreflightRuntime =
+  | { readonly ok: true; readonly execPath: string; readonly env: NodeJS.ProcessEnv }
+  | { readonly ok: false; readonly reason: string }
+
+export function resolvePreflightRuntime(
+  execPath = process.execPath,
+  options: {
+    readonly currentExecPath?: string
+    readonly versions?: Readonly<Record<string, string | undefined>>
+    readonly env?: NodeJS.ProcessEnv
+  } = {},
+): PreflightRuntime {
+  const env = options.env ?? process.env
+  if (isJsRuntimeExecutable(execPath)) {
+    return { ok: true, execPath, env }
+  }
+  const currentExecPath = options.currentExecPath ?? process.execPath
+  const versions = options.versions ?? process.versions
+  if (typeof versions.bun === "string" && execPath === currentExecPath) {
+    return { ok: true, execPath, env: { ...env, BUN_BE_BUN: "1" } }
+  }
+  return {
+    ok: false,
+    reason: `libatomic failed to load: preflight requires a Node or Bun runtime executable (got ${basename(execPath)})`,
+  }
+}
+
 function runPreflightProbe(
   library: string,
   execPath = process.execPath,
 ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
-  if (!isJsRuntimeExecutable(execPath)) {
-    return {
-      ok: false,
-      reason: `libatomic failed to load: preflight requires a Node or Bun runtime executable (got ${basename(execPath)})`,
-    }
-  }
+  const runtime = resolvePreflightRuntime(execPath)
+  if (!runtime.ok) return runtime
   const probeScript =
     "const m={exports:{}};process.dlopen(m,process.argv[1]);if(!m.exports||typeof m.exports.call!=='function'||typeof m.exports.descriptor!=='function'){process.exit(2)}m.exports.descriptor();"
   try {
-    const result = spawnSync(execPath, ["-e", probeScript, library], {
+    const result = spawnSync(runtime.execPath, ["-e", probeScript, library], {
       timeout: PREFLIGHT_TIMEOUT_MS,
       stdio: ["ignore", "ignore", "pipe"],
       encoding: "utf8",
+      env: runtime.env,
     })
     if (result.error) {
       return { ok: false, reason: `libatomic failed to load: ${result.error.message}` }
