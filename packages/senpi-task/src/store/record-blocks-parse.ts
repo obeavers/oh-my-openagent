@@ -26,10 +26,64 @@ import {
   readString,
 } from "./scalar-read"
 import { IsolationBackendKindSchema } from "@oh-my-opencode/omo-config-core"
-import { AtomicWorkspaceDescriptorSchema } from "@oh-my-opencode/atomic-core"
+import {
+  AtomicWorkspaceDescriptorSchema,
+  type AtomicAuditSummary,
+  type AtomicReviewBlockOn,
+  type AtomicReviewFinding,
+} from "@oh-my-opencode/atomic-core"
 import type { AtomicTaskWorkspace } from "../isolation/workspace-spec"
 import type { IsolationMergeResult, IsolationRecord, TaskIsolationSpec } from "../state"
 export { parseOptionalHostSession, validateHostSessionConsistency } from "./host-session-parse"
+
+function parseOptionalAuditSummary(value: unknown): AtomicAuditSummary | undefined {
+  if (!isRecord(value)) return undefined
+  const riskRating = readOptionalString(value, "riskRating")
+  const totalFindings = readOptionalNumber(value, "totalFindings")
+  const blocked = readOptionalBoolean(value, "blocked")
+  const blockOn = readOptionalString(value, "blockOn")
+  const counts = value["counts"]
+  const blockingFindings = value["blockingFindings"]
+  if (
+    riskRating === undefined ||
+    totalFindings === undefined ||
+    blocked === undefined ||
+    (blockOn !== "none" && blockOn !== "critical" && blockOn !== "high" && blockOn !== "medium") ||
+    !isRecord(counts) ||
+    !Array.isArray(blockingFindings)
+  ) {
+    return undefined
+  }
+  const critical = readOptionalNumber(counts, "critical")
+  const high = readOptionalNumber(counts, "high")
+  const medium = readOptionalNumber(counts, "medium")
+  const low = readOptionalNumber(counts, "low")
+  const info = readOptionalNumber(counts, "info")
+  if (critical === undefined || high === undefined || medium === undefined || low === undefined || info === undefined) {
+    return undefined
+  }
+  const parsedFindings: AtomicReviewFinding[] = []
+  for (const item of blockingFindings) {
+    if (!isRecord(item) || typeof item["summary"] !== "string") return undefined
+    const severity = readOptionalString(item, "severity")
+    const analyzer = readOptionalString(item, "analyzer")
+    const change = readOptionalString(item, "change")
+    parsedFindings.push({
+      summary: item["summary"],
+      ...(severity === undefined ? {} : { severity }),
+      ...(analyzer === undefined ? {} : { analyzer }),
+      ...(change === undefined ? {} : { change }),
+    })
+  }
+  return {
+    riskRating,
+    totalFindings,
+    counts: { critical, high, medium, low, info },
+    blocked,
+    blockOn: blockOn as AtomicReviewBlockOn,
+    blockingFindings: parsedFindings,
+  }
+}
 
 export function parseOptionalWorkspace(record: Record<string, unknown>): AtomicTaskWorkspace | undefined {
   const value = record["workspace"]
@@ -40,9 +94,11 @@ export function parseOptionalWorkspace(record: Record<string, unknown>): AtomicT
   if (apply === undefined || (promotion !== "manual" && promotion !== "on_success")) {
     throw new Error("workspace has an invalid promotion policy")
   }
+  const auditSummary = parseOptionalAuditSummary(value["audit_summary"])
   return {
     provider: "atomic",
     descriptor: AtomicWorkspaceDescriptorSchema.parse(value["descriptor"]),
+    ...(auditSummary === undefined ? {} : { audit_summary: auditSummary }),
     apply,
     promotion,
   }

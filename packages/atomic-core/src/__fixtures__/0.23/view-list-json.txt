@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "source": "local",
+  "repository_root": "/workspace/repo",
+  "remote": null,
+  "current_view": "dev",
+  "views": [
+    {
+      "name": "dev",
+      "current": true,
+      "scope": "shared",
+      "parent": null,
+      "change_count": 3,
+      "own_change_count": 3,
+      "inherited_change_count": 0,
+      "state": "EE2K7HZOJOCF2YYART5GO64XWPBRP7JPLD7NCAEQRZJQKMPRT66A",
+      "set_id": null
+    }
+  ]
+}

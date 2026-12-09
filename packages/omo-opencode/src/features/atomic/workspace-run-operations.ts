@@ -47,12 +47,13 @@ function readQueuedPhase(queued: unknown): string | undefined {
 export async function executeFinishRun(input: {
   readonly runId: string | undefined
   readonly workspaceIds: readonly string[] | undefined
+  readonly runtime?: ActiveAtomicRuntime
   readonly scope: WorkspaceScope
   readonly service: WorkspaceService
   readonly config: TeamModeConfig | undefined
   readonly ctx: ToolContext
 }): Promise<string> {
-  const { runId, workspaceIds, scope, service, config, ctx } = input
+  const { runId, workspaceIds, runtime, scope, service, config, ctx } = input
   if (typeof runId !== "string" || !runIdPattern.test(runId)) {
     throw new AtomicError("invalid_input", {
       operation: "finish_run",
@@ -116,9 +117,40 @@ export async function executeFinishRun(input: {
     always: [],
     metadata: { operation: "finish_run", run_id: runId },
   })
-  const outcome = await runWithTeamLock(config, ctx.sessionID, { runId }, () =>
-    service.finishRun({ runId, sessionId: ctx.sessionID, workspaces: resolvedWorkspaces, explicit: true }),
-  )
+  const audit = runtime?.settings?.isolation?.audit
+  const request = {
+    runId,
+    sessionId: ctx.sessionID,
+    workspaces: resolvedWorkspaces,
+    explicit: true,
+    ...(audit !== undefined ? { audit } : {}),
+  }
+  const finishRunDetailed = service.finishRunDetailed
+  if (finishRunDetailed !== undefined) {
+    const detailed = await runWithTeamLock(config, ctx.sessionID, { runId }, () => finishRunDetailed(request))
+    return JSON.stringify({
+      run_id: runId,
+      workspaces: resolvedWorkspaces,
+      outcome: detailed.status,
+      ...(detailed.status === "promoted" && detailed.auditSummary !== undefined
+        ? { auditSummary: detailed.auditSummary }
+        : {}),
+      ...(detailed.status === "review_required"
+        ? {
+            ...(detailed.reason !== undefined ? { reason: detailed.reason } : {}),
+            ...(detailed.auditSummary !== undefined ? { auditSummary: detailed.auditSummary } : {}),
+            ...(detailed.reviewReport !== undefined ? { reviewReport: detailed.reviewReport } : {}),
+            ...(detailed.violations !== undefined ? { violations: detailed.violations } : {}),
+            ...(detailed.triage !== undefined ? { triage: detailed.triage } : {}),
+            ...(detailed.triage_code !== undefined ? { triage_code: detailed.triage_code } : {}),
+            ...(detailed.triage_review_target !== undefined
+              ? { triage_review_target: detailed.triage_review_target }
+              : {}),
+          }
+        : {}),
+    })
+  }
+  const outcome = await runWithTeamLock(config, ctx.sessionID, { runId }, () => service.finishRun(request))
   return JSON.stringify({ run_id: runId, workspaces: resolvedWorkspaces, outcome })
 }
 

@@ -231,6 +231,7 @@ export function createIntentOperations(run: AtomicRunner, contracts: AtomicContr
           operation: "intent validate",
           args: ["intent", "validate", "--json", "--evidence-context", "--", call.id],
           mutation: false,
+          acceptedExitCodes: [0, 2],
           acceptsReport: (exitCode, stdout, stderr) => {
             if (exitCode !== 2 || parseAtomicCliDiagnostic(stderr)?.form === "usage") return false
             const report = contracts.parseConformance(stdout)

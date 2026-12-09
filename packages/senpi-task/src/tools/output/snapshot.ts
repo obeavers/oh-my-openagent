@@ -62,6 +62,10 @@ export function buildTaskSnapshot(record: TaskRecord, stateDir: string, now: num
     ...(record.run_stats !== undefined ? { run_stats: record.run_stats } : {}),
     ...(isolation === undefined ? {} : { isolation }),
     ...(record.workspace === undefined ? {} : { workspace_id: record.workspace.descriptor.workspace_id }),
+    ...(record.workspace?.descriptor.triage_code === undefined
+      ? {}
+      : { atomic_triage_code: record.workspace.descriptor.triage_code }),
+    ...(record.workspace?.audit_summary === undefined ? {} : { atomic_audit_summary: record.workspace.audit_summary }),
     ...(record.status === "lost" ? { lost: lostBreadcrumbs(record, stateDir) } : {}),
   }
 }

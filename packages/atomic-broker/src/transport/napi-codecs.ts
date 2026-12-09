@@ -6,7 +6,20 @@ import {
   decodeNeighborsResponse,
   decodeQuerySearchResponse,
 } from "./napi-query-codec"
-import { decodeVaultContextResponse, encodeVaultContextRequest } from "./napi-vault-codec"
+import {
+  decodeIntentListPage,
+  decodeMemoryListPage,
+  decodeVaultContextResponse,
+  encodeVaultContextRequest,
+  encodeVaultListRequest,
+} from "./napi-vault-codec"
+import {
+  decodeListViewsResponse,
+  decodeLogPage,
+  decodeReviewResponse,
+  encodeLogRequest,
+  encodeReviewRequest,
+} from "./napi-vcs-codec"
 import {
   boolField,
   encodeBase32,
@@ -23,8 +36,13 @@ import {
 
 const RESOLVE_REPOSITORY = "/atomic.DaemonService/ResolveRepository"
 const REPOSITORY_STATUS = "/atomic.RepositoryQueryService/Status"
+const REPOSITORY_LOG = "/atomic.RepositoryQueryService/Log"
+const LIST_VIEWS = "/atomic.ViewService/ListViews"
+const GENERATE_REVIEW = "/atomic.ReviewService/GenerateReview"
 const QUERY_GRAPH = "/atomic.KnowledgeService/QueryGraph"
 const GET_VAULT_CONTEXT = "/atomic.VaultService/GetVaultContext"
+const LIST_VAULT_ENTRIES = "/atomic.VaultService/ListVaultEntries"
+const MAX_PAGINATED_CALLS = 100
 
 const STATUS_ENUM: Readonly<Record<number, { readonly status: string; readonly code: string }>> = {
   1: { status: "modified", code: "M" },
@@ -103,6 +121,30 @@ function decodeStatusResponse(reply: Uint8Array, repositoryRoot: string): string
   })
 }
 
+async function collectPages<T>(
+  fetchPage: (
+    remainingLimit: number | undefined,
+    cursor: Buffer | undefined,
+  ) => Promise<{
+    readonly entries: readonly T[]
+    readonly nextCursor?: Buffer
+  }>,
+  limit?: number,
+): Promise<T[]> {
+  const all: T[] = []
+  let cursor: Buffer | undefined
+  for (let page = 0; page < MAX_PAGINATED_CALLS; page += 1) {
+    const remaining = limit === undefined ? undefined : limit - all.length
+    if (remaining !== undefined && remaining <= 0) return all
+    const result = await fetchPage(remaining, cursor)
+    all.push(...result.entries)
+    if (limit !== undefined && all.length >= limit) return all.slice(0, limit)
+    if (result.nextCursor === undefined) return all
+    cursor = result.nextCursor
+  }
+  throw new Error("libatomic paginated response exceeded page bound")
+}
+
 /** Executes one verified CLI-parity operation against libatomic and emits the CLI JSON stdout string. */
 export async function executeNapiOperation(addon: LibatomicAddon, cwd: string, op: NapiOperation): Promise<string> {
   const { repository, rootPath } = await resolveRepository(addon, cwd)
@@ -117,6 +159,44 @@ export async function executeNapiOperation(addon: LibatomicAddon, cwd: string, o
         Buffer.concat([lengthDelimitedField(1, repository), lengthDelimitedField(3, options)]),
       )
       return decodeStatusResponse(reply, rootPath)
+    }
+    case "view_list": {
+      if (rootPath === undefined || rootPath.length === 0) {
+        throw new Error("libatomic resolved no workspace root path")
+      }
+      const reply = await addon.call(
+        LIST_VIEWS,
+        Buffer.concat([lengthDelimitedField(1, repository), boolField(2, true)]),
+      )
+      return decodeListViewsResponse(reply, rootPath)
+    }
+    case "review":
+      return decodeReviewResponse(await addon.call(GENERATE_REVIEW, encodeReviewRequest(repository, op)))
+    case "log": {
+      const entries = await collectPages(
+        async (remaining, cursor) =>
+          decodeLogPage(await addon.call(REPOSITORY_LOG, encodeLogRequest(repository, op, remaining, cursor))),
+        op.limit,
+      )
+      return JSON.stringify(entries)
+    }
+    case "intent_list": {
+      const entries = await collectPages(async (remaining, cursor) =>
+        decodeIntentListPage(
+          await addon.call(LIST_VAULT_ENTRIES, encodeVaultListRequest(repository, 1, remaining, cursor)),
+        ),
+      )
+      return JSON.stringify(entries)
+    }
+    case "memory_list": {
+      const entries = await collectPages(
+        async (remaining, cursor) =>
+          decodeMemoryListPage(
+            await addon.call(LIST_VAULT_ENTRIES, encodeVaultListRequest(repository, 2, remaining, cursor)),
+          ),
+        op.limit,
+      )
+      return JSON.stringify(entries)
     }
     case "query_plan": {
       const reply = await addon.call(

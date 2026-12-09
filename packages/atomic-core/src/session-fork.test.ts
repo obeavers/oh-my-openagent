@@ -3,7 +3,7 @@ import { createReplaySpawn, exited, readFixture } from "./__fixtures__/replay-sp
 import { AtomicError, createAtomicClient, forkAtomicChildSession, parseAtomicSessionFork } from "./index"
 
 const SUPPORTED = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
-const FUTURE = { major: 0, minor: 23, patch: 0, text: "0.23.0" }
+const FUTURE = { major: 0, minor: 24, patch: 0, text: "0.24.0" }
 const call = { cwd: "/tmp/atomic-fixture/repo" }
 
 const SESSION_FORK_HELP = [

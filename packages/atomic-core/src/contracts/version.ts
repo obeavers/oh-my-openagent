@@ -26,11 +26,12 @@ export function parseAtomicVersion(stdout: string): AtomicVersion | undefined {
 }
 
 /**
- * 0.22.1 and later 0.22.x releases have a pinned contract. Newer families use capability
- * admission and validated output; older releases are refused outright.
+ * 0.22.1+ and 0.23.x releases have pinned contracts. Newer families (0.24+) use capability
+ * admission and validated output; releases older than 0.22.1 are refused outright.
  */
 export function classifyAtomicVersion(version: AtomicVersion): AtomicCompatibility {
   if (version.major === 0 && version.minor === 22) return version.patch >= 1 ? "supported" : "unsupported"
+  if (version.major === 0 && version.minor === 23) return "supported"
   if (version.major === 0 && version.minor < 22) return "unsupported"
   return "degraded"
 }

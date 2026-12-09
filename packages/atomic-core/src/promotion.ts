@@ -1,15 +1,32 @@
 import { randomUUID } from "node:crypto"
 import type { AtomicClient } from "./client"
 import { workspaceCommands } from "./client-workspace"
-import type { AtomicPublicationReport, AtomicTriageReview } from "./contracts"
+import {
+  type AtomicAuditSummary,
+  type AtomicPublicationReport,
+  type AtomicReviewBlockOn,
+  type AtomicReviewReport,
+  type AtomicTriageReview,
+  summarizeAtomicReviewReport,
+} from "./contracts"
 import { AtomicError } from "./errors"
 import type { AtomicWorkspaceDescriptor } from "./workspace-descriptor"
 import { workspaceError } from "./workspace-paths"
 import { fileProjection, promotionSnapshot, reviewedPaths, sameSet, sourceFilesVerified } from "./workspace-snapshot"
 import type { WorkspaceStore } from "./workspace-store"
 
+export type AtomicPromotionAuditOptions = {
+  readonly enabled?: boolean
+  readonly block_on?: AtomicReviewBlockOn
+  readonly risk_profile?: string
+}
+
 export type AtomicPromotionResult =
-  | { readonly kind: "promoted"; readonly descriptor: AtomicWorkspaceDescriptor }
+  | {
+      readonly kind: "promoted"
+      readonly descriptor: AtomicWorkspaceDescriptor
+      readonly auditSummary?: AtomicAuditSummary
+    }
   | { readonly kind: "blocked"; readonly descriptor: AtomicWorkspaceDescriptor; readonly review: AtomicTriageReview }
   | {
       readonly kind: "publication_blocked"
@@ -17,6 +34,38 @@ export type AtomicPromotionResult =
       readonly violations: AtomicPublicationReport["results"]
       readonly report: AtomicPublicationReport
     }
+  | {
+      readonly kind: "audit_blocked"
+      readonly descriptor: AtomicWorkspaceDescriptor
+      readonly reviewReport: AtomicReviewReport
+      readonly auditSummary: AtomicAuditSummary
+    }
+
+export async function runPromotionAudit(
+  client: AtomicClient,
+  input: {
+    readonly cwd: string
+    readonly from: string
+    readonly to: string
+    readonly audit?: AtomicPromotionAuditOptions
+  },
+): Promise<{ readonly report: AtomicReviewReport; readonly summary: AtomicAuditSummary } | undefined> {
+  if (input.audit?.enabled === false) return undefined
+  if (client.version.major === 0 && client.version.minor < 23) return undefined
+  try {
+    const report = await client.review({
+      cwd: input.cwd,
+      from: input.from,
+      to: input.to,
+      riskProfile: input.audit?.risk_profile,
+    })
+    const summary = summarizeAtomicReviewReport(report, input.audit?.block_on ?? "critical")
+    return { report, summary }
+  } catch (error) {
+    if (error instanceof AtomicError && error.code === "version_unsupported") return undefined
+    throw error
+  }
+}
 
 export type AtomicTriageSummary = {
   readonly verdict: string
@@ -117,6 +166,7 @@ export async function promoteWorkspace(
     readonly client: AtomicClient
     readonly store: WorkspaceStore
     readonly invalidate: (repository: string) => void
+    readonly audit?: AtomicPromotionAuditOptions
   },
   descriptor: AtomicWorkspaceDescriptor,
 ): Promise<AtomicPromotionResult> {
@@ -135,6 +185,7 @@ export async function promoteWorkspace(
   let insertionStarted = false
   let insertionCompleted = false
   let approved: AtomicWorkspaceDescriptor
+  let auditSummary: AtomicAuditSummary | undefined
   try {
     const before = await promotionSnapshot(client, descriptor)
     if ((await commands.conflicts({ cwd })).length !== 0) {
@@ -143,16 +194,16 @@ export async function promoteWorkspace(
     const target = new Set(before.target.hashes)
     // The log is newest first. Insert dependencies before dependents without broadening the approved set.
     const candidates = before.source.hashes.filter((hash) => !target.has(hash)).reverse()
-    const initialReview = await client.triageReview(reviewCall)
-    await store.event(current, initialReview)
-    if (promotionVerdict(initialReview, descriptor, before.source.state, candidates) === "blocked") {
+    const review = await client.triageReview(reviewCall)
+    await store.event(current, review)
+    if (promotionVerdict(review, descriptor, before.source.state, candidates) === "blocked") {
       current = await store.save({
         ...current,
         phase: "stopped",
         retained_reason: "review_blocked",
-        ...triageBlocker(initialReview),
+        ...triageBlocker(review),
       })
-      return { kind: "blocked", descriptor: current, review: initialReview }
+      return { kind: "blocked", descriptor: current, review }
     }
     const exact = await commands.exactInsertSupported({ cwd })
     const paths = await reviewedPaths(client, cwd, candidates)
@@ -178,14 +229,6 @@ export async function promoteWorkspace(
       targetBeforeFiles: [...targetBeforeFiles],
       targetOnly,
     })
-    const finalReview = await client.triageReview(reviewCall)
-    if (promotionVerdict(finalReview, descriptor, before.source.state, candidates) === "blocked") {
-      current = await store.save(
-        { ...current, phase: "stopped", retained_reason: "review_blocked", ...triageBlocker(finalReview) },
-        finalReview,
-      )
-      return { kind: "blocked", descriptor: current, review: finalReview }
-    }
     const publication = await client.queryValidatePublication({ cwd: descriptor.sandbox_dir })
     if (!publication.conforms) {
       current = await store.save({ ...current, phase: "stopped", retained_reason: "publication_blocked" }, publication)
@@ -194,6 +237,35 @@ export async function promoteWorkspace(
         descriptor: current,
         violations: publication.results,
         report: publication,
+      }
+    }
+    if (candidates.length > 0) {
+      const audit = await runPromotionAudit(client, {
+        cwd,
+        from: descriptor.view,
+        to: descriptor.target_view,
+        audit: context.audit,
+      })
+      if (audit !== undefined) {
+        auditSummary = audit.summary
+        await store.event(current, { audit: audit.summary })
+        if (audit.summary.blocked) {
+          current = await store.save(
+            {
+              ...current,
+              phase: "stopped",
+              retained_reason: "review_blocked",
+              triage_code: "AUDIT_BLOCKED",
+            },
+            audit.report,
+          )
+          return {
+            kind: "audit_blocked",
+            descriptor: current,
+            reviewReport: audit.report,
+            auditSummary: audit.summary,
+          }
+        }
       }
     }
     const preInsert = await promotionSnapshot(client, descriptor)
@@ -215,7 +287,7 @@ export async function promoteWorkspace(
         "The target or source changed before insertion. Start a new review.",
       )
     }
-    current = await store.save({ ...current, phase: "promoting" }, finalReview)
+    current = await store.save({ ...current, phase: "promoting" }, review)
     if (candidates.length > 0) {
       insertionStarted = true
       await commands.insertReviewed({ ...insertCall, exact, hashes: candidates })
@@ -269,5 +341,7 @@ export async function promoteWorkspace(
     throw error
   }
   context.invalidate(cwd)
-  return { kind: "promoted", descriptor: approved }
+  return auditSummary === undefined
+    ? { kind: "promoted", descriptor: approved }
+    : { kind: "promoted", descriptor: approved, auditSummary }
 }

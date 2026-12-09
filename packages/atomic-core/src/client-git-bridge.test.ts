@@ -5,7 +5,7 @@ import { AtomicError, atomicOperationMutates, createAtomicClient } from "./index
 import type { AtomicSpawnOutcome, AtomicSpawnRequest } from "./process"
 
 const SUPPORTED = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
-const DEGRADED = { major: 0, minor: 23, patch: 0, text: "0.23.0" }
+const DEGRADED = { major: 0, minor: 24, patch: 0, text: "0.24.0" }
 const call = { cwd: "/tmp/atomic-fixture/repo" }
 
 function clientRouting(respond: (request: AtomicSpawnRequest) => AtomicSpawnOutcome, version = SUPPORTED) {
@@ -157,5 +157,35 @@ describe("atomic client git bridge", () => {
 
     // then
     expect([error.code, error.sideEffectsPossible]).toEqual(["invalid_response", false])
+  })
+
+  test("#given verify output with ANSI codes and trailing info note #when verifying #then verification succeeds", async () => {
+    // given
+    const output = [
+      "\u001b[32m✓\u001b[0m layer worktree: physical worktree matches",
+      "\u001b[32m✓ Git HEAD matches the current Atomic view (dev)\u001b[0m",
+      "ℹ verified in 12ms",
+    ].join("\n")
+    const { client } = clientRouting(() => exited(output))
+
+    // when
+    const verified = await client.gitShimVerify(call)
+
+    // then
+    expect(verified).toEqual({ verified: true })
+  })
+
+  test("#given verify output containing a failed layer #when verifying #then the response is rejected", async () => {
+    // given
+    const output = ["✗ layer worktree: physical worktree differs", "✓ Git HEAD matches the current Atomic view"].join(
+      "\n",
+    )
+    const { client } = clientRouting(() => exited(output))
+
+    // when
+    const error = await rejection(client.gitShimVerify(call))
+
+    // then
+    expect(error.code).toBe("invalid_response")
   })
 })

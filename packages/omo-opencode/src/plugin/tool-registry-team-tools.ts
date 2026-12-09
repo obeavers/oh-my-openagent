@@ -21,6 +21,10 @@ export function createTeamModeToolsRecord(args: {
   if (!pluginConfig.team_mode?.enabled) return {}
   const runtime = args.atomicRuntime?.kind === "active" ? args.atomicRuntime : undefined
   const kickoff = runtime?.kickoffIntent
+  const teamCreateKickoff =
+    kickoff && (!runtime?.teamIsolation || runtime.settings.isolation.intent_policy === "auto_kickoff")
+      ? kickoff
+      : undefined
   const atomic = managers.atomicTeamWorkspaces
   const createDeps: [deps?: undefined, workspace?: TeamAtomicWorkspaces] =
     runtime?.teamIsolation && atomic ? [undefined, atomic] : []
@@ -33,10 +37,10 @@ export function createTeamModeToolsRecord(args: {
       managers.backgroundManager,
       managers.tmuxSessionManager,
       {
-        ...(kickoff
+        ...(teamCreateKickoff
           ? {
               kickoffIntent: (id: string, title: string, directory: string) =>
-                kickoff(id, title, directory, ctx.client),
+                teamCreateKickoff(id, title, directory, ctx.client),
             }
           : {}),
         userCategories: pluginConfig.categories,

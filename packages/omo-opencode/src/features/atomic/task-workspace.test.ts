@@ -17,6 +17,7 @@ function createFixture(options: {
   kickoffResult?: string | undefined
   kickoffError?: Error
   omitKickoff?: boolean
+  intentPolicy?: "require_started" | "auto_kickoff"
 }) {
   const prepareCalls: Array<Record<string, unknown>> = []
   const kickoffCalls: Array<{ sessionId: string; title: string; directory: string }> = []
@@ -37,7 +38,13 @@ function createFixture(options: {
       }
   const runtime = unsafeTestValue<ActiveAtomicRuntime>({
     leaseSeconds: 600,
-    settings: OmoAtomicSettingsSchema.parse({ enabled: true, isolation: { subagents: true } }),
+    settings: OmoAtomicSettingsSchema.parse({
+      enabled: true,
+      isolation: {
+        subagents: true,
+        ...(options.intentPolicy !== undefined ? { intent_policy: options.intentPolicy } : {}),
+      },
+    }),
     recordingOwner: async () => "omo",
     kickoffIntent,
     sessionOperations: async () =>
@@ -97,10 +104,26 @@ describe("createAtomicTaskAdmission", () => {
     expect(String(prepareCalls[0]?.sessionId)).toMatch(/^ses_lead:task:/)
   })
 
-  test("#given no assigned intent #when a writing child is admitted and kickoff succeeds #then auto-kicks off an intent and prepares the workspace", async () => {
+  test("#given default intent_policy require_started and no assigned intent #when a writing child is admitted #then rejects without calling kickoff", async () => {
     // given
     const { admit, prepareCalls, kickoffCalls } = createFixture({
       assignedIntent: undefined,
+      kickoffResult: "INTENT-SHOULD-NOT-RUN",
+    })
+
+    // when / then
+    await expect(admit({ cwd: "/repo", parent: "ses_adhoc", agent: "sisyphus-junior" })).rejects.toMatchObject({
+      code: "invalid_input",
+    })
+    expect(kickoffCalls).toHaveLength(0)
+    expect(prepareCalls).toHaveLength(0)
+  })
+
+  test("#given intent_policy auto_kickoff and no assigned intent #when a writing child is admitted and kickoff succeeds #then auto-kicks off an intent and prepares the workspace", async () => {
+    // given
+    const { admit, prepareCalls, kickoffCalls } = createFixture({
+      assignedIntent: undefined,
+      intentPolicy: "auto_kickoff",
       kickoffResult: "INTENT-AUTO-1",
     })
 
@@ -123,10 +146,11 @@ describe("createAtomicTaskAdmission", () => {
     })
   })
 
-  test("#given no assigned intent and kickoff fails #when a writing child is admitted #then degrades cleanly with invalid_input without preparing", async () => {
+  test("#given intent_policy auto_kickoff and kickoff fails #when a writing child is admitted #then degrades cleanly with invalid_input without preparing", async () => {
     // given
     const { admit, prepareCalls, kickoffCalls } = createFixture({
       assignedIntent: undefined,
+      intentPolicy: "auto_kickoff",
       kickoffError: new AtomicError("command_failed", { operation: "intent new", sideEffectsPossible: false }),
     })
 

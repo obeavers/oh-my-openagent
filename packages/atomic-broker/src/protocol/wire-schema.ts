@@ -143,6 +143,7 @@ const command = z.object({
     .positive()
     .max(2 * 1024 * 1024)
     .optional(),
+  acceptedExitCodes: z.array(z.number().int().min(0).max(255)).max(16).optional(),
 })
 function method<M extends string, P extends z.ZodType>(name: M, params: P) {
   return z.object({

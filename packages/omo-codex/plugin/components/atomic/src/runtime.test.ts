@@ -5,11 +5,17 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createReplaySpawn, exited, readFixture } from "../../../../../atomic-core/src/__fixtures__/replay-spawn"
 import type { AtomicBackend } from "../../../../../atomic-broker/src/index"
-import { createAtomicClient, createAtomicContextService } from "../../../../../atomic-core/src/index"
+import {
+  AtomicError,
+  atomicOperationInputs,
+  atomicOperationMutates,
+  createAtomicClient,
+  createAtomicContextService,
+} from "../../../../../atomic-core/src/index"
 import { OmoAtomicSettingsSchema } from "../../../../../omo-config-core/src/index"
 import { OWNER_FILE, writeOwnerMarker } from "@oh-my-opencode/isolation-core/owner"
 import { createLaunchReceipt } from "./managed-recording"
-import { executeAtomicTool, runAtomicHook } from "./runtime"
+import { executeAtomicDistill, executeAtomicTool, runAtomicHook } from "./runtime"
 import type { CodexBackendInvocation } from "./runtime-probe"
 
 const version = { major: 0, minor: 22, patch: 1, text: "0.22.1" }
@@ -379,5 +385,366 @@ describe("Codex Atomic runtime", () => {
 
     // then
     expect(sweptRepos).toEqual([repo])
+  })
+  test("#given atomic_vcs review and atomic_intent publish_review #when validated and executed via executeAtomicTool #then review and dry_run publish_review are non-mutating and route cleanly", async () => {
+    // given
+    const root = await makeTempDir("omo-codex-review-tools-")
+    const codexHome = join(root, "codex-home")
+    const repo = join(root, "repo")
+    await mkdir(codexHome, { recursive: true })
+    await mkdir(repo, { recursive: true })
+    process.env["CODEX_HOME"] = codexHome
+    const observedArgs: string[][] = []
+    const replay = createReplaySpawn((request) => {
+      observedArgs.push([...request.args])
+      if (request.args[0] === "review" && request.args[1] === "publish") {
+        return exited(
+          JSON.stringify({
+            intent_id: "REPO::lead::1",
+            dry_run: true,
+            published: 1,
+            skipped: 0,
+          }),
+        )
+      }
+      if (request.args[0] === "review") {
+        return exited(
+          JSON.stringify({
+            schema_version: 3,
+            purpose: "local_view_snapshot_review",
+            independent_approval: false,
+            selection: { kind: "view", value: "main" },
+            changes: [],
+            view_snapshot: {
+              analysis: {
+                findings: [
+                  { severity: "medium", summary: "Empty catch", requirement_or_rule: { id: "anti-slop.empty-catch" } },
+                ],
+              },
+            },
+          }),
+        )
+      }
+      return exited("", 4, `unexpected: ${request.args.join(" ")}`)
+    })
+    const client = createAtomicClient({
+      executable: "atomic",
+      environment: {},
+      version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+      spawn: replay.spawn,
+    })
+    const policy = {
+      authorized: true,
+      settings: OmoAtomicSettingsSchema.parse({ enabled: true }),
+      diagnostics: [],
+    }
+    const invocation = makeInvocation({ repository: repo, view: "main", mode: "broker", client })
+    const sessionId = "ses-review-tools"
+    await runAtomicHook(
+      { session_id: sessionId, cwd: repo, hook_event_name: "SessionStart" },
+      policy,
+      invocation,
+      false,
+      async () => "skipped",
+    )
+
+    const reviewInput = atomicOperationInputs.atomic_vcs.parse({ operation: "review", view: "main" })
+    const publishDryInput = atomicOperationInputs.atomic_intent.parse({
+      operation: "publish_review",
+      intent_id: "REPO::lead::1",
+      dry_run: true,
+    })
+    const publishLiveInput = atomicOperationInputs.atomic_intent.parse({
+      operation: "publish_review",
+      intent_id: "REPO::lead::1",
+      dry_run: false,
+    })
+
+    // when
+    const reviewResult = await executeAtomicTool({
+      sessionId,
+      backend: invocation,
+      tool: "atomic_vcs",
+      args: reviewInput,
+      mutation: atomicOperationMutates("atomic_vcs", reviewInput),
+      policy,
+      cwd: repo,
+    })
+    const publishResult = await executeAtomicTool({
+      sessionId,
+      backend: invocation,
+      tool: "atomic_intent",
+      args: publishDryInput,
+      mutation: atomicOperationMutates("atomic_intent", publishDryInput),
+      policy,
+      cwd: repo,
+    })
+
+    // then
+    expect(atomicOperationMutates("atomic_vcs", reviewInput)).toBe(false)
+    expect(atomicOperationMutates("atomic_intent", publishDryInput)).toBe(false)
+    expect(atomicOperationMutates("atomic_intent", publishLiveInput)).toBe(true)
+    expect(reviewResult).toMatchObject({
+      report: { schema_version: 3 },
+      auditSummary: { blocked: false, totalFindings: 1 },
+    })
+    expect(publishResult).toMatchObject({ intent_id: "REPO::lead::1", dry_run: true })
+    expect(observedArgs.some((args) => args[0] === "review" && args.includes("--view=main"))).toBe(true)
+    expect(
+      observedArgs.some((args) => args[0] === "review" && args[1] === "publish" && args.includes("--dry-run")),
+    ).toBe(true)
+  })
+
+  test("#given atomic_intent submit_review #when executed in canonical checkout #then compact distillation summary is attached and distillation errors never fail submit_review", async () => {
+    // given
+    const root = await makeTempDir("omo-codex-submit-distill-")
+    const codexHome = join(root, "codex-home")
+    const repo = join(root, "repo")
+    const home = join(root, "home")
+    const notepadDir = join(repo, ".omo", "notepads", "plan-1")
+    await mkdir(codexHome, { recursive: true })
+    await mkdir(notepadDir, { recursive: true })
+    await mkdir(home, { recursive: true })
+    await writeFile(join(notepadDir, "decisions.md"), "Use WAL mode for broker journal.\n")
+    process.env["CODEX_HOME"] = codexHome
+    const replay = createReplaySpawn((request) => {
+      const [verb, sub] = request.args
+      if (verb === "vault" && sub === "sync") return exited(readFixture("vault-sync.txt"))
+      if (verb === "intent" && sub === "validate") return exited(readFixture("intent-validate-conforming.txt"))
+      if (verb === "intent" && sub === "update") return exited(readFixture("intent-update-needs-review.txt"))
+      if (verb === "intent" && sub === "list") {
+        const listed = JSON.parse(readFixture("intent-list-json.txt")) as Array<Record<string, unknown>>
+        return exited(JSON.stringify(listed.map((item) => ({ ...item, id: "PROJ::agent::1", status: "needs-review" }))))
+      }
+      if (verb === "intent" && sub === "show") return exited(readFixture("intent-show-json.txt"))
+      return exited("", 4, `unexpected: ${request.args.join(" ")}`)
+    })
+    const client = createAtomicClient({ executable: "atomic", environment: {}, version, spawn: replay.spawn })
+    const policy = {
+      authorized: true,
+      settings: OmoAtomicSettingsSchema.parse({ enabled: true }),
+      diagnostics: [],
+    }
+    const invocation = makeInvocation({ repository: repo, view: "main", mode: "broker", client })
+    const sessionId = "ses-submit-distill"
+    await runAtomicHook(
+      { session_id: sessionId, cwd: repo, hook_event_name: "SessionStart" },
+      policy,
+      invocation,
+      false,
+      async () => "skipped",
+    )
+
+    // when
+    const withDistill = await executeAtomicTool({
+      sessionId,
+      backend: invocation,
+      tool: "atomic_intent",
+      args: { operation: "submit_review", intent_id: "PROJ::agent::1" },
+      mutation: true,
+      policy,
+      cwd: repo,
+      home,
+      ledger: {
+        read: async () => [],
+        write: async () => undefined,
+      },
+    })
+    const withBrokenLedger = await executeAtomicTool({
+      sessionId,
+      backend: invocation,
+      tool: "atomic_intent",
+      args: { operation: "submit_review", intent_id: "PROJ::agent::1" },
+      mutation: true,
+      policy,
+      cwd: repo,
+      home,
+      ledger: {
+        read: async () => {
+          throw new Error("corrupt ledger")
+        },
+        write: async () => undefined,
+      },
+    })
+
+    // then
+    expect(withDistill).toMatchObject({
+      distillation: {
+        intent_id: "PROJ::agent::1",
+        create: 1,
+        supersede: 0,
+        retract: 0,
+        keep: 0,
+        skip_private: 0,
+      },
+    })
+    expect((withDistill as { distillation?: { hint?: string } }).distillation?.hint).toContain("atomic_distill apply")
+    expect(withBrokenLedger).toBeDefined()
+    expect((withBrokenLedger as { distillation?: unknown }).distillation).toBeUndefined()
+  })
+
+  test("#given atomic_distill #when executed in canonical checkout vs managed sandbox #then canonical succeeds and managed sandbox is refused", async () => {
+    // given
+    const root = await makeTempDir("omo-codex-distill-tool-")
+    const codexHome = join(root, "codex-home")
+    const home = join(root, "home")
+    const canonical = join(root, "canonical")
+    await mkdir(codexHome, { recursive: true })
+    await mkdir(join(canonical, ".omo", "notepads", "p1"), { recursive: true })
+    await writeFile(join(canonical, ".omo", "notepads", "p1", "learnings.md"), "Always bound timers.\n")
+    process.env["CODEX_HOME"] = codexHome
+    const policy = {
+      authorized: true,
+      settings: OmoAtomicSettingsSchema.parse({ enabled: true }),
+      diagnostics: [],
+    }
+    const canonicalClient = makeOpClient(canonical, "main")
+    const canonicalInvocation = makeInvocation({
+      repository: canonical,
+      view: "main",
+      mode: "broker",
+      client: canonicalClient,
+    })
+    await runAtomicHook(
+      { session_id: "ses-distill-canon", cwd: canonical, hook_event_name: "SessionStart" },
+      policy,
+      canonicalInvocation,
+      false,
+      async () => "skipped",
+    )
+
+    const workspaceId = `atomic-${"c".repeat(32)}`
+    const nonce = randomUUID()
+    const { sandboxTree } = await createVerifiedSandbox({
+      home,
+      canonical,
+      workspaceId,
+      sessionId: "ses-distill-sandbox",
+      nonce,
+    })
+    const sandboxClient = makeOpClient(sandboxTree, workspaceId)
+    const sandboxInvocation = makeInvocation({
+      repository: sandboxTree,
+      view: workspaceId,
+      mode: "broker",
+      client: sandboxClient,
+    })
+    await runAtomicHook(
+      { session_id: "ses-distill-sandbox", cwd: sandboxTree, hook_event_name: "SessionStart" },
+      policy,
+      sandboxInvocation,
+      false,
+      async () => "skipped",
+    )
+
+    // when
+    const planResult = await executeAtomicDistill({
+      sessionId: "ses-distill-canon",
+      backend: canonicalInvocation,
+      args: { operation: "plan" },
+      policy,
+      cwd: canonical,
+      home,
+      ledger: { read: async () => [], write: async () => undefined },
+    })
+    const sandboxFailure = await executeAtomicDistill({
+      sessionId: "ses-distill-sandbox",
+      backend: sandboxInvocation,
+      args: { operation: "plan" },
+      policy,
+      cwd: sandboxTree,
+      home,
+      nonce,
+      ledger: { read: async () => [], write: async () => undefined },
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+
+    // then
+    expect(planResult).toMatchObject({ create: 1, supersede: 0, retract: 0, keep: 0, skip_private: 0 })
+    expect(sandboxFailure).toBeInstanceOf(AtomicError)
+    expect(sandboxFailure instanceof AtomicError && sandboxFailure.code).toBe("invalid_input")
+  })
+
+  test("#given SessionStart and Stop hooks #when omo recording and active boulder intent exist #then Stop triggers bounded enrich and returns empty stdout", async () => {
+    // given
+    const root = await makeTempDir("omo-codex-stop-hook-")
+    const codexHome = join(root, "codex-home")
+    const repo = join(root, "repo")
+    await mkdir(codexHome, { recursive: true })
+    await mkdir(join(repo, ".omo", "plans"), { recursive: true })
+    await writeFile(join(repo, ".omo", "plans", "p.md"), "# Plan\n")
+    await writeFile(
+      join(repo, ".omo", "boulder.json"),
+      JSON.stringify({
+        schema_version: 2,
+        active_work_id: "w1",
+        works: {
+          w1: {
+            work_id: "w1",
+            intent_id: "REPO::lead::7",
+            active_plan: ".omo/plans/p.md",
+            plan_name: "p",
+            status: "active",
+            started_at: "2026-08-24T00:00:00.000Z",
+            session_ids: ["codex:ses-stop-1"],
+          },
+        },
+        active_plan: ".omo/plans/p.md",
+        plan_name: "p",
+        started_at: "2026-08-24T00:00:00.000Z",
+        session_ids: ["codex:ses-stop-1"],
+      }),
+    )
+    process.env["CODEX_HOME"] = codexHome
+    const policy = {
+      authorized: true,
+      settings: OmoAtomicSettingsSchema.parse({ enabled: true, recording: { enabled: true, owner: "omo" } }),
+      diagnostics: [],
+    }
+    const client = makeOpClient(repo, "main")
+    const invocation = makeInvocation({ repository: repo, view: "main", mode: "broker", client })
+    const enrichCalls: Array<{ sessionId: string; prev: readonly string[] | undefined }> = []
+
+    // when
+    const startOutput = await runAtomicHook(
+      { session_id: "ses-stop-1", cwd: repo, hook_event_name: "SessionStart" },
+      policy,
+      invocation,
+      true,
+      async () => "skipped",
+    )
+    const stopOutput = await runAtomicHook(
+      { session_id: "ses-stop-1", cwd: repo, hook_event_name: "Stop" },
+      policy,
+      invocation,
+      true,
+      async () => "skipped",
+      async (opts) => {
+        enrichCalls.push({ sessionId: opts.sessionId, prev: opts.previouslyEnriched })
+        return { outcome: "enriched", enriched: ["HASH-A"] }
+      },
+    )
+    const secondStopOutput = await runAtomicHook(
+      { session_id: "ses-stop-1", cwd: repo, hook_event_name: "Stop" },
+      policy,
+      invocation,
+      true,
+      async () => "skipped",
+      async (opts) => {
+        enrichCalls.push({ sessionId: opts.sessionId, prev: opts.previouslyEnriched })
+        return { outcome: "skipped", enriched: opts.previouslyEnriched ?? [] }
+      },
+    )
+
+    // then
+    expect(startOutput).toBe("")
+    expect(stopOutput).toBe("")
+    expect(secondStopOutput).toBe("")
+    expect(enrichCalls).toEqual([
+      { sessionId: "ses-stop-1", prev: undefined },
+      { sessionId: "ses-stop-1", prev: ["HASH-A"] },
+    ])
   })
 })

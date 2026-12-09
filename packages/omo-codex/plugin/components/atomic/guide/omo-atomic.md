@@ -19,18 +19,22 @@ surfaces.
 - **Mutating tools** (writing agents only; denied on read-only agents):
   `atomic_intent`, `atomic_memory`, `atomic_sync`, `atomic_workspace`,
   `atomic_op`, `atomic_git_bridge` (when `atomic.git_bridge.enabled` is true),
-  and `atomic_distill` (OpenCode and Senpi).
+  and `atomic_distill` (OpenCode, Senpi, and Codex).
 
 Inspect state with `atomic_vcs` (`status`, `diff`, `log`, `change`). In large
 repositories, keep build and dependency directories (`node_modules/`, `dist/`,
-`.astro/`, `.next/`, `target/`, etc.) listed in `.atomicignore` so `status` and
-`diff` stay fast and never scan generated artifacts.
+`.astro/`, `.next/`, `target/`, etc.) listed in `.atomicignore` (which is safe
+to commit and share across collaborators) so `status` and `diff` stay fast and
+never scan generated artifacts.
 `change` returns the recorded provenance (model, tokens, cost, session) and the
 turn's decision ledger; read it to learn why code exists before changing it.
 `atomic_vcs provenance` returns a W3C PROV JSON-LD document for `change_hash`,
 with optional `sign: true` and `identity`. `atomic_vcs candidates` previews
 which changes a view would bring into its target before you ask for a review,
-and `atomic_vcs triage` summarizes triage verdicts and blocking findings.
+`atomic_vcs triage` summarizes triage verdicts and blocking findings, and
+`atomic_vcs review` (Atomic 0.23.0+) runs structured security and code review
+reports for a view, view comparison (`from`/`to`), intent, change, or turn
+(with optional `risk_profile`, `findings`, `details`, or `html: true`).
 Use `atomic_query` to locate code and entities or follow relationships between
 graph nodes. Narrow `code` searches with `path_filter`, `file_type` or
 `case_insensitive` instead of scanning the whole repository. Use Atomic's CLI
@@ -95,9 +99,14 @@ investigations; those skills are not required.
 - For promotion review, use `review` with `review` set to the work intent's
   `urn:atomic:intent:<ULID>` and `reviewer` set to the name of a different
   human Atomic identity. Set `view` and `into` if not in the source view.
-  It returns the walkthrough, a headless HTML report, and blocker codes.
+  It returns the walkthrough, a headless HTML report (using `atomic review` on
+  0.23.0+ with fallback to `triage review` on 0.22.1), and blocker codes.
   If a signer is missing, show the suggested `[git.trust]` line to the human.
   Keep existing signers and never edit trust settings on their behalf.
+- On Atomic 0.23.0+, use `atomic_intent` with `operation: "publish_review"`
+  (`intent_id`, optional `change`, `findings`, `dry_run: true`) to publish
+  review findings onto an intent without signing or approving. Human approval
+  remains a separate human-run step.
 - `new` with `review` (not `kind`) scaffolds a linked review draft. The human
   reviewer should inspect the changes and fill in verified findings. Only
   the reviewer path (`review` or `done`) prepares the command to complete and
@@ -122,7 +131,7 @@ Keep durable decisions, lessons and constraints in `atomic_memory`. Include
 URNs when relevant. If attestation fails after creation, inspect and repair the
 returned memory ID instead of creating a duplicate. Use `atomic_memory` with
 `operation: "list"` to see existing memories, `show` to read one, and `verify`
-to check its signature before relying on it. On OpenCode and Senpi, use
+to check its signature before relying on it. On OpenCode, Senpi, and Codex, use
 `atomic_distill` to preview or apply project-only memory distillation into
 attested vault memories; private paths stay local and are never distilled.
 
@@ -164,8 +173,11 @@ ended workspace.
 The local broker routes Atomic commands according to user-only
 `atomic.broker.transport` (`cli`, `reactor`, or `napi`, falling back to `cli`
 when an alternative is unavailable). When user-only `atomic.enrich.enabled` is
-true, OpenCode and Senpi debounce incremental `atomic query enrich --change <HASH>`
-calls behind stops OmO itself recorded.
+true, OpenCode, Senpi, and Codex debounce incremental
+`atomic query enrich --change <HASH>` calls behind stops OmO itself recorded.
+If Atomic reports a legacy v2 span schema refusal (`span_migration_required`),
+ask the user to run `atomic doctor migrate-spans` (OmO never migrates spans
+automatically).
 
 If recording is unhealthy, use `atomic_vcs status` to find pending paths. Do
 not promote or discard them. Report the affected checkout and paths to the

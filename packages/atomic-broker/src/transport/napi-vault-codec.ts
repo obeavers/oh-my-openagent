@@ -189,3 +189,110 @@ export function decodeVaultContextResponse(reply: Uint8Array, op: VaultContextOp
     schema_version: 1,
   })
 }
+
+const INTENT_STATUS_ENUM: Readonly<Record<number, string>> = {
+  1: "backlog",
+  2: "in_progress",
+  3: "needs-review",
+  4: "planned",
+  5: "done",
+}
+
+type DecodedIntentSummary = {
+  readonly attested: string
+  readonly id: string
+  readonly kind: string
+  readonly status: string
+  readonly title: string
+  readonly verifies: string
+}
+
+type DecodedMemorySummary = {
+  readonly about: number
+  readonly attested: string
+  readonly id: string
+  readonly kind: string
+  readonly status: string
+  readonly verifies: string
+}
+
+export function encodeVaultListRequest(repository: Buffer, kind: 1 | 2, limit?: number, cursor?: Buffer): Buffer {
+  const parts: Buffer[] = [lengthDelimitedField(1, repository), varintField(2, kind)]
+  if (cursor !== undefined) parts.push(lengthDelimitedField(5, cursor))
+  if (limit !== undefined) parts.push(lengthDelimitedField(6, varintField(1, limit)))
+  return Buffer.concat(parts)
+}
+
+export function decodeIntentListPage(reply: Uint8Array): {
+  readonly entries: readonly DecodedIntentSummary[]
+  readonly nextCursor?: Buffer
+} {
+  const entries: DecodedIntentSummary[] = []
+  let nextCursor: Buffer | undefined
+  for (const entry of readFields(reply)) {
+    if (entry.field === 2) {
+      const bytes = expectBytes(entry)
+      if (bytes.length > 0) nextCursor = bytes
+      continue
+    }
+    if (entry.field !== 1) continue
+    let id = ""
+    let title = ""
+    let statusCode: number | undefined
+    let kind = ""
+    let attested = ""
+    let verifies = ""
+    let statusLabel = ""
+    for (const field of readFields(expectBytes(entry))) {
+      if (field.field === 2) id = expectString(field)
+      else if (field.field === 3) title = expectString(field)
+      else if (field.field === 4) statusCode = expectUint(field)
+      else if (field.field === 11) kind = expectString(field)
+      else if (field.field === 12) attested = expectString(field)
+      else if (field.field === 13) verifies = expectString(field)
+      else if (field.field === 23) statusLabel = expectString(field)
+    }
+    const status =
+      statusLabel.length > 0 ? statusLabel : statusCode === undefined ? "" : (INTENT_STATUS_ENUM[statusCode] ?? "")
+    if (id.length === 0 || kind.length === 0 || status.length === 0 || attested.length === 0 || verifies.length === 0) {
+      throw new Error("libatomic intent list entry is missing required fields")
+    }
+    entries.push({ attested, id, kind, status, title, verifies })
+  }
+  return { entries, nextCursor }
+}
+
+export function decodeMemoryListPage(reply: Uint8Array): {
+  readonly entries: readonly DecodedMemorySummary[]
+  readonly nextCursor?: Buffer
+} {
+  const entries: DecodedMemorySummary[] = []
+  let nextCursor: Buffer | undefined
+  for (const entry of readFields(reply)) {
+    if (entry.field === 2) {
+      const bytes = expectBytes(entry)
+      if (bytes.length > 0) nextCursor = bytes
+      continue
+    }
+    if (entry.field !== 1) continue
+    let id = ""
+    let attested = ""
+    let verifies = ""
+    let kind = ""
+    let status = ""
+    let about = 0
+    for (const field of readFields(expectBytes(entry))) {
+      if (field.field === 2) id = expectString(field)
+      else if (field.field === 12) attested = expectString(field)
+      else if (field.field === 13) verifies = expectString(field)
+      else if (field.field === 14) kind = expectString(field)
+      else if (field.field === 15) status = expectString(field)
+      else if (field.field === 16) about = expectUint(field)
+    }
+    if (id.length === 0 || kind.length === 0 || status.length === 0 || attested.length === 0 || verifies.length === 0) {
+      throw new Error("libatomic memory list entry is missing required fields")
+    }
+    entries.push({ about, attested, id, kind, status, verifies })
+  }
+  return { entries, nextCursor }
+}

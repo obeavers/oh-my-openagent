@@ -21,6 +21,10 @@ export function recordSummary(record: TaskRecord, includeLifecycle?: boolean) {
     failure_kind: record.failure_kind,
     failure_reason: record.failure_reason,
     ...(record.workspace === undefined ? {} : { workspace_id: record.workspace.descriptor.workspace_id }),
+    ...(record.workspace?.descriptor.triage_code === undefined
+      ? {}
+      : { atomic_triage_code: record.workspace.descriptor.triage_code }),
+    ...(record.workspace?.audit_summary === undefined ? {} : { atomic_audit_summary: record.workspace.audit_summary }),
     ...(includeLifecycle && {
       description: record.description,
       agent_type: record.agent_type,

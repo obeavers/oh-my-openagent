@@ -20,7 +20,7 @@ import { createOpenCodeBatchTransactions } from "./batch-transaction"
 import { createAtomicCompactionReader } from "./compaction"
 import { createAtomicContextTransform } from "./context-transform"
 import { createOpenCodeIntentProjection } from "./intent-projection"
-import { rewindAtomicSession } from "./operation-call"
+import { reviewAtomicSession, rewindAtomicSession } from "./operation-call"
 import { createOpenCodeRecordingFiles } from "./recording-files"
 import type { ActiveAtomicRuntime } from "./runtime"
 import {
@@ -550,6 +550,17 @@ export function createOpenCodeAtomicHooks(options: {
     })
   }
 
+  async function review(sessionID: string, rawArgs?: string) {
+    const session = getSession(sessionID)
+    const directory = (await session?.directory) ?? ctx.directory
+    return reviewAtomicSession(runtime, {
+      sessionID,
+      directory,
+      teamIsolationEnabled: options.teamIsolationEnabled === true,
+      rawArgs,
+    })
+  }
+
   return {
     onPrompt,
     beforeTool,
@@ -559,6 +570,7 @@ export function createOpenCodeAtomicHooks(options: {
     compactionPacket,
     dispose,
     rewind,
+    review,
     projectActiveWorks: () => intentProjection?.projectActiveWorks() ?? Promise.resolve(),
     directoryFor: async (sessionId: string) => getSession(sessionId)?.directory,
   }

@@ -114,3 +114,120 @@ export function rewindAtomicSession(
   }
   return executeAtomicOperation(runtime, { ...request, name: "atomic_op", input: { operation: "undo" }, writes: true })
 }
+
+const REVIEW_VALUE_FLAGS: Readonly<Record<string, string>> = {
+  "--from": "from",
+  "--to": "to",
+  "--view": "view",
+  "--intent": "intent",
+  "--change": "change",
+  "--turn": "turn",
+  "--findings": "findings",
+  "--risk-profile": "risk_profile",
+  "--risk_profile": "risk_profile",
+}
+
+const REVIEW_BOOLEAN_FLAGS: Readonly<Record<string, string>> = {
+  "--details": "details",
+  "--html": "html",
+}
+
+function tokenizeCommandArgs(raw: string): string[] {
+  const tokens: string[] = []
+  let current = ""
+  let quote: '"' | "'" | undefined
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (quote !== undefined) {
+      if (ch === quote) quote = undefined
+      else current += ch
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (/\s/.test(ch)) {
+      if (current.length > 0) {
+        tokens.push(current)
+        current = ""
+      }
+    } else {
+      current += ch
+    }
+  }
+  if (current.length > 0) tokens.push(current)
+  return tokens
+}
+
+export function parseAtomicReviewCommandArgs(rawArgs?: string): Record<string, unknown> {
+  const parsed: Record<string, unknown> = {}
+  const trimmed = rawArgs?.trim()
+  if (!trimmed) return parsed
+  const tokens = tokenizeCommandArgs(trimmed)
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]
+    const eqIndex = token.indexOf("=")
+    if (token.startsWith("--") && eqIndex !== -1) {
+      const flag = token.slice(0, eqIndex)
+      const value = token.slice(eqIndex + 1)
+      const key = REVIEW_VALUE_FLAGS[flag]
+      if (!key || value.length === 0) {
+        throw new AtomicError("invalid_input", {
+          operation: "atomic_vcs",
+          sideEffectsPossible: false,
+          message: `Unsupported or empty /atomic-review option: ${token}`,
+        })
+      }
+      parsed[key] = value
+      continue
+    }
+    const boolKey = REVIEW_BOOLEAN_FLAGS[token]
+    if (boolKey !== undefined) {
+      parsed[boolKey] = true
+      continue
+    }
+    const valueKey = REVIEW_VALUE_FLAGS[token]
+    if (valueKey !== undefined) {
+      const next = tokens[i + 1]
+      if (next === undefined || next.startsWith("--")) {
+        throw new AtomicError("invalid_input", {
+          operation: "atomic_vcs",
+          sideEffectsPossible: false,
+          message: `Missing value for /atomic-review option: ${token}`,
+        })
+      }
+      parsed[valueKey] = next
+      i++
+      continue
+    }
+    if (!token.startsWith("-") && parsed.view === undefined) {
+      parsed.view = token
+      continue
+    }
+    throw new AtomicError("invalid_input", {
+      operation: "atomic_vcs",
+      sideEffectsPossible: false,
+      message: `Unsupported /atomic-review argument: ${token}`,
+    })
+  }
+  return parsed
+}
+
+/** `/atomic-review`: runs the read-only Atomic semantic review report for the session's workspace. */
+export function reviewAtomicSession(
+  runtime: OperationRuntime,
+  request: Pick<OperationRequest, "sessionID" | "directory" | "teamIsolationEnabled"> & { readonly rawArgs?: string },
+): Promise<string> {
+  let reviewInput: Record<string, unknown>
+  try {
+    reviewInput = parseAtomicReviewCommandArgs(request.rawArgs)
+  } catch (error) {
+    if (error instanceof AtomicError) return Promise.resolve(JSON.stringify(atomicFailure(error)))
+    throw error
+  }
+  return executeAtomicOperation(runtime, {
+    sessionID: request.sessionID,
+    directory: request.directory,
+    teamIsolationEnabled: request.teamIsolationEnabled,
+    name: "atomic_vcs",
+    input: { operation: "review", ...reviewInput },
+    writes: false,
+  })
+}

@@ -28,7 +28,7 @@ export function createAtomicTaskAdmission(runtime: ActiveAtomicRuntime, ctx: Plu
     if ((await runtime.recordingOwner(ctx.client, request.cwd)) !== "omo")
       throw new AtomicError("recording_owner_conflict", { operation: "task workspace", sideEffectsPossible: false })
     let workItem = (await runtime.sessionOperations(request.parent)).assignedIntent()
-    if (!workItem && runtime.kickoffIntent) {
+    if (!workItem && runtime.settings.isolation.intent_policy === "auto_kickoff" && runtime.kickoffIntent) {
       workItem = await runtime
         .kickoffIntent(request.parent, taskKickoffTitle(request.title, key), request.cwd, ctx.client)
         .catch((error: unknown) => {

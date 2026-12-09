@@ -54,4 +54,23 @@ describe("Codex Atomic hook error log", () => {
     expect(JSON.parse(backup.trim()).message).toContain("first failure message")
     expect(JSON.parse(current.trim()).message).toContain("second failure message")
   })
+
+  test("#given span_migration_required error #when logged #then recovery guidance for atomic doctor migrate-spans is recorded", async () => {
+    // given
+    const root = await mkdtemp(join(tmpdir(), "omo-codex-hook-span-"))
+    dirs.push(root)
+    const error = new AtomicError("span_migration_required", {
+      operation: "Codex hook",
+      sideEffectsPossible: false,
+    })
+
+    // when
+    await logCodexHookError("session-start", error, { root, now: () => "2026-08-24T00:00:00.000Z" })
+
+    // then
+    const raw = await readFile(codexHookErrorLogPath(root), "utf8")
+    const entry = JSON.parse(raw.trim())
+    expect(entry.code).toBe("span_migration_required")
+    expect(entry.recovery).toContain("atomic doctor migrate-spans")
+  })
 })

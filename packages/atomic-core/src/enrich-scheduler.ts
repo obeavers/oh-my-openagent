@@ -3,6 +3,7 @@ import { AtomicError } from "./errors"
 
 const DEFAULT_MAX_ENRICHED = 4096
 const DEFAULT_MAX_RETRIES = 3
+const ABSORBED_OR_MISSING_CHANGE = /not found|unknown change|no such change|absorbed|superseded/i
 
 export type AtomicEnrichSchedulerOptions = {
   readonly client: Pick<AtomicClient, "queryEnrichSupported" | "queryEnrich" | "sessionShow">
@@ -95,11 +96,50 @@ export function createAtomicEnrichScheduler(options: AtomicEnrichSchedulerOption
       const hashes = new Set<string>()
       for (const sessionId of sessions) {
         const [, turns] = await options.client.sessionShow({ cwd: options.cwd, sessionId })
-        for (const turn of turns) for (const hash of turn.change_hashes) if (!enriched.has(hash)) hashes.add(hash)
+        for (const turn of turns) {
+          for (const hash of turn.change_hashes) {
+            if (typeof hash === "string" && hash.trim().length > 0 && !enriched.has(hash)) hashes.add(hash)
+          }
+          const absorbed =
+            typeof turn.absorbed_into === "string"
+              ? turn.absorbed_into
+              : typeof turn.absorbed_change === "string"
+                ? turn.absorbed_change
+                : undefined
+          if (absorbed !== undefined && absorbed.trim().length > 0 && !enriched.has(absorbed)) {
+            hashes.add(absorbed)
+          }
+        }
       }
-      if (hashes.size > 0) {
-        await options.client.queryEnrich({ cwd: options.cwd, changes: [...hashes] })
-        for (const hash of hashes) rememberEnriched(hash)
+      const batch = [...hashes]
+      if (batch.length > 0) {
+        const isAbsorbedError = (error: unknown): boolean =>
+          error instanceof AtomicError &&
+          error.code === "command_failed" &&
+          ABSORBED_OR_MISSING_CHANGE.test(error.diagnostic ?? error.message)
+        try {
+          await options.client.queryEnrich({ cwd: options.cwd, changes: batch })
+          for (const hash of batch) rememberEnriched(hash)
+        } catch (error) {
+          if (!isAbsorbedError(error)) throw error
+          if (batch.length === 1) {
+            const single = batch[0]
+            if (single !== undefined) rememberEnriched(single)
+          } else {
+            for (const hash of batch) {
+              try {
+                await options.client.queryEnrich({ cwd: options.cwd, changes: [hash] })
+                rememberEnriched(hash)
+              } catch (singleError) {
+                if (isAbsorbedError(singleError)) {
+                  rememberEnriched(hash)
+                } else {
+                  throw singleError
+                }
+              }
+            }
+          }
+        }
       }
       for (const sessionId of sessions) sessionRetries.delete(sessionId)
     } catch (error) {

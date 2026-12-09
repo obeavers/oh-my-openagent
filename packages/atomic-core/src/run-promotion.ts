@@ -1,8 +1,15 @@
 import type { AtomicClient } from "./client"
 import { workspaceCommands } from "./client-workspace"
-import type { AtomicPublicationReport, AtomicTriageReview } from "./contracts"
+import type { AtomicAuditSummary, AtomicPublicationReport, AtomicReviewReport, AtomicTriageReview } from "./contracts"
 import { AtomicError } from "./errors"
-import { type AtomicTriageSummary, promotionVerdict, summarizeTriageReview, triageBlocker } from "./promotion"
+import {
+  type AtomicPromotionAuditOptions,
+  type AtomicTriageSummary,
+  promotionVerdict,
+  runPromotionAudit,
+  summarizeTriageReview,
+  triageBlocker,
+} from "./promotion"
 import { loadRunView, verifyPredecessors } from "./run-view"
 import { fileProjection, sameSet, viewSnapshot } from "./workspace-snapshot"
 import { workspaceError } from "./workspace-paths"
@@ -13,22 +20,26 @@ export type RunCompletion = {
   readonly sessionId: string
   readonly workspaces: readonly string[]
   readonly explicit?: boolean
+  readonly audit?: AtomicPromotionAuditOptions
   readonly onPublicationBlocked?: (violations: AtomicPublicationReport["results"]) => void
 }
 
 export type RunPromotionStatus = "manual" | "review_required" | "promoted" | "indeterminate"
 
 export type RunPromotionResult =
-  | { readonly status: "manual" | "promoted" | "indeterminate" }
+  | { readonly status: "manual" | "indeterminate" }
+  | { readonly status: "promoted"; readonly auditSummary?: AtomicAuditSummary }
   | {
       readonly status: "review_required"
-      readonly reason?: "publication_blocked" | "triage_blocked"
+      readonly reason?: "publication_blocked" | "triage_blocked" | "audit_blocked"
       readonly violations?: AtomicPublicationReport["results"]
       readonly report?: AtomicPublicationReport
       readonly review?: AtomicTriageReview
       readonly triage_code?: string
       readonly triage_review_target?: string
       readonly triage?: AtomicTriageSummary
+      readonly auditSummary?: AtomicAuditSummary
+      readonly reviewReport?: AtomicReviewReport
     }
 
 export async function finishRunViewDetailed(
@@ -76,37 +87,30 @@ export async function finishRunViewDetailed(
   const target = await lead()
   if (!target || target.state !== run.fork || !target.hashes.every((h) => run.hashes.includes(h)))
     return { status: "review_required" }
-  const candidates = run.hashes.filter((h) => !target.hashes.includes(h)).reverse()
+  const targetSet = new Set(target.hashes)
+  const candidates = run.hashes.filter((h) => !targetSet.has(h)).reverse()
   const expected = new Set<string>()
-  for (const id of input.workspaces)
-    for (const hash of (await store.load(id)).lifecycle_receipt?.change_hashes ?? []) expected.add(hash)
+  for (const id of input.workspaces) {
+    for (const hash of (await store.load(id)).lifecycle_receipt?.change_hashes ?? []) {
+      if (!targetSet.has(hash)) expected.add(hash)
+    }
+  }
   if (!sameSet(candidates, [...expected])) return { status: "review_required" }
   if (!candidates.length) {
     if (!run.completed) await writeDurable(file, { ...run, completed: true, publication_violations: undefined })
     return { status: "promoted" }
   }
   const transfer = { cwd, view, target: run.lead }
-  const evaluateTriage = async (): Promise<
-    | { readonly approved: true }
-    | { readonly approved: false; readonly result: Extract<RunPromotionResult, { status: "review_required" }> }
-  > => {
-    const review = await client.triageReview({ cwd, view, into: run.lead })
-    if (promotionVerdict(review, { view, target_view: run.lead }, run.state, candidates) === "approved") {
-      return { approved: true }
-    }
+  const review = await client.triageReview({ cwd, view, into: run.lead })
+  if (promotionVerdict(review, { view, target_view: run.lead }, run.state, candidates) !== "approved") {
     return {
-      approved: false,
-      result: {
-        status: "review_required",
-        reason: "triage_blocked",
-        review,
-        ...triageBlocker(review),
-        triage: summarizeTriageReview(review),
-      },
+      status: "review_required",
+      reason: "triage_blocked",
+      review,
+      ...triageBlocker(review),
+      triage: summarizeTriageReview(review),
     }
   }
-  const initialTriage = await evaluateTriage()
-  if (!initialTriage.approved) return initialTriage.result
   if (!(await commands.exactInsertSupported({ cwd }))) return { status: "review_required" }
   const publication = await client.queryValidatePublication({ cwd: runCwd })
   if (!publication.conforms) {
@@ -119,11 +123,23 @@ export async function finishRunViewDetailed(
       report: publication,
     }
   }
+  const audit = await runPromotionAudit(client, {
+    cwd,
+    from: view,
+    to: run.lead,
+    audit: input.audit,
+  })
+  if (audit !== undefined && audit.summary.blocked) {
+    return {
+      status: "review_required",
+      reason: "audit_blocked",
+      auditSummary: audit.summary,
+      reviewReport: audit.report,
+    }
+  }
   await commands.insertPreview(transfer)
   await loadRunView(client, store, input.runId)
   if ((await lead())?.state !== target.state) return { status: "review_required" }
-  const finalTriage = await evaluateTriage()
-  if (!finalTriage.approved) return finalTriage.result
   const cleanRun = { ...run, publication_violations: undefined }
   await writeDurable(file, { ...cleanRun, settling: run.state })
   try {
@@ -137,7 +153,7 @@ export async function finishRunViewDetailed(
   await loadRunView(client, store, input.runId)
   if (await verified()) {
     await writeDurable(file, { ...cleanRun, settling: run.state, completed: true })
-    return { status: "promoted" }
+    return audit === undefined ? { status: "promoted" } : { status: "promoted", auditSummary: audit.summary }
   }
   return { status: "indeterminate" }
 }

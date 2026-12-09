@@ -1,14 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { execFile } from "node:child_process"
 import { mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { promisify } from "node:util"
 import { brokerPaths, type BrokerPaths } from "@oh-my-opencode/atomic-broker"
 import {
+  AtomicError,
   atomicEnvironment,
   createAtomicClient,
   type AtomicProbe,
   type AtomicSpawnRequest,
 } from "@oh-my-opencode/atomic-core"
+
+const execFileAsync = promisify(execFile)
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { checkAtomic } from "./atomic"
 import { atomicBrokerDetails } from "./atomic-broker"
@@ -591,5 +596,148 @@ describe("Atomic doctor", () => {
     expect(result.transportFallbackWarning).toContain("napi")
     expect(result.transportFallbackWarning).toContain("cli")
     expect(result.transportFallbackWarning).toContain("libatomic missing")
+  })
+
+  test("#given an untracked .atomicignore alongside .atomic in Git #when checkAtomic runs #then .atomicignore is never flagged as exposed metadata", async () => {
+    // given
+    const directory = await workspace()
+    await execFileAsync("git", ["init"], { cwd: directory })
+    await Bun.write(join(directory, ".atomicignore"), "*.log\n")
+    await Bun.write(join(directory, ".atomic", "config.toml"), "")
+    const client = createAtomicClient({
+      executable: join(directory, "atomic"),
+      version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+      environment: {},
+      spawn: async ({ args }) => {
+        if (args[0] === "status") {
+          return {
+            kind: "exited",
+            exitCode: 0,
+            stdout: JSON.stringify({
+              schema_version: 1,
+              repository_root: directory,
+              view: "dev",
+              state: "A".repeat(52),
+              clean: true,
+              needs_reindex: false,
+              stale_index_count: 0,
+              entries: [],
+            }),
+            stderr: "",
+          }
+        }
+        return { kind: "exited", exitCode: 1, stdout: "", stderr: "" }
+      },
+    })
+    const probe = async (): Promise<Extract<AtomicProbe, { kind: "ready" }>> => ({
+      kind: "ready",
+      client,
+      executable: client.executable,
+      version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+      compatibility: client.compatibility,
+      repositoryRoot: directory,
+      currentView: "dev",
+      identity: "present",
+      capabilities: { mutations: true, recording: true },
+      hookInstalledAgents: [],
+    })
+
+    // when
+    const result = await checkAtomic({ cwd: directory, policy: policy({}), probe })
+
+    // then
+    const metadataLine = result.details?.find((line) =>
+      line.startsWith("Atomic metadata untracked and unignored in Git:"),
+    )
+    expect(metadataLine).toBeDefined()
+    expect(metadataLine).toContain(".atomic/")
+    expect(metadataLine).not.toContain(".atomicignore")
+  })
+
+  test("#given span_migration_required from probe or status #when doctor runs #then atomic doctor migrate-spans recovery hint is surfaced", async () => {
+    // given
+    const directory = await workspace()
+    const spanError = new AtomicError("span_migration_required", {
+      operation: "status",
+      sideEffectsPossible: false,
+    })
+    const probeUnavailable = async (): Promise<AtomicProbe> => ({
+      kind: "unavailable",
+      error: spanError,
+    })
+    const statusClient = createAtomicClient({
+      executable: join(directory, "atomic"),
+      version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+      environment: {},
+      spawn: async ({ args }) => {
+        if (args[0] === "status") {
+          return {
+            kind: "exited",
+            exitCode: 1,
+            stdout: "",
+            stderr: "Error: legacy v2 spans require migration; run atomic doctor migrate-spans",
+          }
+        }
+        return { kind: "exited", exitCode: 1, stdout: "", stderr: "" }
+      },
+    })
+    const readyProbe = async (): Promise<Extract<AtomicProbe, { kind: "ready" }>> => ({
+      kind: "ready",
+      client: statusClient,
+      executable: statusClient.executable,
+      version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+      compatibility: statusClient.compatibility,
+      repositoryRoot: directory,
+      currentView: "dev",
+      identity: "present",
+      capabilities: { mutations: true, recording: true },
+      hookInstalledAgents: [],
+    })
+
+    // when
+    const fromProbe = await checkAtomic({ cwd: directory, policy: policy({}), probe: probeUnavailable })
+    const fromStatus = await checkAtomic({ cwd: directory, policy: policy({}), probe: readyProbe })
+    const fromCodexStatus = await checkCodexAtomic({
+      cwd: directory,
+      policy: policy({ recording: { enabled: false } }),
+      probe: readyProbe,
+    })
+
+    // then
+    expect(fromProbe.issues.find((i) => i.title === "span_migration_required")?.description).toContain(
+      "atomic doctor migrate-spans",
+    )
+    expect(fromProbe.details?.some((d) => d.includes("atomic doctor migrate-spans"))).toBe(true)
+    expect(fromStatus.issues.find((i) => i.title === "span_migration_required")?.description).toContain(
+      "atomic doctor migrate-spans",
+    )
+    expect(fromStatus.details?.some((d) => d.includes("atomic doctor migrate-spans"))).toBe(true)
+    expect(fromCodexStatus.issues.find((i) => i.title === "span_migration_required")?.description).toContain(
+      "atomic doctor migrate-spans",
+    )
+    expect(fromCodexStatus.details?.some((d) => d.includes("atomic doctor migrate-spans"))).toBe(true)
+  })
+
+  test("#given an Atomic v0.23.0 client with supportsCapability #when atomicCapabilityDetails runs #then review and span migration capabilities are reported", async () => {
+    // given
+    const client = {
+      capabilityTable: async () =>
+        [
+          ["review", true],
+          ["doctor_migrate_spans", true],
+        ] as const,
+      supportsCapability: async (name: string) => name === "review_from_to" || name === "review_publish",
+    }
+
+    // when
+    const details = await atomicCapabilityDetails(client, AbortSignal.timeout(1000))
+
+    // then
+    expect(details).toEqual([
+      "Capability review: true",
+      "Capability doctor_migrate_spans: true",
+      "Capability review_from_to: true",
+      "Capability review_publish: true",
+    ])
   })
 })

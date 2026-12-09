@@ -196,12 +196,12 @@ describe("runAtomicGitBridge", () => {
     expect(atomicArgv(requests)).toEqual([["--version"]])
   })
 
-  test("#given a degraded Atomic 0.23.0 binary #when importing with confirmation #then capability probe runs and import succeeds", async () => {
+  test("#given a degraded Atomic 0.24.0 binary #when importing with confirmation #then capability probe runs and import succeeds", async () => {
     // given
     const fixture = layout()
     const { spawn, requests } = createReplaySpawn((request: AtomicSpawnRequest) => {
       const argv = request.args.join(" ")
-      if (argv === "--version") return exited("atomic 0.23.0\n")
+      if (argv === "--version") return exited("atomic 0.24.0\n")
       if (argv === "git import --help")
         return exited("usage: atomic git import [OPTIONS]\n  --branch <B>\n  --dry-run\n")
       if (argv.endsWith("--dry-run")) return exited(readFixture("git-import-preview.txt"))

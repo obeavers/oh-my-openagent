@@ -1,0 +1,4100 @@
+{
+  "schema_version": 5,
+  "purpose": "local_view_comparison_review",
+  "independent_approval": false,
+  "selection": {
+    "kind": "view_comparison",
+    "value": "feature-draft -> dev",
+    "reason": "From is the proposed source view; To is the insertion destination. Measurements compare target-before with source-after, using both complete recorded corpora."
+  },
+  "source": {
+    "after_view": "feature-draft",
+    "atomic_directory": "/workspace/repo/.atomic",
+    "before_view": "dev",
+    "from_state": "54YLWUJHDRVNVP44EK465VI5RM464HOGP5ULK4DF4R33SCCDC26A",
+    "from_view": "feature-draft",
+    "parent_view": "dev",
+    "project_identity": {
+      "created_at": "2026-12-08T23:14:31.207490+00:00",
+      "hash": "GI2MGFLQ6XSPKUYVAPRUUBI6GS45SN7ZFVISVS2CUBYSQJXBUO5Q",
+      "mint_reason": "created",
+      "object": [
+        123,
+        34,
+        64,
+        99,
+        111,
+        110,
+        116,
+        101,
+        120,
+        116,
+        34,
+        58,
+        123,
+        34,
+        97,
+        116,
+        111,
+        109,
+        105,
+        99,
+        34,
+        58,
+        34,
+        104,
+        116,
+        116,
+        112,
+        115,
+        58,
+        47,
+        47,
+        97,
+        116,
+        111,
+        109,
+        105,
+        99,
+        46,
+        100,
+        101,
+        118,
+        47,
+        110,
+        115,
+        47,
+        119,
+        111,
+        114,
+        107,
+        102,
+        108,
+        111,
+        119,
+        35,
+        34,
+        44,
+        34,
+        100,
+        99,
+        116,
+        101,
+        114,
+        109,
+        115,
+        34,
+        58,
+        34,
+        104,
+        116,
+        116,
+        112,
+        58,
+        47,
+        47,
+        112,
+        117,
+        114,
+        108,
+        46,
+        111,
+        114,
+        103,
+        47,
+        100,
+        99,
+        47,
+        116,
+        101,
+        114,
+        109,
+        115,
+        47,
+        34,
+        125,
+        44,
+        34,
+        64,
+        116,
+        121,
+        112,
+        101,
+        34,
+        58,
+        34,
+        97,
+        116,
+        111,
+        109,
+        105,
+        99,
+        58,
+        80,
+        114,
+        111,
+        106,
+        101,
+        99,
+        116,
+        73,
+        100,
+        101,
+        110,
+        116,
+        105,
+        116,
+        121,
+        34,
+        44,
+        34,
+        97,
+        116,
+        111,
+        109,
+        105,
+        99,
+        58,
+        112,
+        114,
+        111,
+        106,
+        101,
+        99,
+        116,
+        73,
+        100,
+        34,
+        58,
+        34,
+        68,
+        51,
+        66,
+        68,
+        55,
+        51,
+        68,
+        88,
+        67,
+        83,
+        81,
+        74,
+        81,
+        50,
+        84,
+        67,
+        50,
+        75,
+        77,
+        77,
+        53,
+        89,
+        51,
+        55,
+        66,
+        68,
+        87,
+        53,
+        90,
+        80,
+        70,
+        71,
+        78,
+        51,
+        86,
+        90,
+        74,
+        77,
+        73,
+        90,
+        72,
+        67,
+        84,
+        78,
+        74,
+        84,
+        85,
+        80,
+        55,
+        75,
+        54,
+        81,
+        34,
+        44,
+        34,
+        97,
+        116,
+        111,
+        109,
+        105,
+        99,
+        58,
+        115,
+        99,
+        104,
+        101,
+        109,
+        97,
+        86,
+        101,
+        114,
+        115,
+        105,
+        111,
+        110,
+        34,
+        58,
+        49,
+        44,
+        34,
+        100,
+        99,
+        116,
+        101,
+        114,
+        109,
+        115,
+        58,
+        99,
+        114,
+        101,
+        97,
+        116,
+        101,
+        100,
+        34,
+        58,
+        34,
+        50,
+        48,
+        50,
+        54,
+        45,
+        49,
+        50,
+        45,
+        48,
+        56,
+        84,
+        50,
+        51,
+        58,
+        49,
+        52,
+        58,
+        51,
+        49,
+        46,
+        50,
+        48,
+        55,
+        52,
+        57,
+        48,
+        43,
+        48,
+        48,
+        58,
+        48,
+        48,
+        34,
+        125
+      ],
+      "previous": null
+    },
+    "repository_root": "/workspace/repo",
+    "to_state": "EE2K7HZOJOCF2YYART5GO64XWPBRP7JPLD7NCAEQRZJQKMPRT66A",
+    "to_view": "dev",
+    "view": "feature-draft",
+    "view_change_count": 1,
+    "view_scope": "draft",
+    "view_state": "54YLWUJHDRVNVP44EK465VI5RM464HOGP5ULK4DF4R33SCCDC26A",
+    "working_copy_status": "not_scanned",
+    "working_copy_view": "feature-draft"
+  },
+  "selected_roots": [],
+  "dependency_closure": [
+    "DW5GKMRWCDO6TBP7APGI3YYRWURA3WGAOYTMHYNQHGERWWAY6JKQ",
+    "P7IQC5KMLOMRVT2W4B4733OUTCMZWNOQHJ5RSTOUMPJBKGIRLC7Q",
+    "TEPLYY6ZGV4SMOFOGDSOXDTOYTGWV44RC4AQ4U5O2LHZVYZO7BYQ",
+    "X7OSAGYZ53V76G2T4TIT7XIVPPFTYXENWZACSZNNNCIQRLIKDXFQ"
+  ],
+  "dependency_only": [
+    "DW5GKMRWCDO6TBP7APGI3YYRWURA3WGAOYTMHYNQHGERWWAY6JKQ",
+    "P7IQC5KMLOMRVT2W4B4733OUTCMZWNOQHJ5RSTOUMPJBKGIRLC7Q",
+    "TEPLYY6ZGV4SMOFOGDSOXDTOYTGWV44RC4AQ4U5O2LHZVYZO7BYQ",
+    "X7OSAGYZ53V76G2T4TIT7XIVPPFTYXENWZACSZNNNCIQRLIKDXFQ"
+  ],
+  "dependency_references": [
+    {
+      "hash": "DW5GKMRWCDO6TBP7APGI3YYRWURA3WGAOYTMHYNQHGERWWAY6JKQ",
+      "direct": false,
+      "on_current_view": true,
+      "summary": "initial commit",
+      "dependencies": []
+    },
+    {
+      "hash": "P7IQC5KMLOMRVT2W4B4733OUTCMZWNOQHJ5RSTOUMPJBKGIRLC7Q",
+      "direct": false,
+      "on_current_view": true,
+      "summary": "Initialize repository",
+      "dependencies": []
+    },
+    {
+      "hash": "TEPLYY6ZGV4SMOFOGDSOXDTOYTGWV44RC4AQ4U5O2LHZVYZO7BYQ",
+      "direct": false,
+      "on_current_view": true,
+      "summary": "handle empty name",
+      "dependencies": [
+        "DW5GKMRWCDO6TBP7APGI3YYRWURA3WGAOYTMHYNQHGERWWAY6JKQ"
+      ]
+    },
+    {
+      "hash": "X7OSAGYZ53V76G2T4TIT7XIVPPFTYXENWZACSZNNNCIQRLIKDXFQ",
+      "direct": false,
+      "on_current_view": true,
+      "summary": "Initialize vault",
+      "dependencies": []
+    }
+  ],
+  "changes": [],
+  "view_comparison": {
+    "source_ref": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+    "from": {
+      "view": "feature-draft",
+      "state": "54YLWUJHDRVNVP44EK465VI5RM464HOGP5ULK4DF4R33SCCDC26A",
+      "membership_hash": "5BU2OG2DL3B76WHSVM3VBKF6A57Z74VMG5C7NMGPX26AS4K7PZYA",
+      "source_ref": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA"
+    },
+    "to": {
+      "view": "dev",
+      "state": "EE2K7HZOJOCF2YYART5GO64XWPBRP7JPLD7NCAEQRZJQKMPRT66A",
+      "membership_hash": "XRDX7LRCTGHEK7GXDGDBNTWY7DVCV3VL2THQGIRWXUMFLJCHLX4Q",
+      "source_ref": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q"
+    },
+    "before": {
+      "view": "dev",
+      "state": "EE2K7HZOJOCF2YYART5GO64XWPBRP7JPLD7NCAEQRZJQKMPRT66A",
+      "membership_hash": "XRDX7LRCTGHEK7GXDGDBNTWY7DVCV3VL2THQGIRWXUMFLJCHLX4Q",
+      "source_ref": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q"
+    },
+    "after": {
+      "view": "feature-draft",
+      "state": "54YLWUJHDRVNVP44EK465VI5RM464HOGP5ULK4DF4R33SCCDC26A",
+      "membership_hash": "5BU2OG2DL3B76WHSVM3VBKF6A57Z74VMG5C7NMGPX26AS4K7PZYA",
+      "source_ref": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA"
+    },
+    "files": [
+      {
+        "source_ref": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+        "path": ".atomicignore",
+        "before_path": ".atomicignore",
+        "after_path": ".atomicignore",
+        "before_inode": "1",
+        "after_inode": "1",
+        "before_hash": null,
+        "after_hash": null,
+        "status": "unavailable",
+        "content_status": "unavailable",
+        "analysis": {
+          "schema": "atomic.review-analysis.v1",
+          "analyzer": "atomic-audit",
+          "analyzer_version": "0.23.0;rules=2",
+          "checks": [
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": ".atomicignore",
+              "rule": "structural.syntax",
+              "status": "skipped",
+              "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": ".atomicignore",
+              "rule": "anti-slop.rust-placeholder",
+              "status": "skipped",
+              "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": ".atomicignore",
+              "rule": "anti-slop.empty-catch",
+              "status": "skipped",
+              "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": ".atomicignore",
+              "rule": "anti-slop.failure-masking",
+              "status": "skipped",
+              "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": ".atomicignore",
+              "rule": "anti-slop.duplicated-behavior",
+              "status": "skipped",
+              "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": ".atomicignore",
+              "rule": "anti-slop.unnecessary-machinery",
+              "status": "skipped",
+              "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": ".atomicignore",
+              "rule": "anti-slop.manageability",
+              "status": "skipped",
+              "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": ".atomicignore",
+              "rule": "anti-slop.async-resource-safety",
+              "status": "skipped",
+              "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": ".atomicignore",
+              "rule": "anti-slop.weak-verification",
+              "status": "skipped",
+              "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": ".atomicignore",
+              "rule": "anti-slop.unsafe-shortcuts",
+              "status": "skipped",
+              "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": ".atomicignore",
+              "rule": "structural.syntax",
+              "status": "skipped",
+              "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": ".atomicignore",
+              "rule": "anti-slop.rust-placeholder",
+              "status": "skipped",
+              "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": ".atomicignore",
+              "rule": "anti-slop.empty-catch",
+              "status": "skipped",
+              "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": ".atomicignore",
+              "rule": "anti-slop.failure-masking",
+              "status": "skipped",
+              "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": ".atomicignore",
+              "rule": "anti-slop.duplicated-behavior",
+              "status": "skipped",
+              "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": ".atomicignore",
+              "rule": "anti-slop.unnecessary-machinery",
+              "status": "skipped",
+              "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": ".atomicignore",
+              "rule": "anti-slop.manageability",
+              "status": "skipped",
+              "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": ".atomicignore",
+              "rule": "anti-slop.async-resource-safety",
+              "status": "skipped",
+              "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": ".atomicignore",
+              "rule": "anti-slop.weak-verification",
+              "status": "skipped",
+              "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": ".atomicignore",
+              "rule": "anti-slop.unsafe-shortcuts",
+              "status": "skipped",
+              "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed"
+            }
+          ],
+          "findings": [],
+          "metrics": [
+            {
+              "observation": {
+                "metric": "method_length",
+                "subject": ".atomicignore#<Function>",
+                "before": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                },
+                "after": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                }
+              },
+              "path": ".atomicignore",
+              "scope": "function",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "class_length",
+                "subject": ".atomicignore#<Class>",
+                "before": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                },
+                "after": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                }
+              },
+              "path": ".atomicignore",
+              "scope": "class",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "method_count",
+                "subject": ".atomicignore#<Class>",
+                "before": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                },
+                "after": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                }
+              },
+              "path": ".atomicignore",
+              "scope": "class",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "parameter_count",
+                "subject": ".atomicignore#<Function>",
+                "before": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                },
+                "after": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                }
+              },
+              "path": ".atomicignore",
+              "scope": "function",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "nesting_depth",
+                "subject": ".atomicignore#<Function>",
+                "before": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                },
+                "after": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                }
+              },
+              "path": ".atomicignore",
+              "scope": "function",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "cyclomatic_complexity",
+                "subject": ".atomicignore#<Function>",
+                "before": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                },
+                "after": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                }
+              },
+              "path": ".atomicignore",
+              "scope": "function",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "class_complexity",
+                "subject": ".atomicignore#<Class>",
+                "before": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                },
+                "after": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                }
+              },
+              "path": ".atomicignore",
+              "scope": "class",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "dependency_fan_out",
+                "subject": ".atomicignore#<Module>",
+                "before": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                },
+                "after": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                }
+              },
+              "path": ".atomicignore",
+              "scope": "module",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "public_surface",
+                "subject": ".atomicignore#<Module>",
+                "before": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                },
+                "after": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                }
+              },
+              "path": ".atomicignore",
+              "scope": "module",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "duplicated_tokens",
+                "subject": ".atomicignore#<Change>",
+                "before": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                },
+                "after": {
+                  "status": "unavailable",
+                  "reason": "Unsupported language; no structural or anti-slop rules executed"
+                }
+              },
+              "path": ".atomicignore",
+              "scope": "change",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Exact same-language tokens in 2 supplied comparison files; minimum 32 tokens; counts only changed token positions, without overlapping-position double counts; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            }
+          ],
+          "metric_comparison_scope": [
+            ".atomicignore"
+          ]
+        },
+        "finding_states": {}
+      },
+      {
+        "source_ref": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:Y6LAYDRCLA4TU74X272BVK6HZJ54GDYTGKNEB2L2TMK6IWWAPVOQ",
+        "path": ".vault/memory/MEMORY.md",
+        "before_path": ".vault/memory/MEMORY.md",
+        "after_path": ".vault/memory/MEMORY.md",
+        "before_inode": "2",
+        "after_inode": "2",
+        "before_hash": null,
+        "after_hash": null,
+        "status": "unavailable",
+        "content_status": "unavailable",
+        "analysis": {
+          "schema": "atomic.review-analysis.v1",
+          "analyzer": "atomic-audit",
+          "analyzer_version": "0.23.0;rules=2",
+          "checks": [],
+          "findings": [],
+          "metric_comparison_scope": [
+            ".vault/memory/MEMORY.md"
+          ],
+          "excluded_metadata_paths": [
+            ".vault/memory/MEMORY.md"
+          ]
+        },
+        "finding_states": {}
+      },
+      {
+        "source_ref": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:SF6RLBV3QEOMGQGKPT6YRTWPOH2DE3WK2X35NEFUWG5T5D45HVJA",
+        "path": ".vault/prompts/system_prompt.md",
+        "before_path": ".vault/prompts/system_prompt.md",
+        "after_path": ".vault/prompts/system_prompt.md",
+        "before_inode": "3",
+        "after_inode": "3",
+        "before_hash": null,
+        "after_hash": null,
+        "status": "unavailable",
+        "content_status": "unavailable",
+        "analysis": {
+          "schema": "atomic.review-analysis.v1",
+          "analyzer": "atomic-audit",
+          "analyzer_version": "0.23.0;rules=2",
+          "checks": [],
+          "findings": [],
+          "metric_comparison_scope": [
+            ".vault/prompts/system_prompt.md"
+          ],
+          "excluded_metadata_paths": [
+            ".vault/prompts/system_prompt.md"
+          ]
+        },
+        "finding_states": {}
+      },
+      {
+        "source_ref": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:6ODHFT7RKRGA2YKRRY6WML5UTVNWWNFGESP256ME4ZSC6IDO23HA",
+        "path": ".vault/skills/atomic-vault.md",
+        "before_path": ".vault/skills/atomic-vault.md",
+        "after_path": ".vault/skills/atomic-vault.md",
+        "before_inode": "5",
+        "after_inode": "5",
+        "before_hash": null,
+        "after_hash": null,
+        "status": "unavailable",
+        "content_status": "unavailable",
+        "analysis": {
+          "schema": "atomic.review-analysis.v1",
+          "analyzer": "atomic-audit",
+          "analyzer_version": "0.23.0;rules=2",
+          "checks": [],
+          "findings": [],
+          "metric_comparison_scope": [
+            ".vault/skills/atomic-vault.md"
+          ],
+          "excluded_metadata_paths": [
+            ".vault/skills/atomic-vault.md"
+          ]
+        },
+        "finding_states": {}
+      },
+      {
+        "source_ref": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:5O6SYWATSYX56ETSRFIR5VGW5QBNYQMW5ND2BV7HAP32SFAXXKUA",
+        "path": ".vault/skills/code-intelligence.md",
+        "before_path": ".vault/skills/code-intelligence.md",
+        "after_path": ".vault/skills/code-intelligence.md",
+        "before_inode": "4",
+        "after_inode": "4",
+        "before_hash": null,
+        "after_hash": null,
+        "status": "unavailable",
+        "content_status": "unavailable",
+        "analysis": {
+          "schema": "atomic.review-analysis.v1",
+          "analyzer": "atomic-audit",
+          "analyzer_version": "0.23.0;rules=2",
+          "checks": [],
+          "findings": [],
+          "metric_comparison_scope": [
+            ".vault/skills/code-intelligence.md"
+          ],
+          "excluded_metadata_paths": [
+            ".vault/skills/code-intelligence.md"
+          ]
+        },
+        "finding_states": {}
+      },
+      {
+        "source_ref": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+        "path": "app.ts",
+        "before_path": "app.ts",
+        "after_path": "app.ts",
+        "before_inode": "10",
+        "after_inode": "10",
+        "before_hash": "DX2O62AJKXKTNTFZ34JPIQQQ5VHCDFG7NP3GAGBNLUC64FRNCS5A",
+        "after_hash": "PO32GI6FIP7E57VULYKOLWU3QGTXHZYXJG2PVLZPGKB625BUK7CQ",
+        "status": "modified",
+        "content_status": "modified",
+        "analysis": {
+          "schema": "atomic.review-analysis.v1",
+          "analyzer": "atomic-audit",
+          "analyzer_version": "0.23.0;rules=2",
+          "checks": [
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": "app.ts",
+              "rule": "structural.syntax",
+              "status": "completed",
+              "detail": "Before view dev: Registered-language syntax error/missing nodes"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": "app.ts",
+              "rule": "anti-slop.rust-placeholder",
+              "status": "skipped",
+              "detail": "Before view dev: Rule not implemented for this language"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": "app.ts",
+              "rule": "anti-slop.empty-catch",
+              "status": "completed",
+              "detail": "Before view dev: TypeScript/TSX catch bodies without behavior or comments"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": "app.ts",
+              "rule": "anti-slop.failure-masking",
+              "status": "completed",
+              "detail": "Before view dev: Rust Err-pattern branches returning Ok; TypeScript/TSX catch returning true"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": "app.ts",
+              "rule": "anti-slop.duplicated-behavior",
+              "status": "completed",
+              "detail": "Before view dev: Rust/TypeScript/TSX identical nonempty if/else token bodies, excluding Rust if-let bindings"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": "app.ts",
+              "rule": "anti-slop.unnecessary-machinery",
+              "status": "skipped",
+              "detail": "Before view dev: Rule not implemented for this language"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": "app.ts",
+              "rule": "anti-slop.manageability",
+              "status": "completed",
+              "detail": "Before view dev: Unique named bodies with >=100 code lines AND complexity >=15 or nesting >=4; existing concerns need >=3 additional decisions or a new nesting level"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": "app.ts",
+              "rule": "anti-slop.async-resource-safety",
+              "status": "completed",
+              "detail": "Before view dev: Rust same-block known synchronous guards across await; TypeScript/TSX unshadowed async Promise executors"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": "app.ts",
+              "rule": "anti-slop.weak-verification",
+              "status": "skipped",
+              "detail": "Before view dev: Rule not implemented for this language"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+              "path": "app.ts",
+              "rule": "anti-slop.unsafe-shortcuts",
+              "status": "skipped",
+              "detail": "Before view dev: Rule not implemented for this language"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": "app.ts",
+              "rule": "structural.syntax",
+              "status": "completed",
+              "detail": "After view feature-draft: Registered-language syntax error/missing nodes"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": "app.ts",
+              "rule": "anti-slop.rust-placeholder",
+              "status": "skipped",
+              "detail": "After view feature-draft: Rule not implemented for this language"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": "app.ts",
+              "rule": "anti-slop.empty-catch",
+              "status": "completed",
+              "detail": "After view feature-draft: TypeScript/TSX catch bodies without behavior or comments"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": "app.ts",
+              "rule": "anti-slop.failure-masking",
+              "status": "completed",
+              "detail": "After view feature-draft: Rust Err-pattern branches returning Ok; TypeScript/TSX catch returning true"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": "app.ts",
+              "rule": "anti-slop.duplicated-behavior",
+              "status": "completed",
+              "detail": "After view feature-draft: Rust/TypeScript/TSX identical nonempty if/else token bodies, excluding Rust if-let bindings"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": "app.ts",
+              "rule": "anti-slop.unnecessary-machinery",
+              "status": "skipped",
+              "detail": "After view feature-draft: Rule not implemented for this language"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": "app.ts",
+              "rule": "anti-slop.manageability",
+              "status": "completed",
+              "detail": "After view feature-draft: Unique named bodies with >=100 code lines AND complexity >=15 or nesting >=4; existing concerns need >=3 additional decisions or a new nesting level"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": "app.ts",
+              "rule": "anti-slop.async-resource-safety",
+              "status": "completed",
+              "detail": "After view feature-draft: Rust same-block known synchronous guards across await; TypeScript/TSX unshadowed async Promise executors"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": "app.ts",
+              "rule": "anti-slop.weak-verification",
+              "status": "skipped",
+              "detail": "After view feature-draft: Rule not implemented for this language"
+            },
+            {
+              "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+              "path": "app.ts",
+              "rule": "anti-slop.unsafe-shortcuts",
+              "status": "skipped",
+              "detail": "After view feature-draft: Rule not implemented for this language"
+            }
+          ],
+          "findings": [
+            {
+              "analyzer": "atomic-audit",
+              "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+              "summary": "Empty catch may silently discard a failure",
+              "locations": [
+                {
+                  "path": "app.ts",
+                  "side": "after",
+                  "start_line": 5,
+                  "end_line": 5
+                }
+              ],
+              "requirement_or_rule": {
+                "id": "anti-slop.empty-catch",
+                "explanation": "Does a TypeScript/TSX handler discard a failure without behavior or explanation?"
+              },
+              "evidence": [
+                {
+                  "kind": "source",
+                  "reference": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA:app.ts:5-5",
+                  "observation": "AST node excerpt for anti-slop.empty-catch: catch (e) {}"
+                },
+                {
+                  "kind": "source",
+                  "reference": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA:app.ts:5-5",
+                  "observation": "Empty catch may silently discard a failure"
+                },
+                {
+                  "kind": "reference",
+                  "reference": "urn:atomic:audit-observation:A3XTWC4ESYA2OXDKKJ6X6P4OBEK6BVAOM7B4RH2EMR66UAU23V4A",
+                  "observation": "Fingerprint of the exact locally inspected AST node bytes, before display clipping; not an authored change identity."
+                }
+              ],
+              "introduced_by_change": {
+                "status": "unknown",
+                "rationale": "Local comparison of two recorded view states; this is not attribution to an authored change"
+              },
+              "severity": "medium",
+              "confidence": "medium",
+              "proposed_correction": "Handle or propagate the failure, or document why ignoring it is correct for this requirement"
+            }
+          ],
+          "metrics": [
+            {
+              "observation": {
+                "metric": "method_length",
+                "subject": "app.ts#function:greet:1",
+                "before": {
+                  "status": "measured",
+                  "value": 3
+                },
+                "after": {
+                  "status": "measured",
+                  "value": 6
+                }
+              },
+              "path": "app.ts",
+              "scope": "function",
+              "before_location": {
+                "start_line": 1,
+                "end_line": 3
+              },
+              "after_location": {
+                "start_line": 1,
+                "end_line": 6
+              },
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": 3
+            },
+            {
+              "observation": {
+                "metric": "class_length",
+                "subject": "app.ts#<Class>",
+                "before": {
+                  "status": "not_applicable",
+                  "reason": "No applicable declarations in this file"
+                },
+                "after": {
+                  "status": "not_applicable",
+                  "reason": "No applicable declarations in this file"
+                }
+              },
+              "path": "app.ts",
+              "scope": "class",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "method_count",
+                "subject": "app.ts#<Class>",
+                "before": {
+                  "status": "not_applicable",
+                  "reason": "No applicable declarations in this file"
+                },
+                "after": {
+                  "status": "not_applicable",
+                  "reason": "No applicable declarations in this file"
+                }
+              },
+              "path": "app.ts",
+              "scope": "class",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "parameter_count",
+                "subject": "app.ts#function:greet:1",
+                "before": {
+                  "status": "measured",
+                  "value": 1
+                },
+                "after": {
+                  "status": "measured",
+                  "value": 1
+                }
+              },
+              "path": "app.ts",
+              "scope": "function",
+              "before_location": {
+                "start_line": 1,
+                "end_line": 3
+              },
+              "after_location": {
+                "start_line": 1,
+                "end_line": 6
+              },
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": 0
+            },
+            {
+              "observation": {
+                "metric": "nesting_depth",
+                "subject": "app.ts#function:greet:1",
+                "before": {
+                  "status": "measured",
+                  "value": 0
+                },
+                "after": {
+                  "status": "measured",
+                  "value": 1
+                }
+              },
+              "path": "app.ts",
+              "scope": "function",
+              "before_location": {
+                "start_line": 1,
+                "end_line": 3
+              },
+              "after_location": {
+                "start_line": 1,
+                "end_line": 6
+              },
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": 1
+            },
+            {
+              "observation": {
+                "metric": "cyclomatic_complexity",
+                "subject": "app.ts#function:greet:1",
+                "before": {
+                  "status": "measured",
+                  "value": 1
+                },
+                "after": {
+                  "status": "measured",
+                  "value": 3
+                }
+              },
+              "path": "app.ts",
+              "scope": "function",
+              "before_location": {
+                "start_line": 1,
+                "end_line": 3
+              },
+              "after_location": {
+                "start_line": 1,
+                "end_line": 6
+              },
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": 2
+            },
+            {
+              "observation": {
+                "metric": "class_complexity",
+                "subject": "app.ts#<Class>",
+                "before": {
+                  "status": "not_applicable",
+                  "reason": "No applicable declarations in this file"
+                },
+                "after": {
+                  "status": "not_applicable",
+                  "reason": "No applicable declarations in this file"
+                }
+              },
+              "path": "app.ts",
+              "scope": "class",
+              "before_location": null,
+              "after_location": null,
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": null
+            },
+            {
+              "observation": {
+                "metric": "dependency_fan_out",
+                "subject": "app.ts",
+                "before": {
+                  "status": "measured",
+                  "value": 0
+                },
+                "after": {
+                  "status": "measured",
+                  "value": 0
+                }
+              },
+              "path": "app.ts",
+              "scope": "module",
+              "before_location": {
+                "start_line": 1,
+                "end_line": 3
+              },
+              "after_location": {
+                "start_line": 1,
+                "end_line": 6
+              },
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": 0
+            },
+            {
+              "observation": {
+                "metric": "public_surface",
+                "subject": "app.ts",
+                "before": {
+                  "status": "measured",
+                  "value": 1
+                },
+                "after": {
+                  "status": "measured",
+                  "value": 1
+                }
+              },
+              "path": "app.ts",
+              "scope": "module",
+              "before_location": {
+                "start_line": 1,
+                "end_line": 3
+              },
+              "after_location": {
+                "start_line": 1,
+                "end_line": 6
+              },
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": 0
+            },
+            {
+              "observation": {
+                "metric": "duplicated_tokens",
+                "subject": "app.ts",
+                "before": {
+                  "status": "measured",
+                  "value": 0
+                },
+                "after": {
+                  "status": "measured",
+                  "value": 0
+                }
+              },
+              "path": "app.ts",
+              "scope": "change",
+              "before_location": {
+                "start_line": 1,
+                "end_line": 3
+              },
+              "after_location": {
+                "start_line": 1,
+                "end_line": 6
+              },
+              "convention": "atomic.metrics.syntax.v1",
+              "detail": "Exact same-language tokens in 2 supplied comparison files; minimum 32 tokens; counts only changed token positions, without overlapping-position double counts; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+              "delta": 0
+            }
+          ],
+          "metric_comparison_scope": [
+            "app.ts"
+          ]
+        },
+        "finding_states": {
+          "finding:3R7MRUJKBQXYKBRCQJY3R4LADXGGBHVCHXGPOBRPXDVLWYDUNW2Q": {
+            "status": "new",
+            "before": [],
+            "after": [
+              {
+                "path": "app.ts",
+                "side": "after",
+                "start_line": 5,
+                "end_line": 5
+              }
+            ],
+            "rationale": "Additional local rule observation relative to a successfully checked before side or a proven absent file; not a whole-program defect verdict."
+          }
+        }
+      }
+    ],
+    "diagnostics": [
+      "Before (target) dev: .atomicignore (after): Unsupported language; no structural or anti-slop rules executed",
+      "After (source) feature-draft: .atomicignore (after): Unsupported language; no structural or anti-slop rules executed"
+    ],
+    "conformance": {
+      "scope": {
+        "view": "feature-draft",
+        "current_inventory_hash": "NZDN2EG67SNVNQU2N3CWWUEMEH2UYCAZEGKOJXZFX43PBSODYJ4Q"
+      },
+      "intents": [],
+      "changes": [
+        {
+          "hash": "TEPLYY6ZGV4SMOFOGDSOXDTOYTGWV44RC4AQ4U5O2LHZVYZO7BYQ",
+          "direction": "added_to_after",
+          "paths": [
+            "app.ts"
+          ],
+          "intent_context": {
+            "associated_intents": [],
+            "plan_id": null,
+            "plans": [],
+            "status": "missing",
+            "warnings": []
+          }
+        }
+      ],
+      "criteria": [],
+      "diagnostics": [
+        "TEPLYY6ZGV4SMOFOGDSOXDTOYTGWV44RC4AQ4U5O2LHZVYZO7BYQ (added_to_after): missing governing intent; file overlap is not a declaration"
+      ],
+      "approved_reviews": {},
+      "current_sources": {}
+    }
+  },
+  "turns": [],
+  "pending_work_outside_selection": [],
+  "intents": [],
+  "warnings": [
+    "Local review source feature-draft -> target dev; measurements BEFORE dev -> AFTER feature-draft. No view switch, working-copy bytes, model or network calls.",
+    "Audit lifecycles compare local rule/AST observations within recorded file identities and qualified metric owners. Changed/unknown observations are not fabricated resolutions or proof of behavioral equivalence.",
+    "Each side uses the same explicit semantic/metric bounds as --view. Unsupported, unavailable and over-budget data stay unknown, not absent or zero.",
+    "Metric comparisons use the complete supplied corpus on each side. Renames are based on canonical recorded inode identity, never filename/content similarity.",
+    "Conformance includes actual membership-delta governance and recorded criteria where available; current vault fallback is labelled context, never historical approval. Blast radius uses the shared named-view semantic selector, direct-call contracts and local risk model; compiler/type/runtime behavior is not proven."
+  ],
+  "graph": {
+    "schema": "atomic.review-graph.v1",
+    "scope": {
+      "project": "urn:atomic:project:D3BD73DXCSQJQ2TC2KMM5Y37BDW5ZPFGN3VZJMIZHCTNJTUP7K6Q",
+      "view": "feature-draft",
+      "view_state": "54YLWUJHDRVNVP44EK465VI5RM464HOGP5ULK4DF4R33SCCDC26A",
+      "selected_roots": [],
+      "dependency_closure": [
+        "DW5GKMRWCDO6TBP7APGI3YYRWURA3WGAOYTMHYNQHGERWWAY6JKQ",
+        "P7IQC5KMLOMRVT2W4B4733OUTCMZWNOQHJ5RSTOUMPJBKGIRLC7Q",
+        "TEPLYY6ZGV4SMOFOGDSOXDTOYTGWV44RC4AQ4U5O2LHZVYZO7BYQ",
+        "X7OSAGYZ53V76G2T4TIT7XIVPPFTYXENWZACSZNNNCIQRLIKDXFQ"
+      ],
+      "source_membership_hash": "5BU2OG2DL3B76WHSVM3VBKF6A57Z74VMG5C7NMGPX26AS4K7PZYA",
+      "intent_sources": {}
+    },
+    "passes": [
+      {
+        "pass": "anti_slop",
+        "status": "partial",
+        "detail": "Local audit observations from both recorded view states, classified as new/existing/resolved/changed/unknown with explicit source coverage. These are not authored-change or behavioral-proof claims."
+      },
+      {
+        "pass": "intent_conformance",
+        "status": "blocked",
+        "detail": "Intents explicitly assigned to the From/source view and their acceptance criteria are included independently of recorded change-plan links. Actual membership-delta governance remains separate context. Recorded definitions are preferred; current-vault fallback is labelled context only. Scope, author claims and file overlap do not establish an independent acceptance verdict."
+      },
+      {
+        "pass": "blast_radius_risk",
+        "status": "partial",
+        "detail": "Shared semantic analysis of the pinned From/To states: changed functions, before/after bound callers, direct-call contracts and local risk estimate. Source-selection gaps are explicit; compiler/type/runtime behavior is not proven."
+      }
+    ],
+    "findings": [
+      {
+        "number": 1,
+        "id": "finding:3R7MRUJKBQXYKBRCQJY3R4LADXGGBHVCHXGPOBRPXDVLWYDUNW2Q",
+        "passes": [
+          "anti_slop"
+        ],
+        "finding": {
+          "analyzer": "atomic-audit",
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "summary": "Empty catch may silently discard a failure",
+          "locations": [
+            {
+              "path": "app.ts",
+              "side": "after",
+              "start_line": 5,
+              "end_line": 5
+            }
+          ],
+          "requirement_or_rule": {
+            "id": "anti-slop.empty-catch",
+            "explanation": "Does a TypeScript/TSX handler discard a failure without behavior or explanation?"
+          },
+          "evidence": [
+            {
+              "kind": "reference",
+              "reference": "urn:atomic:audit-observation:A3XTWC4ESYA2OXDKKJ6X6P4OBEK6BVAOM7B4RH2EMR66UAU23V4A",
+              "observation": "Fingerprint of the exact locally inspected AST node bytes, before display clipping; not an authored change identity."
+            },
+            {
+              "kind": "source",
+              "reference": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA:app.ts:5-5",
+              "observation": "AST node excerpt for anti-slop.empty-catch: catch (e) {}"
+            },
+            {
+              "kind": "source",
+              "reference": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA:app.ts:5-5",
+              "observation": "Empty catch may silently discard a failure"
+            }
+          ],
+          "introduced_by_change": {
+            "status": "unknown",
+            "rationale": "Local comparison of two recorded view states; this is not attribution to an authored change"
+          },
+          "severity": "medium",
+          "confidence": "medium",
+          "proposed_correction": "Handle or propagate the failure, or document why ignoring it is correct for this requirement"
+        },
+        "related_criteria": [],
+        "comparison": {
+          "status": "new",
+          "before": [],
+          "after": [
+            {
+              "path": "app.ts",
+              "side": "after",
+              "start_line": 5,
+              "end_line": 5
+            }
+          ],
+          "rationale": "Additional local rule observation relative to a successfully checked before side or a proven absent file; not a whole-program defect verdict."
+        }
+      }
+    ],
+    "criteria": [],
+    "nodes": [
+      {
+        "id": "check:237XW4PAU4TEOJDEWZODOWQWQRO5ZRW2YCC4RGARC4FOHRHCN6CQ",
+        "kind": "check",
+        "label": "anti-slop.empty-catch: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.empty-catch",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:27N5S3OHF6A6EEBTEDV44YU63XJJVAF4C7FS5FXKFPA72THYZYVQ",
+        "kind": "check",
+        "label": "structural.syntax: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "structural.syntax",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:2EBXCJBFW2MI6PCKAJNMKENLLSPUQV63D3ZNVFFRENKS6GRJ2M2A",
+        "kind": "check",
+        "label": "anti-slop.unnecessary-machinery: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.unnecessary-machinery",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:2WOLGDEVLR6AYETXXZICQ6WVLZ5WAIA6EKWDSS5QQQ4S4RW2J3PQ",
+        "kind": "check",
+        "label": "anti-slop.weak-verification: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.weak-verification",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:4X5GXKOSVZUXYBPWRX3DKQKJ7356GWABV5X2UZ5XXNDD7FTSACXQ",
+        "kind": "check",
+        "label": "anti-slop.unsafe-shortcuts: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.unsafe-shortcuts",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:5LCCWSDONYUU3PZWZENYYQJZQCVDKJ7JUTL32QEBQF5SEVYKHDCA",
+        "kind": "check",
+        "label": "structural.syntax: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Registered-language syntax error/missing nodes",
+          "path": "app.ts",
+          "rule": "structural.syntax",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:5OYPJXCTHFM7EPPP3ES22FGLTR7IVEXI5HXA7NKLUDEMM3BUITUQ",
+        "kind": "check",
+        "label": "structural.syntax: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Registered-language syntax error/missing nodes",
+          "path": "app.ts",
+          "rule": "structural.syntax",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:5UV2IX6NDFHS22JOGFHB5TPVBS7TOSO4XEAM36EMR4FYXM3MLW4Q",
+        "kind": "check",
+        "label": "anti-slop.manageability: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.manageability",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:6JDJOUD4NMCUZRYZDZASWQQQQI7MNK25CMQOH56YM3CM5UTEX4VQ",
+        "kind": "check",
+        "label": "anti-slop.unnecessary-machinery: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Rule not implemented for this language",
+          "path": "app.ts",
+          "rule": "anti-slop.unnecessary-machinery",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:6NP7U5BGL5WSPLTSYSYIYXM5DW24XJJDLJ7I4D2NIJBIPK54HU4Q",
+        "kind": "check",
+        "label": "anti-slop.async-resource-safety: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.async-resource-safety",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:7KEVB4NL2XDHJDJQPCQ7LNDTAYGANTW6V6ZNCRQKSR3HLOMUKVUA",
+        "kind": "check",
+        "label": "anti-slop.weak-verification: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Rule not implemented for this language",
+          "path": "app.ts",
+          "rule": "anti-slop.weak-verification",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:7UC3RHAOGOYJC5OSZUY32MJUBMY4JCLR6ATVZSZZLUSVHBCUJAUQ",
+        "kind": "check",
+        "label": "anti-slop.manageability: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.manageability",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:BR5F6NCRRWZCI6V3BQWFST5CB3CGBCE2P7W6NHGGPMCBCK2TBV6Q",
+        "kind": "check",
+        "label": "anti-slop.failure-masking: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Rust Err-pattern branches returning Ok; TypeScript/TSX catch returning true",
+          "path": "app.ts",
+          "rule": "anti-slop.failure-masking",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:CZXLYVQMYHPGYVZGWJLJYLNI5IZQFS3FDZ757O5FP5QEGQPV3CFQ",
+        "kind": "check",
+        "label": "anti-slop.rust-placeholder: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.rust-placeholder",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:D6APF2AZ5R5O5Q42UOARQNRMIPUGSUGGQFLBZRIDMSTA7XHZ54CQ",
+        "kind": "check",
+        "label": "anti-slop.duplicated-behavior: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Rust/TypeScript/TSX identical nonempty if/else token bodies, excluding Rust if-let bindings",
+          "path": "app.ts",
+          "rule": "anti-slop.duplicated-behavior",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:EZ5RECM2ETPFUZZLEOSK6D3KMF7NWVQ6L2GYNCC5OD7IKPXUNLVQ",
+        "kind": "check",
+        "label": "anti-slop.rust-placeholder: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Rule not implemented for this language",
+          "path": "app.ts",
+          "rule": "anti-slop.rust-placeholder",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:FS2RYIKT53Z23WSDWFHM4Z4DQOHOROTJ2373E7H4HYDR33KCUYFA",
+        "kind": "check",
+        "label": "structural.syntax: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "structural.syntax",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:GNLFZQO3U4TSXEQIQRG2GBAG4WHZ3MKR47OHCDQJY2QYRJO7XNIQ",
+        "kind": "check",
+        "label": "anti-slop.empty-catch: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: TypeScript/TSX catch bodies without behavior or comments",
+          "path": "app.ts",
+          "rule": "anti-slop.empty-catch",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:HKWBGG2VWQOJ3HF5JLF2IO7QWILNY7GU5VV5K4YCLA67ALME6ROA",
+        "kind": "check",
+        "label": "anti-slop.duplicated-behavior: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.duplicated-behavior",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:IQM3BMFRL3HLVWNRFGTHKGEMVKOTF3C7I2PYMZDTVGYKADXPT7DQ",
+        "kind": "check",
+        "label": "anti-slop.async-resource-safety: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Rust same-block known synchronous guards across await; TypeScript/TSX unshadowed async Promise executors",
+          "path": "app.ts",
+          "rule": "anti-slop.async-resource-safety",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:J7T7VU6VO6SP5JMSEDYVMKWEFAGCAFFQ24MVOCBSDORCXRGOMZ4A",
+        "kind": "check",
+        "label": "anti-slop.weak-verification: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.weak-verification",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:JBHWZJH6M3WWG6PO6WOMGY4CJBOQ7O3KNZMM3B7MVPT3Y3DK7ZZA",
+        "kind": "check",
+        "label": "anti-slop.failure-masking: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Rust Err-pattern branches returning Ok; TypeScript/TSX catch returning true",
+          "path": "app.ts",
+          "rule": "anti-slop.failure-masking",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:JTWRYUB3SNQCSJWQAMMNVDOH7Q7ETSFF5JYUWWTUN54ZCD42DHNA",
+        "kind": "check",
+        "label": "anti-slop.weak-verification: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Rule not implemented for this language",
+          "path": "app.ts",
+          "rule": "anti-slop.weak-verification",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:K5DQKPL7OUDLKP5JI2AJKNYB6FECLGPXOLKGY3E5N4BR5IYAZ6BQ",
+        "kind": "check",
+        "label": "anti-slop.rust-placeholder: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Rule not implemented for this language",
+          "path": "app.ts",
+          "rule": "anti-slop.rust-placeholder",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:KQBYPJOHH4ZT44RE5R4EKM6GPBVJXQHUYDLANJ63EKVZ3KUQQGCA",
+        "kind": "check",
+        "label": "anti-slop.duplicated-behavior: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Rust/TypeScript/TSX identical nonempty if/else token bodies, excluding Rust if-let bindings",
+          "path": "app.ts",
+          "rule": "anti-slop.duplicated-behavior",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:KUSAI5X2GKBHJHXWS5T4X7DT7RVM57RO4ZUCPJUBDA3IXAINUBWA",
+        "kind": "check",
+        "label": "anti-slop.rust-placeholder: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.rust-placeholder",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:L2LXATITTHBDWF2ID7P7REVML2B6VG6AAVUTDMAE2IE236J5KVFQ",
+        "kind": "check",
+        "label": "anti-slop.unsafe-shortcuts: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.unsafe-shortcuts",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:N3EYLACYKDS7IY6M3HY6UZPPRQHIUYRHYNXGJ3ZQNVKCK5UERPFQ",
+        "kind": "check",
+        "label": "anti-slop.unnecessary-machinery: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Rule not implemented for this language",
+          "path": "app.ts",
+          "rule": "anti-slop.unnecessary-machinery",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:NEYFPFTYPSBTBRXWE4DEKFZXXPWRCV4JETYQU2MDYGZQJFO5UWIA",
+        "kind": "check",
+        "label": "anti-slop.failure-masking: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.failure-masking",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:RECOZK4O3XTNPJZPARJXWF3JJNF5NC73USNROPL3AHTBTBLPIX2A",
+        "kind": "check",
+        "label": "anti-slop.duplicated-behavior: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.duplicated-behavior",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:RILG6RZ26RIRAC3OB2S7W6KXABSJTTCFNIXR3CMGIAUHTZ4T2LJQ",
+        "kind": "check",
+        "label": "anti-slop.unsafe-shortcuts: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Rule not implemented for this language",
+          "path": "app.ts",
+          "rule": "anti-slop.unsafe-shortcuts",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:S2KPXLVCAQVFJSWJR5RW2NHLL42MRFXSUZJNIQARULLLWQVQSXRA",
+        "kind": "check",
+        "label": "anti-slop.manageability: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Unique named bodies with >=100 code lines AND complexity >=15 or nesting >=4; existing concerns need >=3 additional decisions or a new nesting level",
+          "path": "app.ts",
+          "rule": "anti-slop.manageability",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:SUTOKJEIUMYSNMV23GPTLNYT6PEKQ2OTMASP6F4VPUCSJ74M2ZUA",
+        "kind": "check",
+        "label": "anti-slop.empty-catch: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.empty-catch",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:TLVUU7QR6PVRWLDELBCDSZOEG3EOWA5M2POGWPUACCAZTQZDTIQQ",
+        "kind": "check",
+        "label": "anti-slop.async-resource-safety: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.async-resource-safety",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:TY7SAHCPZRUMKUPBLPAAPECMARB6FVI34DZFIKBMWJ4RD4V3YC7A",
+        "kind": "check",
+        "label": "anti-slop.async-resource-safety: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Rust same-block known synchronous guards across await; TypeScript/TSX unshadowed async Promise executors",
+          "path": "app.ts",
+          "rule": "anti-slop.async-resource-safety",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:UCNS456CJIJP52OWIQWNRSJREBJ7HUPV5KB7TLWPLY4YDRPLKMHA",
+        "kind": "check",
+        "label": "anti-slop.empty-catch: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: TypeScript/TSX catch bodies without behavior or comments",
+          "path": "app.ts",
+          "rule": "anti-slop.empty-catch",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:WBIEIVZK6QN2NAACUAY2IEGEUUFU7VGVSELK6BJJKGHCX4OQH3MQ",
+        "kind": "check",
+        "label": "anti-slop.unnecessary-machinery: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.unnecessary-machinery",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:YAR3V6BYL6SJO4QWSV2HKD2AX3J75BHKZ3ZCKMJEYPZW6XEJMRGQ",
+        "kind": "check",
+        "label": "anti-slop.manageability: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unique named bodies with >=100 code lines AND complexity >=15 or nesting >=4; existing concerns need >=3 additional decisions or a new nesting level",
+          "path": "app.ts",
+          "rule": "anti-slop.manageability",
+          "status": "completed"
+        }
+      },
+      {
+        "id": "check:YF5LYE5JNVCMKAXDH7AJBXNZSLG6Q5P7SU45CDVNWWFUPQ6GH52A",
+        "kind": "check",
+        "label": "anti-slop.unsafe-shortcuts: app.ts",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+          "detail": "Before view dev: Rule not implemented for this language",
+          "path": "app.ts",
+          "rule": "anti-slop.unsafe-shortcuts",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "check:YTCDO64NJKASVGTK2BMRZLZIIKKDZOJSAGWSBWVR43HT5ENQQJNQ",
+        "kind": "check",
+        "label": "anti-slop.failure-masking: .atomicignore",
+        "properties": {
+          "change": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+          "detail": "After view feature-draft: Unsupported language; no structural or anti-slop rules executed",
+          "path": ".atomicignore",
+          "rule": "anti-slop.failure-masking",
+          "status": "skipped"
+        }
+      },
+      {
+        "id": "direct-impact:urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+        "kind": "direct_impact_analysis",
+        "label": "Recorded before/after direct-call and contract evidence",
+        "properties": {
+          "callees_after": [],
+          "callers_after": [],
+          "callers_before": [],
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+          "changed_functions": [
+            {
+              "after": {
+                "end_line": 6,
+                "path": "app.ts",
+                "start_line": 1
+              },
+              "before": {
+                "end_line": 3,
+                "path": "app.ts",
+                "start_line": 1
+              },
+              "change": "modified",
+              "id": "app.ts#greet",
+              "signature_changed": false
+            }
+          ],
+          "checked_call_contracts": 0,
+          "code_changed": true,
+          "compatible_call_contracts": 0,
+          "contract_assessment": "not_evaluated",
+          "gaps": [
+            "1 relevant source reference(s) need additional receiver/import context; excluded from bound-caller counts",
+            "Compared the complete effective named-view states, not intermediate authored patches. Semantic callable IDs are path/module-addressed; a recorded file rename can change bindings. Caller context is bounded by the existing semantic selector; compiler/type/runtime/test execution is not performed."
+          ],
+          "inspected_files_after": 1,
+          "inspected_files_before": 1,
+          "issues": [],
+          "preexisting_incompatible_contracts": 0,
+          "searched_files_after": 0,
+          "searched_files_before": 0,
+          "source_selection_complete": true,
+          "unresolved_references": 1
+        }
+      },
+      {
+        "id": "evidence:I73QWYPRZS5DNM7R33LNHP6F2DM3KT5NQB6A6SXK76XDGHMMJIHQ",
+        "kind": "evidence",
+        "label": "Fingerprint of the exact locally inspected AST node bytes, before display clipping; not an authored change identity.",
+        "properties": {
+          "kind": "reference",
+          "observation": "Fingerprint of the exact locally inspected AST node bytes, before display clipping; not an authored change identity.",
+          "reference": "urn:atomic:audit-observation:A3XTWC4ESYA2OXDKKJ6X6P4OBEK6BVAOM7B4RH2EMR66UAU23V4A"
+        }
+      },
+      {
+        "id": "evidence:UE7EZCB5UOJAXATH5CFYSSNGQLSUKYSUJSR3ZI47NK6GI6Y63XMQ",
+        "kind": "evidence",
+        "label": "Empty catch may silently discard a failure",
+        "properties": {
+          "kind": "source",
+          "observation": "Empty catch may silently discard a failure",
+          "reference": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA:app.ts:5-5"
+        }
+      },
+      {
+        "id": "evidence:YA36U2KNSALEMZ7QNHX4F56A2ZNSUNBKDBYH4J7C7RAOKXMMPUYQ",
+        "kind": "evidence",
+        "label": "AST node excerpt for anti-slop.empty-catch: catch (e) {}",
+        "properties": {
+          "kind": "source",
+          "observation": "AST node excerpt for anti-slop.empty-catch: catch (e) {}",
+          "reference": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA:app.ts:5-5"
+        }
+      },
+      {
+        "id": "excluded-vault",
+        "kind": "analysis_exclusion",
+        "label": ".vault metadata excluded from code analysis (retained as evidence)",
+        "properties": {
+          "paths": [
+            ".vault/memory/MEMORY.md",
+            ".vault/prompts/system_prompt.md",
+            ".vault/skills/atomic-vault.md",
+            ".vault/skills/code-intelligence.md"
+          ]
+        }
+      },
+      {
+        "id": "finding:3R7MRUJKBQXYKBRCQJY3R4LADXGGBHVCHXGPOBRPXDVLWYDUNW2Q",
+        "kind": "finding",
+        "label": "F1: Empty catch may silently discard a failure",
+        "properties": {
+          "comparison": {
+            "after": [
+              {
+                "end_line": 5,
+                "path": "app.ts",
+                "side": "after",
+                "start_line": 5
+              }
+            ],
+            "before": [],
+            "rationale": "Additional local rule observation relative to a successfully checked before side or a proven absent file; not a whole-program defect verdict.",
+            "status": "new"
+          },
+          "finding": {
+            "analyzer": "atomic-audit",
+            "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+            "confidence": "medium",
+            "evidence": [
+              {
+                "kind": "reference",
+                "observation": "Fingerprint of the exact locally inspected AST node bytes, before display clipping; not an authored change identity.",
+                "reference": "urn:atomic:audit-observation:A3XTWC4ESYA2OXDKKJ6X6P4OBEK6BVAOM7B4RH2EMR66UAU23V4A"
+              },
+              {
+                "kind": "source",
+                "observation": "AST node excerpt for anti-slop.empty-catch: catch (e) {}",
+                "reference": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA:app.ts:5-5"
+              },
+              {
+                "kind": "source",
+                "observation": "Empty catch may silently discard a failure",
+                "reference": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA:app.ts:5-5"
+              }
+            ],
+            "introduced_by_change": {
+              "rationale": "Local comparison of two recorded view states; this is not attribution to an authored change",
+              "status": "unknown"
+            },
+            "locations": [
+              {
+                "end_line": 5,
+                "path": "app.ts",
+                "side": "after",
+                "start_line": 5
+              }
+            ],
+            "proposed_correction": "Handle or propagate the failure, or document why ignoring it is correct for this requirement",
+            "requirement_or_rule": {
+              "explanation": "Does a TypeScript/TSX handler discard a failure without behavior or explanation?",
+              "id": "anti-slop.empty-catch"
+            },
+            "severity": "medium",
+            "summary": "Empty catch may silently discard a failure"
+          },
+          "id": "finding:3R7MRUJKBQXYKBRCQJY3R4LADXGGBHVCHXGPOBRPXDVLWYDUNW2Q",
+          "number": 1,
+          "passes": [
+            "anti_slop"
+          ],
+          "related_criteria": []
+        }
+      },
+      {
+        "id": "location:HZLKSV4XGWJABQWRARORDAYDLEDYI5R5EMM26KHXRHLLMT32HAHA",
+        "kind": "code_location",
+        "label": "app.ts:1-6 (After)",
+        "properties": {
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "location": {
+            "end_line": 6,
+            "path": "app.ts",
+            "side": "after",
+            "start_line": 1
+          }
+        }
+      },
+      {
+        "id": "location:SX7IFL5TMPZOEXPLE7PGAOTLFOVG5LXENXHRI6QS6RQ56ZVLZGWQ",
+        "kind": "code_location",
+        "label": "app.ts:5-5 (After)",
+        "properties": {
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "location": {
+            "end_line": 5,
+            "path": "app.ts",
+            "side": "after",
+            "start_line": 5
+          }
+        }
+      },
+      {
+        "id": "metric-card:metric.class-complexity",
+        "kind": "metric_card",
+        "label": "Aggregate class complexity",
+        "properties": {
+          "definition": "Sum directly declared executable source-method complexity under one convention, excluding inherited/nested-type methods and abstract/compiler-generated bodies. Missing out-of-line/native implementations make the aggregate unavailable, not zero.",
+          "exceptions": "Not applicable without class semantics. Incomplete method measurements make the aggregate unavailable, not smaller.",
+          "interpretation": "Find cumulative complexity that is hidden when each method is considered separately.",
+          "metric": "class_complexity",
+          "scope": "class",
+          "title": "Aggregate class complexity",
+          "unit": "count"
+        }
+      },
+      {
+        "id": "metric-card:metric.class-length",
+        "kind": "metric_card",
+        "label": "Class length",
+        "properties": {
+          "definition": "Count physical code-containing lines in the class body, including its methods but excluding nested type bodies, blank lines and comment-only lines.",
+          "exceptions": "Not applicable to constructs without class semantics. Do not substitute zero for unsupported extraction or treat all records/structs as classes.",
+          "interpretation": "Review concentration of responsibilities and dependencies; compare within a suitable language and code-role profile.",
+          "metric": "class_length",
+          "scope": "class",
+          "title": "Class length",
+          "unit": "code_lines"
+        }
+      },
+      {
+        "id": "metric-card:metric.cyclomatic-complexity",
+        "kind": "metric_card",
+        "label": "Function cyclomatic complexity",
+        "properties": {
+          "definition": "Use one plus decision points under a declared, versioned language counting convention; do not combine results from different conventions.",
+          "exceptions": "Generated state machines and decision tables can be intentionally branch-heavy.",
+          "interpretation": "A structural proxy for path/testing burden, not a measurement of human understanding or proof of missing tests.",
+          "metric": "cyclomatic_complexity",
+          "scope": "function",
+          "title": "Function cyclomatic complexity",
+          "unit": "count"
+        }
+      },
+      {
+        "id": "metric-card:metric.dependency-fan-out",
+        "kind": "metric_card",
+        "label": "Declared dependency fan-out",
+        "properties": {
+          "definition": "Count distinct explicit dependency units under a versioned language granularity: import source paths, Rust crate roots, Java import targets or C/C++ headers. De-duplicate aliases and repeated declarations; unresolved explicit paths are unavailable. This is not whole-program/runtime coupling.",
+          "exceptions": "Composition roots and public facade modules may intentionally coordinate many dependencies.",
+          "interpretation": "Inspect coupling growth and change responsibilities, not simply import statement counts.",
+          "metric": "dependency_fan_out",
+          "scope": "module",
+          "title": "Declared dependency fan-out",
+          "unit": "count"
+        }
+      },
+      {
+        "id": "metric-card:metric.duplicated-tokens",
+        "kind": "metric_card",
+        "label": "Duplicated tokens in changed code",
+        "properties": {
+          "definition": "Count unique token positions in changed source that participate in clone matches under declared normalization and minimum-match settings; count overlapping positions once.",
+          "exceptions": "Independent contracts, generated code, tables and fixtures can justify repeated source. No comparison index means unavailable, not zero.",
+          "interpretation": "Inspect repeated behavior and synchronization burden against the baseline. State the searched comparison scope.",
+          "metric": "duplicated_tokens",
+          "scope": "change",
+          "title": "Duplicated tokens in changed code",
+          "unit": "tokens"
+        }
+      },
+      {
+        "id": "metric-card:metric.method-count",
+        "kind": "metric_card",
+        "label": "Methods per class",
+        "properties": {
+          "definition": "Count directly declared syntactic methods and constructors, including abstract/overload signatures but excluding inherited methods, nested-type methods and function-valued fields; follow the versioned language convention.",
+          "exceptions": "Generated bindings and framework-required methods may justify large counts.",
+          "interpretation": "Inspect interface size and responsibility accumulation alongside method complexity.",
+          "metric": "method_count",
+          "scope": "class",
+          "title": "Methods per class",
+          "unit": "count"
+        }
+      },
+      {
+        "id": "metric-card:metric.method-length",
+        "kind": "metric_card",
+        "label": "Method/function length",
+        "properties": {
+          "definition": "Count physical lines containing code in the function body, excluding signature-only lines, blank/comment-only lines and nested function/type bodies; include body delimiters where present.",
+          "exceptions": "Generated code, tables, parsers and simple dispatchers can legitimately be long.",
+          "interpretation": "Review growth together with responsibility, nesting and branching. Use the same language/counting convention for the baseline.",
+          "metric": "method_length",
+          "scope": "function",
+          "title": "Method/function length",
+          "unit": "code_lines"
+        }
+      },
+      {
+        "id": "metric-card:metric.nesting-depth",
+        "kind": "metric_card",
+        "label": "Control-flow nesting depth",
+        "properties": {
+          "definition": "Measure maximum nested control-flow constructs within a function, excluding plain lexical blocks and separate nested function bodies; declare language-specific else-if handling.",
+          "exceptions": "Pattern matching and declarative/generated structures need language-aware interpretation.",
+          "interpretation": "Review how much branch context a reader must retain and which error paths become obscured.",
+          "metric": "nesting_depth",
+          "scope": "function",
+          "title": "Control-flow nesting depth",
+          "unit": "count"
+        }
+      },
+      {
+        "id": "metric-card:metric.parameter-count",
+        "kind": "metric_card",
+        "label": "Function parameter count",
+        "properties": {
+          "definition": "Count declared input parameter slots, excluding implicit receivers and return slots; a destructured or variadic parameter occupies one slot.",
+          "exceptions": "Foreign-function interfaces, callbacks and framework signatures can constrain the parameter list.",
+          "interpretation": "Inspect calling conventions and related data; parameter count alone does not justify adding builders or parameter objects.",
+          "metric": "parameter_count",
+          "scope": "function",
+          "title": "Function parameter count",
+          "unit": "count"
+        }
+      },
+      {
+        "id": "metric-card:metric.public-surface",
+        "kind": "metric_card",
+        "label": "Declared public surface",
+        "properties": {
+          "definition": "Count unique named source-visible bindings and visible members under the versioned language convention; overload sets count once. Exclude private/local and compiler-generated bindings. Unresolved wildcard/dynamic exports are unavailable; this is not a compiled ABI measurement.",
+          "exceptions": "Public bindings and intentionally broad compatibility facades need context.",
+          "interpretation": "Review growth of the supported compatibility and testing contract.",
+          "metric": "public_surface",
+          "scope": "module",
+          "title": "Declared public surface",
+          "unit": "count"
+        }
+      },
+      {
+        "id": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ",
+        "kind": "metric_comparison_scope",
+        "label": "Recorded view corpus (see view/comparison root; language/subject/resource limits apply)",
+        "properties": {
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "diagnostics": [],
+          "paths": [
+            "app.ts"
+          ]
+        }
+      },
+      {
+        "id": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A",
+        "kind": "metric_comparison_scope",
+        "label": "Recorded view corpus (see view/comparison root; language/subject/resource limits apply)",
+        "properties": {
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "diagnostics": [],
+          "paths": [
+            ".atomicignore"
+          ]
+        }
+      },
+      {
+        "id": "metric-subject:S3HGI7FBTIXY2S5FO5QZPXV56WHZSSTUQCRDJ566JAHI5VXTSUUA",
+        "kind": "code_structure",
+        "label": "app.ts#function:greet:1",
+        "properties": {
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "location": {
+            "end_line": 6,
+            "path": "app.ts",
+            "side": "after",
+            "start_line": 1
+          },
+          "scope": "function"
+        }
+      },
+      {
+        "id": "metric:2Y6DBYULFJQ6DTBDJQMHEZ4HVXTBCMUMQRENY6NM3BS6WHEQQT3Q",
+        "kind": "metric",
+        "label": "metric.class-length app.ts#<Class>: N/A → N/A",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "No applicable declarations in this file",
+              "status": "not_applicable"
+            },
+            "before": {
+              "reason": "No applicable declarations in this file",
+              "status": "not_applicable"
+            },
+            "metric": "class_length",
+            "subject": "app.ts#<Class>"
+          },
+          "path": "app.ts",
+          "scope": "class",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:3LQTBUGMGDEAQZFLYVDNB42PXXBJNMHJPQFH6R6L6WUDDZCXVQSA",
+        "kind": "metric",
+        "label": "metric.cyclomatic-complexity app.ts#function:greet:1: 1 → 3 (delta +2)",
+        "properties": {
+          "after_location": {
+            "end_line": 6,
+            "start_line": 1
+          },
+          "before_location": {
+            "end_line": 3,
+            "start_line": 1
+          },
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": 2,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "status": "measured",
+              "value": 3
+            },
+            "before": {
+              "status": "measured",
+              "value": 1
+            },
+            "metric": "cyclomatic_complexity",
+            "subject": "app.ts#function:greet:1"
+          },
+          "path": "app.ts",
+          "scope": "function",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:3UVXRDUQ3UZUW252ZUESRVH66MIDJ4RTLEQBUSQSZ6CTYBXDSVUA",
+        "kind": "metric",
+        "label": "metric.method-length app.ts#function:greet:1: 3 → 6 (delta +3)",
+        "properties": {
+          "after_location": {
+            "end_line": 6,
+            "start_line": 1
+          },
+          "before_location": {
+            "end_line": 3,
+            "start_line": 1
+          },
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": 3,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "status": "measured",
+              "value": 6
+            },
+            "before": {
+              "status": "measured",
+              "value": 3
+            },
+            "metric": "method_length",
+            "subject": "app.ts#function:greet:1"
+          },
+          "path": "app.ts",
+          "scope": "function",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:3ZQUTXGSMZSXEKWMGVQVBAQVPQJFNXOYP77GGTH564E7XRBY3JJA",
+        "kind": "metric",
+        "label": "metric.dependency-fan-out app.ts: 0 → 0 (delta +0)",
+        "properties": {
+          "after_location": {
+            "end_line": 6,
+            "start_line": 1
+          },
+          "before_location": {
+            "end_line": 3,
+            "start_line": 1
+          },
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": 0,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "status": "measured",
+              "value": 0
+            },
+            "before": {
+              "status": "measured",
+              "value": 0
+            },
+            "metric": "dependency_fan_out",
+            "subject": "app.ts"
+          },
+          "path": "app.ts",
+          "scope": "module",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:52OAOH7WPXYOQR3R5RDSS3BSSUWD2VBYENMS7PJIAWADVJLN27CA",
+        "kind": "metric",
+        "label": "metric.class-length .atomicignore#<Class>: unknown (Unsupported language; no structural or anti-slop rules executed) → unknown (Unsupported language; no structural or anti-slop rules executed)",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "before": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "metric": "class_length",
+            "subject": ".atomicignore#<Class>"
+          },
+          "path": ".atomicignore",
+          "scope": "class",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:5ANQFUGXGF62P3WXIPN4IIMOPTSHNURDO4FGUPGIUZBSHULJLZDA",
+        "kind": "metric",
+        "label": "metric.duplicated-tokens .atomicignore#<Change>: unknown (Unsupported language; no structural or anti-slop rules executed) → unknown (Unsupported language; no structural or anti-slop rules executed)",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Exact same-language tokens in 2 supplied comparison files; minimum 32 tokens; counts only changed token positions, without overlapping-position double counts; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "before": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "metric": "duplicated_tokens",
+            "subject": ".atomicignore#<Change>"
+          },
+          "path": ".atomicignore",
+          "scope": "change",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:6RELTGM43VJHNTP634LXOPZG6WRRIC4IID7VPHKHKTETU6NEPPBQ",
+        "kind": "metric",
+        "label": "metric.nesting-depth .atomicignore#<Function>: unknown (Unsupported language; no structural or anti-slop rules executed) → unknown (Unsupported language; no structural or anti-slop rules executed)",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "before": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "metric": "nesting_depth",
+            "subject": ".atomicignore#<Function>"
+          },
+          "path": ".atomicignore",
+          "scope": "function",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:DOHP5PAUKLRAXXU2NPYPYIZT3QLH6MSS5EHNGQHSZ6S4556CLS7A",
+        "kind": "metric",
+        "label": "metric.parameter-count app.ts#function:greet:1: 1 → 1 (delta +0)",
+        "properties": {
+          "after_location": {
+            "end_line": 6,
+            "start_line": 1
+          },
+          "before_location": {
+            "end_line": 3,
+            "start_line": 1
+          },
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": 0,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "status": "measured",
+              "value": 1
+            },
+            "before": {
+              "status": "measured",
+              "value": 1
+            },
+            "metric": "parameter_count",
+            "subject": "app.ts#function:greet:1"
+          },
+          "path": "app.ts",
+          "scope": "function",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:EEY3XYZVPPUOPPUDONQG7YCGC5DZP3XX4DVW7GRMKLKZARM6OP5Q",
+        "kind": "metric",
+        "label": "metric.public-surface .atomicignore#<Module>: unknown (Unsupported language; no structural or anti-slop rules executed) → unknown (Unsupported language; no structural or anti-slop rules executed)",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "before": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "metric": "public_surface",
+            "subject": ".atomicignore#<Module>"
+          },
+          "path": ".atomicignore",
+          "scope": "module",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:I2OZOSRCWCX7FJYYTVB37HMEJLFB4FIPPJLVMWEQR6GWY55YM2EQ",
+        "kind": "metric",
+        "label": "metric.parameter-count .atomicignore#<Function>: unknown (Unsupported language; no structural or anti-slop rules executed) → unknown (Unsupported language; no structural or anti-slop rules executed)",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "before": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "metric": "parameter_count",
+            "subject": ".atomicignore#<Function>"
+          },
+          "path": ".atomicignore",
+          "scope": "function",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:IGZIBHO57OSD5PSWUXBLIJRZR2DMMSZG5FUUZHEINYQF2XTJRHXA",
+        "kind": "metric",
+        "label": "metric.class-complexity app.ts#<Class>: N/A → N/A",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "No applicable declarations in this file",
+              "status": "not_applicable"
+            },
+            "before": {
+              "reason": "No applicable declarations in this file",
+              "status": "not_applicable"
+            },
+            "metric": "class_complexity",
+            "subject": "app.ts#<Class>"
+          },
+          "path": "app.ts",
+          "scope": "class",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:IZIMD4H2V2AFNT3VY7YM4P2ROUNXRDKGB5QXIC63QNMP74WAGMWQ",
+        "kind": "metric",
+        "label": "metric.method-length .atomicignore#<Function>: unknown (Unsupported language; no structural or anti-slop rules executed) → unknown (Unsupported language; no structural or anti-slop rules executed)",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "before": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "metric": "method_length",
+            "subject": ".atomicignore#<Function>"
+          },
+          "path": ".atomicignore",
+          "scope": "function",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:NPXVT4MNPTGUVCPLHZAATFIWYSDNC3JTQ7TXBPNS7A3FHDM63HCQ",
+        "kind": "metric",
+        "label": "metric.duplicated-tokens app.ts: 0 → 0 (delta +0)",
+        "properties": {
+          "after_location": {
+            "end_line": 6,
+            "start_line": 1
+          },
+          "before_location": {
+            "end_line": 3,
+            "start_line": 1
+          },
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": 0,
+          "detail": "Exact same-language tokens in 2 supplied comparison files; minimum 32 tokens; counts only changed token positions, without overlapping-position double counts; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "status": "measured",
+              "value": 0
+            },
+            "before": {
+              "status": "measured",
+              "value": 0
+            },
+            "metric": "duplicated_tokens",
+            "subject": "app.ts"
+          },
+          "path": "app.ts",
+          "scope": "change",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:PMASGIXG6IHYKWJEJTPNRYAJHKQ3I2YCRAVV2IDDXGJM75NFEE5Q",
+        "kind": "metric",
+        "label": "metric.method-count .atomicignore#<Class>: unknown (Unsupported language; no structural or anti-slop rules executed) → unknown (Unsupported language; no structural or anti-slop rules executed)",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "before": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "metric": "method_count",
+            "subject": ".atomicignore#<Class>"
+          },
+          "path": ".atomicignore",
+          "scope": "class",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:PPVUNI6W6QYPLF6QL4W75RNDBLIHQX4TK6F6RYRU4WAVSEZTOB6Q",
+        "kind": "metric",
+        "label": "metric.method-count app.ts#<Class>: N/A → N/A",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "No applicable declarations in this file",
+              "status": "not_applicable"
+            },
+            "before": {
+              "reason": "No applicable declarations in this file",
+              "status": "not_applicable"
+            },
+            "metric": "method_count",
+            "subject": "app.ts#<Class>"
+          },
+          "path": "app.ts",
+          "scope": "class",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:PWM7HI5CM5U3NILPHE27GO74KPTFCW6HM2TLWNMXODCFBMNQMTJQ",
+        "kind": "metric",
+        "label": "metric.dependency-fan-out .atomicignore#<Module>: unknown (Unsupported language; no structural or anti-slop rules executed) → unknown (Unsupported language; no structural or anti-slop rules executed)",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "before": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "metric": "dependency_fan_out",
+            "subject": ".atomicignore#<Module>"
+          },
+          "path": ".atomicignore",
+          "scope": "module",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:TTABHN3XDQ2V42Z7OJAWXGBR5P5TOXGTCNKQEFN33S244MDE2U2A",
+        "kind": "metric",
+        "label": "metric.class-complexity .atomicignore#<Class>: unknown (Unsupported language; no structural or anti-slop rules executed) → unknown (Unsupported language; no structural or anti-slop rules executed)",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "before": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "metric": "class_complexity",
+            "subject": ".atomicignore#<Class>"
+          },
+          "path": ".atomicignore",
+          "scope": "class",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:TZTTBAYSMGLO67KYEV37FHYKFW7SCZ3CHOOOUF2DFKJJWMQRKNTQ",
+        "kind": "metric",
+        "label": "metric.nesting-depth app.ts#function:greet:1: 0 → 1 (delta +1)",
+        "properties": {
+          "after_location": {
+            "end_line": 6,
+            "start_line": 1
+          },
+          "before_location": {
+            "end_line": 3,
+            "start_line": 1
+          },
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": 1,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "status": "measured",
+              "value": 1
+            },
+            "before": {
+              "status": "measured",
+              "value": 0
+            },
+            "metric": "nesting_depth",
+            "subject": "app.ts#function:greet:1"
+          },
+          "path": "app.ts",
+          "scope": "function",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:XNRBXUMKKF6QOCYBWNBAXF2WNDW4AWG27JIQGDCYBO2FNZPVWFBQ",
+        "kind": "metric",
+        "label": "metric.public-surface app.ts: 1 → 1 (delta +0)",
+        "properties": {
+          "after_location": {
+            "end_line": 6,
+            "start_line": 1
+          },
+          "before_location": {
+            "end_line": 3,
+            "start_line": 1
+          },
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": 0,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "status": "measured",
+              "value": 1
+            },
+            "before": {
+              "status": "measured",
+              "value": 1
+            },
+            "metric": "public_surface",
+            "subject": "app.ts"
+          },
+          "path": "app.ts",
+          "scope": "module",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "metric:ZUYXURTCCVFZF2BTK7TH6V6TWCKXILN434YDGCWY65RO2CXEKLSA",
+        "kind": "metric",
+        "label": "metric.cyclomatic-complexity .atomicignore#<Function>: unknown (Unsupported language; no structural or anti-slop rules executed) → unknown (Unsupported language; no structural or anti-slop rules executed)",
+        "properties": {
+          "after_location": null,
+          "before_location": null,
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+          "convention": "atomic.metrics.syntax.v1",
+          "delta": null,
+          "detail": "Source-syntax convention v1; not compiler-resolved runtime behavior. Compare only matching named subjects and counting conventions; local measurements from two pinned recorded view corpora; renames use recorded file identity, not inferred similarity",
+          "observation": {
+            "after": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "before": {
+              "reason": "Unsupported language; no structural or anti-slop rules executed",
+              "status": "unavailable"
+            },
+            "metric": "cyclomatic_complexity",
+            "subject": ".atomicignore#<Function>"
+          },
+          "path": ".atomicignore",
+          "scope": "function",
+          "scope_kind": "view_comparison"
+        }
+      },
+      {
+        "id": "pass:anti_slop",
+        "kind": "review_pass",
+        "label": "Anti-slop",
+        "properties": {
+          "detail": "Local audit observations from both recorded view states, classified as new/existing/resolved/changed/unknown with explicit source coverage. These are not authored-change or behavioral-proof claims.",
+          "pass": "anti_slop",
+          "status": "partial"
+        }
+      },
+      {
+        "id": "pass:blast_radius_risk",
+        "kind": "review_pass",
+        "label": "Blast radius / risk",
+        "properties": {
+          "detail": "Shared semantic analysis of the pinned From/To states: changed functions, before/after bound callers, direct-call contracts and local risk estimate. Source-selection gaps are explicit; compiler/type/runtime behavior is not proven.",
+          "pass": "blast_radius_risk",
+          "status": "partial"
+        }
+      },
+      {
+        "id": "pass:intent_conformance",
+        "kind": "review_pass",
+        "label": "Intent conformance",
+        "properties": {
+          "detail": "Intents explicitly assigned to the From/source view and their acceptance criteria are included independently of recorded change-plan links. Actual membership-delta governance remains separate context. Recorded definitions are preferred; current-vault fallback is labelled context only. Scope, author claims and file overlap do not establish an independent acceptance verdict.",
+          "pass": "intent_conformance",
+          "status": "blocked"
+        }
+      },
+      {
+        "id": "review",
+        "kind": "review",
+        "label": "Three-pass review (not independent approval)",
+        "properties": {
+          "dependency_closure": [
+            "DW5GKMRWCDO6TBP7APGI3YYRWURA3WGAOYTMHYNQHGERWWAY6JKQ",
+            "P7IQC5KMLOMRVT2W4B4733OUTCMZWNOQHJ5RSTOUMPJBKGIRLC7Q",
+            "TEPLYY6ZGV4SMOFOGDSOXDTOYTGWV44RC4AQ4U5O2LHZVYZO7BYQ",
+            "X7OSAGYZ53V76G2T4TIT7XIVPPFTYXENWZACSZNNNCIQRLIKDXFQ"
+          ],
+          "intent_sources": {},
+          "project": "urn:atomic:project:D3BD73DXCSQJQ2TC2KMM5Y37BDW5ZPFGN3VZJMIZHCTNJTUP7K6Q",
+          "selected_roots": [],
+          "source_membership_hash": "5BU2OG2DL3B76WHSVM3VBKF6A57Z74VMG5C7NMGPX26AS4K7PZYA",
+          "view": "feature-draft",
+          "view_state": "54YLWUJHDRVNVP44EK465VI5RM464HOGP5ULK4DF4R33SCCDC26A"
+        }
+      },
+      {
+        "id": "risk-rule:risk.structural-alerts",
+        "kind": "risk_rule",
+        "label": "1 introduced/uncertain automated structural alerts require contextual review",
+        "properties": {
+          "id": "risk.structural-alerts",
+          "level": "medium",
+          "reason": "1 introduced/uncertain automated structural alerts require contextual review",
+          "references": [
+            "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA:anti-slop.empty-catch"
+          ]
+        }
+      },
+      {
+        "id": "risk-summary",
+        "kind": "risk_summary",
+        "label": "Report-local risk assessment (not signed approval)",
+        "properties": {
+          "assessment": {
+            "confidence": "low",
+            "coverage": "partial",
+            "evidence": [
+              {
+                "kind": "reference",
+                "observation": "risk.structural-alerts: 1 introduced/uncertain automated structural alerts require contextual review",
+                "reference": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA:anti-slop.empty-catch"
+              }
+            ],
+            "limitations": [
+              "1 relevant source reference(s) need additional receiver/import context; excluded from bound-caller counts",
+              "Compared the complete effective named-view states, not intermediate authored patches. Semantic callable IDs are path/module-addressed; a recorded file rename can change bindings. Caller context is bounded by the existing semantic selector; compiler/type/runtime/test execution is not performed.",
+              "Static review-risk estimate; runtime, security and executed-test coverage are not assessed.",
+              "Unresolved reference expressions are excluded from observed callers"
+            ],
+            "rating": "medium",
+            "rationale": "Rule-based change-review risk under atomic.change-risk.v1 / balanced. This prioritizes inspection; it is not a defect probability or approval."
+          },
+          "basis": "rule_model",
+          "findings": [],
+          "impact": [
+            {
+              "callees_after": [],
+              "callers_after": [],
+              "callers_before": [],
+              "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+              "changed_functions": [
+                {
+                  "after": {
+                    "end_line": 6,
+                    "path": "app.ts",
+                    "start_line": 1
+                  },
+                  "before": {
+                    "end_line": 3,
+                    "path": "app.ts",
+                    "start_line": 1
+                  },
+                  "change": "modified",
+                  "id": "app.ts#greet",
+                  "signature_changed": false
+                }
+              ],
+              "checked_call_contracts": 0,
+              "code_changed": true,
+              "compatible_call_contracts": 0,
+              "contract_assessment": "not_evaluated",
+              "gaps": [
+                "1 relevant source reference(s) need additional receiver/import context; excluded from bound-caller counts",
+                "Compared the complete effective named-view states, not intermediate authored patches. Semantic callable IDs are path/module-addressed; a recorded file rename can change bindings. Caller context is bounded by the existing semantic selector; compiler/type/runtime/test execution is not performed."
+              ],
+              "inspected_files_after": 1,
+              "inspected_files_before": 1,
+              "issues": [],
+              "preexisting_incompatible_contracts": 0,
+              "searched_files_after": 0,
+              "searched_files_before": 0,
+              "source_selection_complete": true,
+              "unresolved_references": 1
+            }
+          ],
+          "model": {
+            "evidence_complete": false,
+            "facts": {
+              "added_file_public_units": 0,
+              "available": true,
+              "components": [
+                "<root>"
+              ],
+              "dependency_growth": 0,
+              "existing_caller_files": 0,
+              "existing_production_callers": 0,
+              "existing_production_functions": 1,
+              "non_callable_paths": [],
+              "observed_production_callers": 0,
+              "observed_test_support_callers": 0,
+              "outside_change_callers": 0,
+              "production_functions": 1,
+              "production_paths": [
+                "app.ts"
+              ],
+              "public_growth": 0,
+              "public_removed": 0,
+              "references": {
+                "alerts": [
+                  "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA:anti-slop.empty-catch"
+                ],
+                "change": [
+                  "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:after:app.ts:1-6",
+                  "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:semantic-source-comparison"
+                ]
+              },
+              "signature_changes": 0,
+              "source_selection_complete": true,
+              "structural_alerts": 1,
+              "surface_measurements_complete": true,
+              "test_support_functions": 0,
+              "unknowns": [
+                "Unresolved reference expressions are excluded from observed callers"
+              ],
+              "unresolved_references": 1
+            },
+            "model": "atomic.change-risk.v1",
+            "profile": {
+              "api_components": 3,
+              "api_functions": 20,
+              "api_growth": 10,
+              "broad_components": 2,
+              "broad_files": 5,
+              "broad_functions": 50,
+              "moderate_callers": 5,
+              "moderate_files": 5,
+              "moderate_functions": 10,
+              "name": "balanced",
+              "propagation_callers": 25,
+              "propagation_files": 5
+            },
+            "rating": "medium",
+            "rules": [
+              {
+                "id": "risk.structural-alerts",
+                "level": "medium",
+                "reason": "1 introduced/uncertain automated structural alerts require contextual review",
+                "references": [
+                  "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA:anti-slop.empty-catch"
+                ]
+              }
+            ]
+          },
+          "relationship_coverage": "Recorded before/after statically bound free-function calls via supported lexical/import/module paths; unresolved receivers/dynamic bindings are excluded, not guessed. Not compiler/type or whole-program proof.",
+          "signals": [],
+          "unverified_call_candidates": 0,
+          "unverified_import_candidates": 0
+        }
+      },
+      {
+        "id": "rule:anti-slop.empty-catch",
+        "kind": "engineering_rule",
+        "label": "Does a TypeScript/TSX handler discard a failure without behavior or explanation?",
+        "properties": {
+          "explanation": "Does a TypeScript/TSX handler discard a failure without behavior or explanation?",
+          "id": "anti-slop.empty-catch"
+        }
+      },
+      {
+        "id": "urn:atomic:project:D3BD73DXCSQJQ2TC2KMM5Y37BDW5ZPFGN3VZJMIZHCTNJTUP7K6Q:file:app.ts",
+        "kind": "file",
+        "label": "app.ts",
+        "properties": {
+          "resource": "urn:atomic:project:D3BD73DXCSQJQ2TC2KMM5Y37BDW5ZPFGN3VZJMIZHCTNJTUP7K6Q:file:app.ts"
+        }
+      },
+      {
+        "id": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+        "kind": "view_comparison",
+        "label": "Paired recorded views",
+        "properties": {
+          "after": {
+            "membership_hash": "5BU2OG2DL3B76WHSVM3VBKF6A57Z74VMG5C7NMGPX26AS4K7PZYA",
+            "source_ref": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+            "state": "54YLWUJHDRVNVP44EK465VI5RM464HOGP5ULK4DF4R33SCCDC26A",
+            "view": "feature-draft"
+          },
+          "before": {
+            "membership_hash": "XRDX7LRCTGHEK7GXDGDBNTWY7DVCV3VL2THQGIRWXUMFLJCHLX4Q",
+            "source_ref": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+            "state": "EE2K7HZOJOCF2YYART5GO64XWPBRP7JPLD7NCAEQRZJQKMPRT66A",
+            "view": "dev"
+          },
+          "conformance": {
+            "approved_reviews": {},
+            "changes": [
+              {
+                "direction": "added_to_after",
+                "hash": "TEPLYY6ZGV4SMOFOGDSOXDTOYTGWV44RC4AQ4U5O2LHZVYZO7BYQ",
+                "intent_context": {
+                  "associated_intents": [],
+                  "plan_id": null,
+                  "plans": [],
+                  "status": "missing",
+                  "warnings": []
+                },
+                "paths": [
+                  "app.ts"
+                ]
+              }
+            ],
+            "criteria": [],
+            "current_sources": {},
+            "diagnostics": [
+              "TEPLYY6ZGV4SMOFOGDSOXDTOYTGWV44RC4AQ4U5O2LHZVYZO7BYQ (added_to_after): missing governing intent; file overlap is not a declaration"
+            ],
+            "intents": [],
+            "scope": {
+              "current_inventory_hash": "NZDN2EG67SNVNQU2N3CWWUEMEH2UYCAZEGKOJXZFX43PBSODYJ4Q",
+              "view": "feature-draft"
+            }
+          },
+          "diagnostics": [
+            "Before (target) dev: .atomicignore (after): Unsupported language; no structural or anti-slop rules executed",
+            "After (source) feature-draft: .atomicignore (after): Unsupported language; no structural or anti-slop rules executed"
+          ],
+          "from": {
+            "membership_hash": "5BU2OG2DL3B76WHSVM3VBKF6A57Z74VMG5C7NMGPX26AS4K7PZYA",
+            "source_ref": "urn:atomic:view-snapshot:5HSUD2SVZKTXTA5TTZ4MUVPACL57B7DAXPUW4GVL6WHPOIUBXTSA",
+            "state": "54YLWUJHDRVNVP44EK465VI5RM464HOGP5ULK4DF4R33SCCDC26A",
+            "view": "feature-draft"
+          },
+          "to": {
+            "membership_hash": "XRDX7LRCTGHEK7GXDGDBNTWY7DVCV3VL2THQGIRWXUMFLJCHLX4Q",
+            "source_ref": "urn:atomic:view-snapshot:XYWWYO65BP3DAZ2ER55EAP4N3LWUQNV3SMJDAUDRSN5HXIFRCR4Q",
+            "state": "EE2K7HZOJOCF2YYART5GO64XWPBRP7JPLD7NCAEQRZJQKMPRT66A",
+            "view": "dev"
+          }
+        }
+      },
+      {
+        "id": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:5O6SYWATSYX56ETSRFIR5VGW5QBNYQMW5ND2BV7HAP32SFAXXKUA",
+        "kind": "compared_file",
+        "label": ".vault/skills/code-intelligence.md",
+        "properties": {
+          "after_path": ".vault/skills/code-intelligence.md",
+          "before_path": ".vault/skills/code-intelligence.md",
+          "content_status": "unavailable",
+          "path": ".vault/skills/code-intelligence.md",
+          "status": "unavailable"
+        }
+      },
+      {
+        "id": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:6ODHFT7RKRGA2YKRRY6WML5UTVNWWNFGESP256ME4ZSC6IDO23HA",
+        "kind": "compared_file",
+        "label": ".vault/skills/atomic-vault.md",
+        "properties": {
+          "after_path": ".vault/skills/atomic-vault.md",
+          "before_path": ".vault/skills/atomic-vault.md",
+          "content_status": "unavailable",
+          "path": ".vault/skills/atomic-vault.md",
+          "status": "unavailable"
+        }
+      },
+      {
+        "id": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA",
+        "kind": "compared_file",
+        "label": ".atomicignore",
+        "properties": {
+          "after_path": ".atomicignore",
+          "before_path": ".atomicignore",
+          "content_status": "unavailable",
+          "path": ".atomicignore",
+          "status": "unavailable"
+        }
+      },
+      {
+        "id": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:SF6RLBV3QEOMGQGKPT6YRTWPOH2DE3WK2X35NEFUWG5T5D45HVJA",
+        "kind": "compared_file",
+        "label": ".vault/prompts/system_prompt.md",
+        "properties": {
+          "after_path": ".vault/prompts/system_prompt.md",
+          "before_path": ".vault/prompts/system_prompt.md",
+          "content_status": "unavailable",
+          "path": ".vault/prompts/system_prompt.md",
+          "status": "unavailable"
+        }
+      },
+      {
+        "id": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:Y6LAYDRCLA4TU74X272BVK6HZJ54GDYTGKNEB2L2TMK6IWWAPVOQ",
+        "kind": "compared_file",
+        "label": ".vault/memory/MEMORY.md",
+        "properties": {
+          "after_path": ".vault/memory/MEMORY.md",
+          "before_path": ".vault/memory/MEMORY.md",
+          "content_status": "unavailable",
+          "path": ".vault/memory/MEMORY.md",
+          "status": "unavailable"
+        }
+      },
+      {
+        "id": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA",
+        "kind": "compared_file",
+        "label": "app.ts",
+        "properties": {
+          "after_path": "app.ts",
+          "before_path": "app.ts",
+          "content_status": "modified",
+          "path": "app.ts",
+          "status": "modified"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "finding:3R7MRUJKBQXYKBRCQJY3R4LADXGGBHVCHXGPOBRPXDVLWYDUNW2Q",
+        "relation": "concerns_rule",
+        "to": "rule:anti-slop.empty-catch"
+      },
+      {
+        "from": "finding:3R7MRUJKBQXYKBRCQJY3R4LADXGGBHVCHXGPOBRPXDVLWYDUNW2Q",
+        "relation": "located_at",
+        "to": "location:SX7IFL5TMPZOEXPLE7PGAOTLFOVG5LXENXHRI6QS6RQ56ZVLZGWQ"
+      },
+      {
+        "from": "finding:3R7MRUJKBQXYKBRCQJY3R4LADXGGBHVCHXGPOBRPXDVLWYDUNW2Q",
+        "relation": "supported_by",
+        "to": "evidence:I73QWYPRZS5DNM7R33LNHP6F2DM3KT5NQB6A6SXK76XDGHMMJIHQ"
+      },
+      {
+        "from": "finding:3R7MRUJKBQXYKBRCQJY3R4LADXGGBHVCHXGPOBRPXDVLWYDUNW2Q",
+        "relation": "supported_by",
+        "to": "evidence:UE7EZCB5UOJAXATH5CFYSSNGQLSUKYSUJSR3ZI47NK6GI6Y63XMQ"
+      },
+      {
+        "from": "finding:3R7MRUJKBQXYKBRCQJY3R4LADXGGBHVCHXGPOBRPXDVLWYDUNW2Q",
+        "relation": "supported_by",
+        "to": "evidence:YA36U2KNSALEMZ7QNHX4F56A2ZNSUNBKDBYH4J7C7RAOKXMMPUYQ"
+      },
+      {
+        "from": "location:HZLKSV4XGWJABQWRARORDAYDLEDYI5R5EMM26KHXRHLLMT32HAHA",
+        "relation": "in_file",
+        "to": "urn:atomic:project:D3BD73DXCSQJQ2TC2KMM5Y37BDW5ZPFGN3VZJMIZHCTNJTUP7K6Q:file:app.ts"
+      },
+      {
+        "from": "location:SX7IFL5TMPZOEXPLE7PGAOTLFOVG5LXENXHRI6QS6RQ56ZVLZGWQ",
+        "relation": "in_file",
+        "to": "urn:atomic:project:D3BD73DXCSQJQ2TC2KMM5Y37BDW5ZPFGN3VZJMIZHCTNJTUP7K6Q:file:app.ts"
+      },
+      {
+        "from": "metric-subject:S3HGI7FBTIXY2S5FO5QZPXV56WHZSSTUQCRDJ566JAHI5VXTSUUA",
+        "relation": "located_at",
+        "to": "location:HZLKSV4XGWJABQWRARORDAYDLEDYI5R5EMM26KHXRHLLMT32HAHA"
+      },
+      {
+        "from": "metric:2Y6DBYULFJQ6DTBDJQMHEZ4HVXTBCMUMQRENY6NM3BS6WHEQQT3Q",
+        "relation": "defined_by",
+        "to": "metric-card:metric.class-length"
+      },
+      {
+        "from": "metric:2Y6DBYULFJQ6DTBDJQMHEZ4HVXTBCMUMQRENY6NM3BS6WHEQQT3Q",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ"
+      },
+      {
+        "from": "metric:3LQTBUGMGDEAQZFLYVDNB42PXXBJNMHJPQFH6R6L6WUDDZCXVQSA",
+        "relation": "defined_by",
+        "to": "metric-card:metric.cyclomatic-complexity"
+      },
+      {
+        "from": "metric:3LQTBUGMGDEAQZFLYVDNB42PXXBJNMHJPQFH6R6L6WUDDZCXVQSA",
+        "relation": "located_at",
+        "to": "location:HZLKSV4XGWJABQWRARORDAYDLEDYI5R5EMM26KHXRHLLMT32HAHA"
+      },
+      {
+        "from": "metric:3LQTBUGMGDEAQZFLYVDNB42PXXBJNMHJPQFH6R6L6WUDDZCXVQSA",
+        "relation": "measures_structure",
+        "to": "metric-subject:S3HGI7FBTIXY2S5FO5QZPXV56WHZSSTUQCRDJ566JAHI5VXTSUUA"
+      },
+      {
+        "from": "metric:3LQTBUGMGDEAQZFLYVDNB42PXXBJNMHJPQFH6R6L6WUDDZCXVQSA",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ"
+      },
+      {
+        "from": "metric:3UVXRDUQ3UZUW252ZUESRVH66MIDJ4RTLEQBUSQSZ6CTYBXDSVUA",
+        "relation": "defined_by",
+        "to": "metric-card:metric.method-length"
+      },
+      {
+        "from": "metric:3UVXRDUQ3UZUW252ZUESRVH66MIDJ4RTLEQBUSQSZ6CTYBXDSVUA",
+        "relation": "located_at",
+        "to": "location:HZLKSV4XGWJABQWRARORDAYDLEDYI5R5EMM26KHXRHLLMT32HAHA"
+      },
+      {
+        "from": "metric:3UVXRDUQ3UZUW252ZUESRVH66MIDJ4RTLEQBUSQSZ6CTYBXDSVUA",
+        "relation": "measures_structure",
+        "to": "metric-subject:S3HGI7FBTIXY2S5FO5QZPXV56WHZSSTUQCRDJ566JAHI5VXTSUUA"
+      },
+      {
+        "from": "metric:3UVXRDUQ3UZUW252ZUESRVH66MIDJ4RTLEQBUSQSZ6CTYBXDSVUA",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ"
+      },
+      {
+        "from": "metric:3ZQUTXGSMZSXEKWMGVQVBAQVPQJFNXOYP77GGTH564E7XRBY3JJA",
+        "relation": "defined_by",
+        "to": "metric-card:metric.dependency-fan-out"
+      },
+      {
+        "from": "metric:3ZQUTXGSMZSXEKWMGVQVBAQVPQJFNXOYP77GGTH564E7XRBY3JJA",
+        "relation": "located_at",
+        "to": "location:HZLKSV4XGWJABQWRARORDAYDLEDYI5R5EMM26KHXRHLLMT32HAHA"
+      },
+      {
+        "from": "metric:3ZQUTXGSMZSXEKWMGVQVBAQVPQJFNXOYP77GGTH564E7XRBY3JJA",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ"
+      },
+      {
+        "from": "metric:52OAOH7WPXYOQR3R5RDSS3BSSUWD2VBYENMS7PJIAWADVJLN27CA",
+        "relation": "defined_by",
+        "to": "metric-card:metric.class-length"
+      },
+      {
+        "from": "metric:52OAOH7WPXYOQR3R5RDSS3BSSUWD2VBYENMS7PJIAWADVJLN27CA",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A"
+      },
+      {
+        "from": "metric:5ANQFUGXGF62P3WXIPN4IIMOPTSHNURDO4FGUPGIUZBSHULJLZDA",
+        "relation": "defined_by",
+        "to": "metric-card:metric.duplicated-tokens"
+      },
+      {
+        "from": "metric:5ANQFUGXGF62P3WXIPN4IIMOPTSHNURDO4FGUPGIUZBSHULJLZDA",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A"
+      },
+      {
+        "from": "metric:6RELTGM43VJHNTP634LXOPZG6WRRIC4IID7VPHKHKTETU6NEPPBQ",
+        "relation": "defined_by",
+        "to": "metric-card:metric.nesting-depth"
+      },
+      {
+        "from": "metric:6RELTGM43VJHNTP634LXOPZG6WRRIC4IID7VPHKHKTETU6NEPPBQ",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A"
+      },
+      {
+        "from": "metric:DOHP5PAUKLRAXXU2NPYPYIZT3QLH6MSS5EHNGQHSZ6S4556CLS7A",
+        "relation": "defined_by",
+        "to": "metric-card:metric.parameter-count"
+      },
+      {
+        "from": "metric:DOHP5PAUKLRAXXU2NPYPYIZT3QLH6MSS5EHNGQHSZ6S4556CLS7A",
+        "relation": "located_at",
+        "to": "location:HZLKSV4XGWJABQWRARORDAYDLEDYI5R5EMM26KHXRHLLMT32HAHA"
+      },
+      {
+        "from": "metric:DOHP5PAUKLRAXXU2NPYPYIZT3QLH6MSS5EHNGQHSZ6S4556CLS7A",
+        "relation": "measures_structure",
+        "to": "metric-subject:S3HGI7FBTIXY2S5FO5QZPXV56WHZSSTUQCRDJ566JAHI5VXTSUUA"
+      },
+      {
+        "from": "metric:DOHP5PAUKLRAXXU2NPYPYIZT3QLH6MSS5EHNGQHSZ6S4556CLS7A",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ"
+      },
+      {
+        "from": "metric:EEY3XYZVPPUOPPUDONQG7YCGC5DZP3XX4DVW7GRMKLKZARM6OP5Q",
+        "relation": "defined_by",
+        "to": "metric-card:metric.public-surface"
+      },
+      {
+        "from": "metric:EEY3XYZVPPUOPPUDONQG7YCGC5DZP3XX4DVW7GRMKLKZARM6OP5Q",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A"
+      },
+      {
+        "from": "metric:I2OZOSRCWCX7FJYYTVB37HMEJLFB4FIPPJLVMWEQR6GWY55YM2EQ",
+        "relation": "defined_by",
+        "to": "metric-card:metric.parameter-count"
+      },
+      {
+        "from": "metric:I2OZOSRCWCX7FJYYTVB37HMEJLFB4FIPPJLVMWEQR6GWY55YM2EQ",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A"
+      },
+      {
+        "from": "metric:IGZIBHO57OSD5PSWUXBLIJRZR2DMMSZG5FUUZHEINYQF2XTJRHXA",
+        "relation": "defined_by",
+        "to": "metric-card:metric.class-complexity"
+      },
+      {
+        "from": "metric:IGZIBHO57OSD5PSWUXBLIJRZR2DMMSZG5FUUZHEINYQF2XTJRHXA",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ"
+      },
+      {
+        "from": "metric:IZIMD4H2V2AFNT3VY7YM4P2ROUNXRDKGB5QXIC63QNMP74WAGMWQ",
+        "relation": "defined_by",
+        "to": "metric-card:metric.method-length"
+      },
+      {
+        "from": "metric:IZIMD4H2V2AFNT3VY7YM4P2ROUNXRDKGB5QXIC63QNMP74WAGMWQ",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A"
+      },
+      {
+        "from": "metric:NPXVT4MNPTGUVCPLHZAATFIWYSDNC3JTQ7TXBPNS7A3FHDM63HCQ",
+        "relation": "defined_by",
+        "to": "metric-card:metric.duplicated-tokens"
+      },
+      {
+        "from": "metric:NPXVT4MNPTGUVCPLHZAATFIWYSDNC3JTQ7TXBPNS7A3FHDM63HCQ",
+        "relation": "located_at",
+        "to": "location:HZLKSV4XGWJABQWRARORDAYDLEDYI5R5EMM26KHXRHLLMT32HAHA"
+      },
+      {
+        "from": "metric:NPXVT4MNPTGUVCPLHZAATFIWYSDNC3JTQ7TXBPNS7A3FHDM63HCQ",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ"
+      },
+      {
+        "from": "metric:PMASGIXG6IHYKWJEJTPNRYAJHKQ3I2YCRAVV2IDDXGJM75NFEE5Q",
+        "relation": "defined_by",
+        "to": "metric-card:metric.method-count"
+      },
+      {
+        "from": "metric:PMASGIXG6IHYKWJEJTPNRYAJHKQ3I2YCRAVV2IDDXGJM75NFEE5Q",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A"
+      },
+      {
+        "from": "metric:PPVUNI6W6QYPLF6QL4W75RNDBLIHQX4TK6F6RYRU4WAVSEZTOB6Q",
+        "relation": "defined_by",
+        "to": "metric-card:metric.method-count"
+      },
+      {
+        "from": "metric:PPVUNI6W6QYPLF6QL4W75RNDBLIHQX4TK6F6RYRU4WAVSEZTOB6Q",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ"
+      },
+      {
+        "from": "metric:PWM7HI5CM5U3NILPHE27GO74KPTFCW6HM2TLWNMXODCFBMNQMTJQ",
+        "relation": "defined_by",
+        "to": "metric-card:metric.dependency-fan-out"
+      },
+      {
+        "from": "metric:PWM7HI5CM5U3NILPHE27GO74KPTFCW6HM2TLWNMXODCFBMNQMTJQ",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A"
+      },
+      {
+        "from": "metric:TTABHN3XDQ2V42Z7OJAWXGBR5P5TOXGTCNKQEFN33S244MDE2U2A",
+        "relation": "defined_by",
+        "to": "metric-card:metric.class-complexity"
+      },
+      {
+        "from": "metric:TTABHN3XDQ2V42Z7OJAWXGBR5P5TOXGTCNKQEFN33S244MDE2U2A",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A"
+      },
+      {
+        "from": "metric:TZTTBAYSMGLO67KYEV37FHYKFW7SCZ3CHOOOUF2DFKJJWMQRKNTQ",
+        "relation": "defined_by",
+        "to": "metric-card:metric.nesting-depth"
+      },
+      {
+        "from": "metric:TZTTBAYSMGLO67KYEV37FHYKFW7SCZ3CHOOOUF2DFKJJWMQRKNTQ",
+        "relation": "located_at",
+        "to": "location:HZLKSV4XGWJABQWRARORDAYDLEDYI5R5EMM26KHXRHLLMT32HAHA"
+      },
+      {
+        "from": "metric:TZTTBAYSMGLO67KYEV37FHYKFW7SCZ3CHOOOUF2DFKJJWMQRKNTQ",
+        "relation": "measures_structure",
+        "to": "metric-subject:S3HGI7FBTIXY2S5FO5QZPXV56WHZSSTUQCRDJ566JAHI5VXTSUUA"
+      },
+      {
+        "from": "metric:TZTTBAYSMGLO67KYEV37FHYKFW7SCZ3CHOOOUF2DFKJJWMQRKNTQ",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ"
+      },
+      {
+        "from": "metric:XNRBXUMKKF6QOCYBWNBAXF2WNDW4AWG27JIQGDCYBO2FNZPVWFBQ",
+        "relation": "defined_by",
+        "to": "metric-card:metric.public-surface"
+      },
+      {
+        "from": "metric:XNRBXUMKKF6QOCYBWNBAXF2WNDW4AWG27JIQGDCYBO2FNZPVWFBQ",
+        "relation": "located_at",
+        "to": "location:HZLKSV4XGWJABQWRARORDAYDLEDYI5R5EMM26KHXRHLLMT32HAHA"
+      },
+      {
+        "from": "metric:XNRBXUMKKF6QOCYBWNBAXF2WNDW4AWG27JIQGDCYBO2FNZPVWFBQ",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:52EAH6PNQRM24RHNLKZS5OYF5F73CC3TLD43O3JBUJBITDO2TYJQ"
+      },
+      {
+        "from": "metric:ZUYXURTCCVFZF2BTK7TH6V6TWCKXILN434YDGCWY65RO2CXEKLSA",
+        "relation": "defined_by",
+        "to": "metric-card:metric.cyclomatic-complexity"
+      },
+      {
+        "from": "metric:ZUYXURTCCVFZF2BTK7TH6V6TWCKXILN434YDGCWY65RO2CXEKLSA",
+        "relation": "within_comparison_scope",
+        "to": "metric-scope:SAE4HM4PESSKQT2VIU5ZSF7SXYUS3BIG4HE36K6GMQLTZM7CLF7A"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:237XW4PAU4TEOJDEWZODOWQWQRO5ZRW2YCC4RGARC4FOHRHCN6CQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:27N5S3OHF6A6EEBTEDV44YU63XJJVAF4C7FS5FXKFPA72THYZYVQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:2EBXCJBFW2MI6PCKAJNMKENLLSPUQV63D3ZNVFFRENKS6GRJ2M2A"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:2WOLGDEVLR6AYETXXZICQ6WVLZ5WAIA6EKWDSS5QQQ4S4RW2J3PQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:4X5GXKOSVZUXYBPWRX3DKQKJ7356GWABV5X2UZ5XXNDD7FTSACXQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:5LCCWSDONYUU3PZWZENYYQJZQCVDKJ7JUTL32QEBQF5SEVYKHDCA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:5OYPJXCTHFM7EPPP3ES22FGLTR7IVEXI5HXA7NKLUDEMM3BUITUQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:5UV2IX6NDFHS22JOGFHB5TPVBS7TOSO4XEAM36EMR4FYXM3MLW4Q"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:6JDJOUD4NMCUZRYZDZASWQQQQI7MNK25CMQOH56YM3CM5UTEX4VQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:6NP7U5BGL5WSPLTSYSYIYXM5DW24XJJDLJ7I4D2NIJBIPK54HU4Q"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:7KEVB4NL2XDHJDJQPCQ7LNDTAYGANTW6V6ZNCRQKSR3HLOMUKVUA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:7UC3RHAOGOYJC5OSZUY32MJUBMY4JCLR6ATVZSZZLUSVHBCUJAUQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:BR5F6NCRRWZCI6V3BQWFST5CB3CGBCE2P7W6NHGGPMCBCK2TBV6Q"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:CZXLYVQMYHPGYVZGWJLJYLNI5IZQFS3FDZ757O5FP5QEGQPV3CFQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:D6APF2AZ5R5O5Q42UOARQNRMIPUGSUGGQFLBZRIDMSTA7XHZ54CQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:EZ5RECM2ETPFUZZLEOSK6D3KMF7NWVQ6L2GYNCC5OD7IKPXUNLVQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:FS2RYIKT53Z23WSDWFHM4Z4DQOHOROTJ2373E7H4HYDR33KCUYFA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:GNLFZQO3U4TSXEQIQRG2GBAG4WHZ3MKR47OHCDQJY2QYRJO7XNIQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:HKWBGG2VWQOJ3HF5JLF2IO7QWILNY7GU5VV5K4YCLA67ALME6ROA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:IQM3BMFRL3HLVWNRFGTHKGEMVKOTF3C7I2PYMZDTVGYKADXPT7DQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:J7T7VU6VO6SP5JMSEDYVMKWEFAGCAFFQ24MVOCBSDORCXRGOMZ4A"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:JBHWZJH6M3WWG6PO6WOMGY4CJBOQ7O3KNZMM3B7MVPT3Y3DK7ZZA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:JTWRYUB3SNQCSJWQAMMNVDOH7Q7ETSFF5JYUWWTUN54ZCD42DHNA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:K5DQKPL7OUDLKP5JI2AJKNYB6FECLGPXOLKGY3E5N4BR5IYAZ6BQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:KQBYPJOHH4ZT44RE5R4EKM6GPBVJXQHUYDLANJ63EKVZ3KUQQGCA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:KUSAI5X2GKBHJHXWS5T4X7DT7RVM57RO4ZUCPJUBDA3IXAINUBWA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:L2LXATITTHBDWF2ID7P7REVML2B6VG6AAVUTDMAE2IE236J5KVFQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:N3EYLACYKDS7IY6M3HY6UZPPRQHIUYRHYNXGJ3ZQNVKCK5UERPFQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:NEYFPFTYPSBTBRXWE4DEKFZXXPWRCV4JETYQU2MDYGZQJFO5UWIA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:RECOZK4O3XTNPJZPARJXWF3JJNF5NC73USNROPL3AHTBTBLPIX2A"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:RILG6RZ26RIRAC3OB2S7W6KXABSJTTCFNIXR3CMGIAUHTZ4T2LJQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:S2KPXLVCAQVFJSWJR5RW2NHLL42MRFXSUZJNIQARULLLWQVQSXRA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:SUTOKJEIUMYSNMV23GPTLNYT6PEKQ2OTMASP6F4VPUCSJ74M2ZUA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:TLVUU7QR6PVRWLDELBCDSZOEG3EOWA5M2POGWPUACCAZTQZDTIQQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:TY7SAHCPZRUMKUPBLPAAPECMARB6FVI34DZFIKBMWJ4RD4V3YC7A"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:UCNS456CJIJP52OWIQWNRSJREBJ7HUPV5KB7TLWPLY4YDRPLKMHA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:WBIEIVZK6QN2NAACUAY2IEGEUUFU7VGVSELK6BJJKGHCX4OQH3MQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:YAR3V6BYL6SJO4QWSV2HKD2AX3J75BHKZ3ZCKMJEYPZW6XEJMRGQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:YF5LYE5JNVCMKAXDH7AJBXNZSLG6Q5P7SU45CDVNWWFUPQ6GH52A"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "has_check",
+        "to": "check:YTCDO64NJKASVGTK2BMRZLZIIKKDZOJSAGWSBWVR43HT5ENQQJNQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:2Y6DBYULFJQ6DTBDJQMHEZ4HVXTBCMUMQRENY6NM3BS6WHEQQT3Q"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:3LQTBUGMGDEAQZFLYVDNB42PXXBJNMHJPQFH6R6L6WUDDZCXVQSA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:3UVXRDUQ3UZUW252ZUESRVH66MIDJ4RTLEQBUSQSZ6CTYBXDSVUA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:52OAOH7WPXYOQR3R5RDSS3BSSUWD2VBYENMS7PJIAWADVJLN27CA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:5ANQFUGXGF62P3WXIPN4IIMOPTSHNURDO4FGUPGIUZBSHULJLZDA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:6RELTGM43VJHNTP634LXOPZG6WRRIC4IID7VPHKHKTETU6NEPPBQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:DOHP5PAUKLRAXXU2NPYPYIZT3QLH6MSS5EHNGQHSZ6S4556CLS7A"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:I2OZOSRCWCX7FJYYTVB37HMEJLFB4FIPPJLVMWEQR6GWY55YM2EQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:IGZIBHO57OSD5PSWUXBLIJRZR2DMMSZG5FUUZHEINYQF2XTJRHXA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:IZIMD4H2V2AFNT3VY7YM4P2ROUNXRDKGB5QXIC63QNMP74WAGMWQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:NPXVT4MNPTGUVCPLHZAATFIWYSDNC3JTQ7TXBPNS7A3FHDM63HCQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:PMASGIXG6IHYKWJEJTPNRYAJHKQ3I2YCRAVV2IDDXGJM75NFEE5Q"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:PPVUNI6W6QYPLF6QL4W75RNDBLIHQX4TK6F6RYRU4WAVSEZTOB6Q"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:TTABHN3XDQ2V42Z7OJAWXGBR5P5TOXGTCNKQEFN33S244MDE2U2A"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:TZTTBAYSMGLO67KYEV37FHYKFW7SCZ3CHOOOUF2DFKJJWMQRKNTQ"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "measures",
+        "to": "metric:ZUYXURTCCVFZF2BTK7TH6V6TWCKXILN434YDGCWY65RO2CXEKLSA"
+      },
+      {
+        "from": "pass:anti_slop",
+        "relation": "reports",
+        "to": "finding:3R7MRUJKBQXYKBRCQJY3R4LADXGGBHVCHXGPOBRPXDVLWYDUNW2Q"
+      },
+      {
+        "from": "pass:blast_radius_risk",
+        "relation": "analyzes_direct_impact",
+        "to": "direct-impact:urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ"
+      },
+      {
+        "from": "pass:blast_radius_risk",
+        "relation": "assesses_risk",
+        "to": "risk-summary"
+      },
+      {
+        "from": "pass:blast_radius_risk",
+        "relation": "measures",
+        "to": "metric:3ZQUTXGSMZSXEKWMGVQVBAQVPQJFNXOYP77GGTH564E7XRBY3JJA"
+      },
+      {
+        "from": "pass:blast_radius_risk",
+        "relation": "measures",
+        "to": "metric:EEY3XYZVPPUOPPUDONQG7YCGC5DZP3XX4DVW7GRMKLKZARM6OP5Q"
+      },
+      {
+        "from": "pass:blast_radius_risk",
+        "relation": "measures",
+        "to": "metric:PWM7HI5CM5U3NILPHE27GO74KPTFCW6HM2TLWNMXODCFBMNQMTJQ"
+      },
+      {
+        "from": "pass:blast_radius_risk",
+        "relation": "measures",
+        "to": "metric:XNRBXUMKKF6QOCYBWNBAXF2WNDW4AWG27JIQGDCYBO2FNZPVWFBQ"
+      },
+      {
+        "from": "review",
+        "relation": "compares_views",
+        "to": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ"
+      },
+      {
+        "from": "review",
+        "relation": "excludes_from_code_analysis",
+        "to": "excluded-vault"
+      },
+      {
+        "from": "review",
+        "relation": "has_pass",
+        "to": "pass:anti_slop"
+      },
+      {
+        "from": "review",
+        "relation": "has_pass",
+        "to": "pass:blast_radius_risk"
+      },
+      {
+        "from": "review",
+        "relation": "has_pass",
+        "to": "pass:intent_conformance"
+      },
+      {
+        "from": "risk-summary",
+        "relation": "triggered_by",
+        "to": "risk-rule:risk.structural-alerts"
+      },
+      {
+        "from": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+        "relation": "compares_file",
+        "to": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:5O6SYWATSYX56ETSRFIR5VGW5QBNYQMW5ND2BV7HAP32SFAXXKUA"
+      },
+      {
+        "from": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+        "relation": "compares_file",
+        "to": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:6ODHFT7RKRGA2YKRRY6WML5UTVNWWNFGESP256ME4ZSC6IDO23HA"
+      },
+      {
+        "from": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+        "relation": "compares_file",
+        "to": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:JOJLWBAXCPZPQHBRVPLRIHPUYIMIINFLJBF4BS36E2ZWH32SMZMA"
+      },
+      {
+        "from": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+        "relation": "compares_file",
+        "to": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:SF6RLBV3QEOMGQGKPT6YRTWPOH2DE3WK2X35NEFUWG5T5D45HVJA"
+      },
+      {
+        "from": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+        "relation": "compares_file",
+        "to": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:Y6LAYDRCLA4TU74X272BVK6HZJ54GDYTGKNEB2L2TMK6IWWAPVOQ"
+      },
+      {
+        "from": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+        "relation": "compares_file",
+        "to": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA"
+      }
+    ],
+    "diagnostics": [
+      "Direct impact compares the two named effective recorded snapshots. Unchanged sources are caller context, not additional changed roots; no patch-prefix replay or dirty-source fallback.",
+      "Report-local judgments are not signed approval. Current intent definitions are source-hashed context, not authenticated historical criteria.",
+      "TEPLYY6ZGV4SMOFOGDSOXDTOYTGWV44RC4AQ4U5O2LHZVYZO7BYQ (added_to_after): missing governing intent; file overlap is not a declaration"
+    ],
+    "risk": {
+      "assessment": {
+        "rating": "medium",
+        "confidence": "low",
+        "coverage": "partial",
+        "rationale": "Rule-based change-review risk under atomic.change-risk.v1 / balanced. This prioritizes inspection; it is not a defect probability or approval.",
+        "evidence": [
+          {
+            "kind": "reference",
+            "reference": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA:anti-slop.empty-catch",
+            "observation": "risk.structural-alerts: 1 introduced/uncertain automated structural alerts require contextual review"
+          }
+        ],
+        "limitations": [
+          "1 relevant source reference(s) need additional receiver/import context; excluded from bound-caller counts",
+          "Compared the complete effective named-view states, not intermediate authored patches. Semantic callable IDs are path/module-addressed; a recorded file rename can change bindings. Caller context is bounded by the existing semantic selector; compiler/type/runtime/test execution is not performed.",
+          "Static review-risk estimate; runtime, security and executed-test coverage are not assessed.",
+          "Unresolved reference expressions are excluded from observed callers"
+        ]
+      },
+      "basis": "rule_model",
+      "findings": [],
+      "unverified_call_candidates": 0,
+      "unverified_import_candidates": 0,
+      "relationship_coverage": "Recorded before/after statically bound free-function calls via supported lexical/import/module paths; unresolved receivers/dynamic bindings are excluded, not guessed. Not compiler/type or whole-program proof.",
+      "signals": [],
+      "impact": [
+        {
+          "change": "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ",
+          "changed_functions": [
+            {
+              "id": "app.ts#greet",
+              "before": {
+                "path": "app.ts",
+                "start_line": 1,
+                "end_line": 3
+              },
+              "after": {
+                "path": "app.ts",
+                "start_line": 1,
+                "end_line": 6
+              },
+              "change": "modified",
+              "signature_changed": false
+            }
+          ],
+          "callers_before": [],
+          "callers_after": [],
+          "callees_after": [],
+          "issues": [],
+          "gaps": [
+            "1 relevant source reference(s) need additional receiver/import context; excluded from bound-caller counts",
+            "Compared the complete effective named-view states, not intermediate authored patches. Semantic callable IDs are path/module-addressed; a recorded file rename can change bindings. Caller context is bounded by the existing semantic selector; compiler/type/runtime/test execution is not performed."
+          ],
+          "inspected_files_before": 1,
+          "inspected_files_after": 1,
+          "searched_files_before": 0,
+          "searched_files_after": 0,
+          "checked_call_contracts": 0,
+          "compatible_call_contracts": 0,
+          "preexisting_incompatible_contracts": 0,
+          "code_changed": true,
+          "contract_assessment": "not_evaluated",
+          "source_selection_complete": true,
+          "unresolved_references": 1
+        }
+      ],
+      "model": {
+        "model": "atomic.change-risk.v1",
+        "profile": {
+          "name": "balanced",
+          "broad_functions": 50,
+          "broad_files": 5,
+          "broad_components": 2,
+          "api_functions": 20,
+          "api_components": 3,
+          "api_growth": 10,
+          "propagation_callers": 25,
+          "propagation_files": 5,
+          "moderate_functions": 10,
+          "moderate_files": 5,
+          "moderate_callers": 5
+        },
+        "rating": "medium",
+        "evidence_complete": false,
+        "rules": [
+          {
+            "id": "risk.structural-alerts",
+            "level": "medium",
+            "reason": "1 introduced/uncertain automated structural alerts require contextual review",
+            "references": [
+              "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA:anti-slop.empty-catch"
+            ]
+          }
+        ],
+        "facts": {
+          "available": true,
+          "production_functions": 1,
+          "existing_production_functions": 1,
+          "signature_changes": 0,
+          "test_support_functions": 0,
+          "structural_alerts": 1,
+          "production_paths": [
+            "app.ts"
+          ],
+          "components": [
+            "<root>"
+          ],
+          "observed_production_callers": 0,
+          "observed_test_support_callers": 0,
+          "existing_production_callers": 0,
+          "existing_caller_files": 0,
+          "outside_change_callers": 0,
+          "public_growth": 0,
+          "added_file_public_units": 0,
+          "public_removed": 0,
+          "dependency_growth": 0,
+          "non_callable_paths": [],
+          "source_selection_complete": true,
+          "unresolved_references": 1,
+          "surface_measurements_complete": true,
+          "unknowns": [
+            "Unresolved reference expressions are excluded from observed callers"
+          ],
+          "references": {
+            "alerts": [
+              "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:file:YEPNE5ZL6T4X4UT56YC5COFEMSS3XIDTNIKOO7BOIYDDXXURMTXA:anti-slop.empty-catch"
+            ],
+            "change": [
+              "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:after:app.ts:1-6",
+              "urn:atomic:view-comparison:F2U5HKHVPDJBWJ572QBKRHV2CSVPBEDXJWMJOT5VHIOHOCO6UJGQ:semantic-source-comparison"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

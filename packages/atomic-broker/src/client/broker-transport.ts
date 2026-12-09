@@ -6,13 +6,27 @@ export function createBrokerTransport(connection: BrokerConnection, local: Atomi
   return {
     kind: "broker",
     async execute(command, call) {
-      // A report predicate is a function and cannot cross the wire; such a command is a read, which the daemon never gates.
-      if (command.acceptsReport !== undefined) return local.execute(command, call)
+      // A report predicate is a function and cannot cross the wire; only bypass when no serializable acceptedExitCodes are given.
+      if (command.acceptsReport !== undefined && command.acceptedExitCodes === undefined) {
+        return local.execute(command, call)
+      }
+      const wireCommand =
+        command.acceptsReport === undefined
+          ? command
+          : {
+              operation: command.operation,
+              args: command.args,
+              mutation: command.mutation,
+              ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
+              ...(command.timeoutMs === undefined ? {} : { timeoutMs: command.timeoutMs }),
+              ...(command.outputLimitBytes === undefined ? {} : { outputLimitBytes: command.outputLimitBytes }),
+              ...(command.acceptedExitCodes === undefined ? {} : { acceptedExitCodes: [...command.acceptedExitCodes] }),
+            }
       const request = async () =>
         z.object({ stdout: z.string() }).parse(
           await connection.request(
             "atomic/exec",
-            { command, cwd: call.cwd },
+            { command: wireCommand, cwd: call.cwd },
             {
               timeoutMs: (command.timeoutMs ?? ATOMIC_READ_TIMEOUT_MS) + 2000,
               signal: call.signal,

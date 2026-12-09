@@ -131,6 +131,8 @@ describe("loadOmoConfig atomic authorization", () => {
         timeout_ms: 120_000,
         lease_seconds: 86_400,
         promotion: "manual",
+        intent_policy: "require_started",
+        audit: { enabled: true, block_on: "critical" },
         remote: { enabled: false, ttl_seconds: 7200, capabilities: [] },
         oci: { enabled: false },
       },

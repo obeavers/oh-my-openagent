@@ -61,6 +61,7 @@ export async function logCodexHookError(
       hook: hook.slice(0, 64),
       code,
       ...(error instanceof AtomicError ? { operation: error.operation } : {}),
+      ...(error instanceof AtomicError && error.recovery !== undefined ? { recovery: error.recovery } : {}),
       message: sanitizeHookErrorMessage(rawMessage),
     }
     await appendFile(logPath, `${JSON.stringify(entry)}\n`, { mode: 0o600 })

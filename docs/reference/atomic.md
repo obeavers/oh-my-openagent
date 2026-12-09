@@ -10,11 +10,11 @@ The design and the evidence behind each decision live in [docs/design/atomic-int
 
 OmO never sets Atomic up for you. It won't run `atomic init`, `atomic identity new`, `atomic agent enable`, `atomic query reindex` or `embed`, and it never edits Atomic's permissions or agent registrations. (`atomic query enrich --change <HASH>` runs only when explicitly opted into via user-only `atomic.enrich.enabled`.) Do these steps yourself, once per machine or repository:
 
-1. Install the Atomic CLI. The integration targets Atomic 0.22.1 and newer releases (using pinned 0.22.1 contracts and live capability probes on newer releases); older releases or binaries missing required capabilities report `version_unsupported`.
+1. Install the Atomic CLI. The integration natively supports Atomic 0.22.1+ and 0.23.x with pinned contract families (newer releases run live capability probes and cache results under `~/.omo/cache/atomic-capabilities.json`); older releases or binaries missing required capabilities report `version_unsupported`.
 2. Create an identity: `atomic identity new '<name>' --email <address> --set-default`. Read-only tools work without one, but recording, sandboxes and promotion need it.
 3. Initialize the repository: `atomic init --vault`.
 4. Adopt the source tree so sandboxes have something to copy: `atomic add <paths>` then `atomic record -m '<message>'`, or `atomic git import` to bring in git history. Doctor reports how many git-tracked files Atomic still sees as untracked.
-5. Make sure `.atomic/`, `.vault/` and `.atomicignore` stay out of git. Doctor checks this too.
+5. Make sure `.atomic/` and `.vault/` stay out of git. Doctor checks this too. `.atomicignore` is shareable and safe to commit across collaborators.
 6. Turn the integration on in your **user** config, `~/.omo/omo.jsonc`:
 
 ```jsonc
@@ -57,7 +57,7 @@ bunx oh-my-opencode doctor                         # OpenCode, includes the "Ato
 bunx oh-my-opencode doctor --platform codex --json # Codex, includes "codex-atomic"
 ```
 
-Senpi reports the same Core diagnostic through its Atomic component and the `omo-atomic` skill. When the flag is off the check returns `skip` and spawns nothing.
+Senpi exposes `/atomic-doctor` and `/atomic-review` slash commands alongside the `omo-atomic` skill; OpenCode exposes `/atomic-review` alongside `oh-my-opencode doctor`. When the flag is off the check returns `skip` and spawns nothing.
 
 The report covers the authorization source, binary path and version, repository and view, identity, recording owner and collisions, index staleness, platform capability, built-in and custom PurRDF SHACL publication validation (in both OpenCode and Codex doctor checks), retained or indeterminate workspaces, adoption state, actionable onboarding/remediation hints (`atomic init`, `atomic identity new`, `atomic query reindex`, `atomic agent enable`), and whether the Atomic directories are ignored in git. It also lists queued and in-flight recording entries without changing them. To discard an in-flight entry after reviewing it, authorize `atomic_workspace` with `operation: "discard_recording"` and the `recording_key` shown by doctor. The tool verifies the recorded Atomic session first. It does not replay an uncertain entry or delete queued work. Common codes:
 
@@ -69,21 +69,22 @@ The report covers the authorization source, binary path and version, repository 
 | `recording_owner_conflict` | `owner: "omo"` but another recorder is installed | Remove one recorder, or use `auto` |
 | `recording_owner_unknown` | The recorder inventory can't be verified under `owner: "auto"` | Set `recording.owner: "omo"` to opt in interactively on Codex, or see the Codex limitation below |
 | `view_missing` | The configured view doesn't exist | Check `atomic view list` |
+| `span_migration_required` | Repository spans need schema migration for Atomic 0.23+ | Run `atomic doctor migrate-spans` after reviewing `--dry-run` |
 
 ## What turns on
 
 | Surface | OpenCode | Senpi | Codex |
 |---|---|---|---|
-| Tools | `atomic_vcs` (incl. `provenance`), `atomic_op`, `atomic_query` (incl. `validate`, `ask`), `atomic_why` (incl. `sign`), `atomic_session`, `atomic_context`, `atomic_sync`, `atomic_intent` (incl. `graph`), `atomic_memory` (plus opt-in `atomic_git_bridge`) | Same tools (plus `atomic_distill`) | Same operations through the `omo-atomic` guide and the bundled CLI (including opt-in `atomic_git_bridge`) |
+| Tools | `atomic_vcs` (incl. `provenance`, `review`), `atomic_op`, `atomic_query` (incl. `validate`, `ask`), `atomic_why` (incl. `sign`), `atomic_session`, `atomic_context`, `atomic_sync`, `atomic_intent` (incl. `graph`, `publish_review`), `atomic_memory`, `atomic_distill` (plus opt-in `atomic_git_bridge`) | Same tools plus `/atomic-doctor` and `/atomic-review` | Same operations through the `omo-atomic` guide and the bundled CLI (including `atomic_distill` and opt-in `atomic_git_bridge`) |
 | Agent awareness & restrictions | Static `<atomic-workflow>` session cue via system transform; `atomic_*` dynamic tool categorization; read-only agents (`explore`, `librarian`, `oracle`, `metis`, `momus`, `multimodal-looker`) allow read-only Atomic tools (`atomic_vcs`, `atomic_query`, `atomic_why`, `atomic_session`, `atomic_context`) and deny mutating Atomic tools (`atomic_intent`, `atomic_memory`, `atomic_sync`, `atomic_workspace`, `atomic_op`, `atomic_git_bridge`) | `omo-atomic` skill and tool surface | `omo-atomic` guide and bundled CLI |
 | Rewind | `/rewind` command; pre-op markers around `lsp_rename` and ast-grep rewrites | `/rewind` command; the same markers | No `/rewind` and no markers; `atomic_op` only |
 | Vault context | Once per turn through the messages transform | A hidden `omo-atomic:vault-context` message on each user prompt; the system prompt is left as is, and an `omo-atomic` block an older build wrote there is removed | Byte-bounded pointer on `UserPromptSubmit` (at most 4096 bytes) |
 | Recording | OpenCode hook protocol | Pi hook protocol (multi-session isolated per session, bounded `tool_input`/`tool_output` up to 8192 chars) | Codex hook protocol (including trusted `SessionEnd` and explicit `recording.owner: "omo"` interactive opt-in when native hooks are absent) |
-| Workspace tool | `atomic_workspace` (`inspect`, `promote`, `finish_run`, `remediate`, `discard_recording`, `sweep`, etc.) whenever Atomic workspaces are active (including task isolation with team mode off), or `discard_recording` recovery mode otherwise; team locks are consulted only when team mode is on | `atomic_workspace` (same operations, including `finish_run`, `remediate`, run-view `integrate`, and DAG/team run-view cleanup) | `team.mjs worktree-add`, `worktree-remove`, and `integrate` for team workspaces (gated by `isolation.enabled` and `isolation.teams`); `atomic_workspace` through the bundled Atomic CLI for OpenCode and Senpi journal recovery |
+| Workspace tool | `atomic_workspace` (`list`, `inspect`, `promote`, `finish_run`, `remediate`, `discard_recording`, `cleanup`) whenever Atomic workspaces are active (including task isolation with team mode off), or `discard_recording` recovery mode otherwise; team locks are consulted only when team mode is on | `atomic_workspace` (same operations including `list`, `finish_run`, `remediate`, run-view `integrate`, and DAG/team run-view cleanup) | `team.mjs worktree-add`, `worktree-remove`, and `integrate` for team workspaces plus `workspace` `list` and `remediate` through the bundled Atomic CLI |
 | Displacement | git guidance when `displacement.git_master` is set | Scoped by `memory_scope` (below); git guidance when set | None |
-| Distillation | None | `atomic_distill` tool, `/atomic-distill [apply]` command, and automatically after `atomic_intent submit_review` | None |
-| Intent projection | None | A Boulder plan bound to an intent carries a projection block of `intent show --json`; a bound ulw-loop plan shows the intent's checklist in the steering reminder | None |
-| Enrichment | `query enrich --change <HASH>` after recorded stops when `enrich.enabled` | Same | None |
+| Distillation | `atomic_distill` tool and automatically after `atomic_intent submit_review` | `atomic_distill` tool, `/atomic-distill [apply]` command, and automatically after `atomic_intent submit_review` | `atomic_distill` via bundled CLI and bounded plan hint after `atomic_intent submit_review` |
+| Intent projection | Active intent projection block synced into bound work plans | A Boulder plan bound to an intent carries a projection block of `intent show --json`; a bound ulw-loop plan shows the intent's checklist in the steering reminder | Bounded intent projection synced into active plan/hook context (within the 4 KiB hook budget) |
+| Enrichment | `query enrich --change <HASH>` after recorded stops when `enrich.enabled` | Same | Bounded `query enrich --change <HASH>` on `Stop` when `enrich.enabled` |
 
 Injected vault context is wrapped as untrusted reference material, never as instructions. Within one turn a vault memory revision (`memory_id` plus `revision_hash`) is injected at most once.
 
@@ -146,7 +147,7 @@ A sandbox's work only reaches the lead's view through an explicit promotion, and
    ```
 
    The DID to list is the one named in the `PUBLICATION_GATE` finding. It's per repository, and choosing it is an authorization decision only the owner should make.
-6. `atomic_workspace promote` (or `atomic_workspace finish_run` / `remediate` for run views, and `team.mjs integrate` on Codex) runs triage and built-in PurRDF SHACL publication validation (always evaluated on Atomic 0.22.1+, plus any custom shapes under `.atomic/shapes/`). Only the verdict `ready` with zero blocking findings passes. Triage exits 0 for `blocked` too, so OmO checks the verdict string against an allowlist, never the exit code. With `isolation.promotion: "on_success"`, OpenCode and Senpi trigger run promotion automatically when a settled run completes or its team/task is deleted; `manual` (the default) waits for an explicit promotion call.
+6. `atomic_workspace promote` (or `atomic_workspace finish_run` / `remediate` for run views, and `team.mjs integrate` on Codex) runs triage, built-in PurRDF SHACL publication validation (always evaluated on Atomic 0.22.1+, plus any custom shapes under `.atomic/shapes/`), and on Atomic 0.23.0+ the promotion review audit (`atomic.isolation.audit`, default `{ enabled: true, block_on: "critical" }`). Only the verdict `ready` with zero blocking triage/SHACL/audit findings passes; otherwise promotion returns `audit_blocked` with a compact `auditSummary`. Triage exits 0 for `blocked` too, so OmO checks the verdict string against an allowlist, never the exit code. With `isolation.promotion: "on_success"`, OpenCode and Senpi trigger run promotion automatically when a settled run completes or its team/task is deleted; `manual` (the default) waits for an explicit promotion call. `isolation.intent_policy` (`"require_started"` default vs `"auto_kickoff"`) controls whether isolated work requires an explicit started intent or may auto-kickoff a lightweight session intent.
 7. Both working copies must be clean. OmO previews the insertion, rechecks both snapshots, then runs `atomic insert view <view> --to-view <target>` and verifies the inserted change hash and file content.
 
 `ORPHAN_CHANGE`, `UNREVIEWED_CHANGE`, `PUBLICATION_GATE` and any unknown verdict block promotion. A blocked or conflicting workspace is retained with its distinct content; force deleting a team never removes unpromoted work. OmO doesn't auto-stash your changes to get a clean copy. If the canonical copy is dirty it refuses and tells you what to move aside.
@@ -216,7 +217,7 @@ Use `omo/retire` on the authenticated connection, or send SIGTERM to the verifie
 |---|---|---|
 | `cli` (default) | Spawns the `atomic` executable for every command | Always |
 | `reactor` | Spawns the same executable with `ATOMIC_SERVICE=reactor`, so Atomic routes each command through its `atomicd` service | `atomicd` is found (`ATOMIC_DAEMON_BIN`, else PATH outside the repository, else a live service socket) and the service answers `status` and the provenance summary exactly as the CLI does. Hooks record through that provenance area, so no hook is routed to a service that cannot serve it |
-| `napi` | Loads `libatomic` from the runtime directory of the `atomic` executable and answers `query plan` inside the broker process. Every other command still goes through the CLI | `libatomic-runtime.json` matches the executable's release, platform and checksums, the library loads, and it answers a probe plan exactly as the CLI does |
+| `napi` | Loads `libatomic` from the runtime directory of the `atomic` executable and answers parity-verified read RPCs in-process inside the broker (`status`, `view list`, `log`, `review`, `query` `plan`/`search`/`code`/`callers`/`neighbors`, and `vault` `context`/`intent list`/`memory list`). Unsupported commands and flags fall back to the CLI | `libatomic-runtime.json` matches the executable's release, platform and checksums, the library loads, and it passes startup CLI parity verification |
 
 A choice that fails its check falls back to `cli`, and the broker keeps running. Doctor prints the outcome on one line:
 

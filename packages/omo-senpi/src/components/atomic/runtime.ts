@@ -48,6 +48,8 @@ import {
   isQuittingShutdown,
   registerPiRecording,
 } from "./recording"
+import { registerAtomicDoctorCommand } from "./doctor-command"
+import { registerAtomicReviewCommand } from "./review-command"
 import { registerAtomicRewindCommand } from "./rewind-command"
 import { atomicAssignmentEntry, readAtomicSession } from "./session"
 import { registerAtomicCompaction } from "./compaction"
@@ -345,6 +347,25 @@ export async function registerAtomicRuntime(
       : undefined
   let flushForRewind: ((sessionId: string) => Promise<boolean>) | undefined
   let disposeWorkspaceService: (() => void) | undefined
+  registerAtomicDoctorCommand(pi, {
+    client,
+    repositoryRoot,
+    currentView: ready.currentView,
+    identity: ready.identity,
+    settings,
+    environment,
+    brokerHealth: async () => {
+      const health = await backend.health()
+      return { healthy: health.healthy }
+    },
+  })
+  registerAtomicReviewCommand(pi, {
+    client,
+    cwd,
+    currentView: ready.currentView,
+    blockOn: settings.isolation.audit.block_on,
+    defaultRiskProfile: settings.isolation.audit.risk_profile,
+  })
   if (mutationRefusal === undefined) {
     registerSenpiBatchTransactions(pi, { cwd, logger: ctx.logger, operations: sessionOperations })
     registerAtomicRewindCommand(pi, async (commandCtx) => {
@@ -426,6 +447,7 @@ export async function registerAtomicRuntime(
             cwd,
             port: backend.recording,
             inspectRunChild: backend.inspectRunChild,
+            kickoffIntent: ctx.kickoffIntent,
             settings: settings.isolation,
             service: serviceOptions,
             timeoutMs: settings.recording.timeout_ms,

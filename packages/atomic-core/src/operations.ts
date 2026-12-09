@@ -1,6 +1,7 @@
 import type { AtomicClient } from "./client"
 import type { AtomicCallOptions } from "./client-runner"
 import type { AtomicContextScope, AtomicContextService } from "./context"
+import { summarizeAtomicReviewReport } from "./contracts"
 import { AtomicError } from "./errors"
 import { createEvidenceManifest, renderEvidenceProof, verifyEvidenceManifest } from "./evidence"
 import { authorAtomicIntent } from "./intent-author"
@@ -19,6 +20,8 @@ import { readAtomicViewStack } from "./view-stack"
 import { readAtomicWhy } from "./why"
 import { discardAtomicRecording } from "./recording-journal"
 
+const DEFAULT_SLOW_STATUS_MS = 5000
+
 type OperationsOptions = {
   readonly client: AtomicClient
   readonly context: Pick<AtomicContextService, "search" | "invalidate">
@@ -26,6 +29,8 @@ type OperationsOptions = {
   readonly assignedIntentId?: string
   /** Durable across restarts in every adapter; without one the session forgets its own undo and restore operations. */
   readonly opLedger?: AtomicOpLedger
+  readonly slowStatusThresholdMs?: number
+  readonly now?: () => number
 }
 
 type OperationCall = {
@@ -40,6 +45,8 @@ type OperationCall = {
 /** One instance per session. The adapter owns persistence of the assigned intent across restarts. */
 export function createAtomicOperations(options: OperationsOptions) {
   const { client, context, sessionId } = options
+  const slowStatusThresholdMs = options.slowStatusThresholdMs ?? DEFAULT_SLOW_STATUS_MS
+  const now = options.now ?? (() => performance.now())
   let assignedIntentId = options.assignedIntentId
   let mutationTail = Promise.resolve()
   const ops = createAtomicOpOperations({ client, sessionId, ledger: options.opLedger })
@@ -86,8 +93,18 @@ export function createAtomicOperations(options: OperationsOptions) {
       case "atomic_vcs": {
         const args = parse(tool, inputs.atomic_vcs, input)
         switch (args.operation) {
-          case "status":
-            return client.status(call)
+          case "status": {
+            const startedAt = now()
+            const status = await client.status(call)
+            const elapsedMs = Math.round(now() - startedAt)
+            if (elapsedMs > slowStatusThresholdMs) {
+              return {
+                ...status,
+                slow_status_hint: `atomic status took ${elapsedMs}ms; consider adding large generated or ignored directories (such as node_modules, dist, or target) to .atomicignore to speed up status scans.`,
+              }
+            }
+            return status
+          }
           case "diff":
             return client.diff(call)
           case "log":
@@ -124,6 +141,25 @@ export function createAtomicOperations(options: OperationsOptions) {
               sign: args.sign,
               identity: args.identity,
             })
+          case "review": {
+            const reviewCall = {
+              ...call,
+              from: args.from,
+              to: args.to,
+              view: args.view,
+              intent: args.intent,
+              change: args.change,
+              turn: args.turn,
+              findings: args.findings,
+              riskProfile: args.risk_profile,
+              details: args.details,
+            }
+            if (args.html === true) {
+              return { html: await client.reviewHtml(reviewCall) }
+            }
+            const report = await client.review(reviewCall)
+            return { report, auditSummary: summarizeAtomicReviewReport(report) }
+          }
           default: {
             const unreachable: never = args
             return unreachable
@@ -284,6 +320,19 @@ export function createAtomicOperations(options: OperationsOptions) {
             })
           case "link":
             return serialize(() => mutate(() => client.intentLink({ ...call, id: args.intent_id, goal: args.goal })))
+          case "publish_review": {
+            const publishCall = {
+              ...call,
+              source: args.intent_id,
+              change: args.change,
+              findings: args.findings,
+              dryRun: args.dry_run,
+            }
+            if (args.dry_run === true) {
+              return client.reviewPublish(publishCall)
+            }
+            return serialize(() => mutate(() => client.reviewPublish(publishCall)))
+          }
           case "submit_review":
             return serialize(() => submitAtomicIntentReview(client, { ...call, id: args.intent_id }, mutate))
           default: {

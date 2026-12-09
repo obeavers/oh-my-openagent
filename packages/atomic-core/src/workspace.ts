@@ -4,7 +4,7 @@ import type { OmoAtomicSettings } from "@oh-my-opencode/omo-config-core"
 import { createAtomicRecordingGuard } from "./recording-guard"
 import { integrateRunChild } from "./run-integration"
 import { createRunView, loadRunView, verifyPredecessors, type RunBinding } from "./run-view"
-import { promoteWorkspace } from "./promotion"
+import { type AtomicPromotionAuditOptions, promoteWorkspace } from "./promotion"
 import { finishRunViewDetailed, type RunCompletion } from "./run-promotion"
 import type { AtomicReadyProbe } from "./probe"
 import { adoptWorkspace, type AtomicWorkspaceAdoption } from "./workspace-adoption"
@@ -204,7 +204,7 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
     }
   }
 
-  const promote = (id: string) => {
+  const promote = (id: string, audit?: AtomicPromotionAuditOptions) => {
     admission()
     return track(() =>
       locked(async () => {
@@ -229,7 +229,10 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
           throw workspaceError("invalid_input", "promotion", "Workspace lifecycle must be ended before promotion.")
         }
         await verifyNoInterruptedInsert()
-        return promoteWorkspace({ client, store, invalidate: options.invalidateContext }, item)
+        return promoteWorkspace(
+          { client, store, invalidate: options.invalidateContext, audit: audit ?? options.isolation?.audit },
+          item,
+        )
       }),
     )
   }
@@ -254,11 +257,23 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
       return track(() =>
         locked(async () => {
           await verifyNoInterruptedInsert()
-          const result = await finishRunViewDetailed(client, store, request)
+          const result = await finishRunViewDetailed(client, store, {
+            ...request,
+            audit: request.audit ?? options.isolation?.audit,
+          })
           if (result.status === "promoted") options.invalidateContext(repository)
           if (result.status === "review_required" && result.violations !== undefined) {
             options.warn(
               `Atomic run ${request.runId} blocked by ${result.violations.length} publication validation violation(s).`,
+            )
+          }
+          if (
+            result.status === "review_required" &&
+            result.reason === "audit_blocked" &&
+            result.auditSummary !== undefined
+          ) {
+            options.warn(
+              `Atomic run ${request.runId} blocked by ${result.auditSummary.blockingFindings.length} review audit finding(s) at or above ${result.auditSummary.blockOn}.`,
             )
           }
           return result
@@ -270,11 +285,23 @@ export async function createAtomicWorkspaceService(options: AtomicWorkspaceOptio
       return track(() =>
         locked(async () => {
           await verifyNoInterruptedInsert()
-          const result = await finishRunViewDetailed(client, store, request)
+          const result = await finishRunViewDetailed(client, store, {
+            ...request,
+            audit: request.audit ?? options.isolation?.audit,
+          })
           if (result.status === "promoted") options.invalidateContext(repository)
           if (result.status === "review_required" && result.violations !== undefined) {
             options.warn(
               `Atomic run ${request.runId} blocked by ${result.violations.length} publication validation violation(s).`,
+            )
+          }
+          if (
+            result.status === "review_required" &&
+            result.reason === "audit_blocked" &&
+            result.auditSummary !== undefined
+          ) {
+            options.warn(
+              `Atomic run ${request.runId} blocked by ${result.auditSummary.blockingFindings.length} review audit finding(s) at or above ${result.auditSummary.blockOn}.`,
             )
           }
           return result.status

@@ -120,7 +120,11 @@ export function bindWorkspaceRecording(
         if (outcome !== "completed") return
         if (workspace.run_id) await service.integrate(workspace.workspace_id)
         else if (runtime.settings.isolation.promotion === "on_success") {
-          const promoted = await service.promote(workspace.workspace_id)
+          const audit = runtime.settings.isolation.audit
+          const promoted =
+            audit !== undefined
+              ? await service.promote(workspace.workspace_id, audit)
+              : await service.promote(workspace.workspace_id)
           if (promoted.kind === "promoted") {
             try {
               const cleaned = await service.cleanup(workspace.workspace_id)
@@ -138,6 +142,14 @@ export function bindWorkspaceRecording(
                 error: error instanceof Error ? error.message : String(error),
               })
             }
+          } else if (promoted.kind === "audit_blocked") {
+            log("[atomic] Post-task promotion blocked by review audit", {
+              sessionId: session.sessionId,
+              workspaceId: workspace.workspace_id,
+              blockOn: promoted.auditSummary.blockOn,
+              blockingFindings: promoted.auditSummary.blockingFindings.length,
+              riskRating: promoted.auditSummary.riskRating,
+            })
           }
         }
       } finally {

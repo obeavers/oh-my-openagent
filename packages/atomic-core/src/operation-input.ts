@@ -67,6 +67,21 @@ export const atomicOperationInputs = {
       sign: z.boolean().optional(),
       identity: text.optional(),
     }),
+    z
+      .strictObject({
+        operation: z.literal("review"),
+        from: viewName.optional(),
+        to: viewName.optional(),
+        view: viewName.optional(),
+        intent: text.optional(),
+        change: text.optional(),
+        turn: text.optional(),
+        findings: text.optional(),
+        risk_profile: text.optional(),
+        details: z.boolean().optional(),
+        html: z.boolean().optional(),
+      })
+      .refine((input) => (input.from === undefined) === (input.to === undefined)),
   ]),
   atomic_op: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.literal("log"), limit: listLimit }),
@@ -159,6 +174,13 @@ export const atomicOperationInputs = {
     }),
     z.strictObject({ operation: z.literal("delete"), ...intentId }),
     z.strictObject({ operation: z.literal("link"), ...intentId, goal: text }),
+    z.strictObject({
+      operation: z.literal("publish_review"),
+      ...intentId,
+      change: text.optional(),
+      findings: text.optional(),
+      dry_run: z.boolean().optional(),
+    }),
     z.strictObject({ operation: z.enum(["show", "validate", "attest", "start", "submit_review"]), ...intentId }),
   ]),
   atomic_memory: z.union([
@@ -191,6 +213,7 @@ const READ_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
     "triage",
     "view_split",
     "provenance",
+    "review",
     "evidence_manifest",
     "evidence_verify",
     "evidence_render",
@@ -209,6 +232,9 @@ export function atomicOperationMutates(tool: string, input: unknown): boolean {
   if (typeof input !== "object" || input === null || Array.isArray(input)) return true
   const operation = "operation" in input ? input.operation : undefined
   if (tool === "atomic_context" && operation === undefined) return false
+  if (tool === "atomic_intent" && operation === "publish_review" && "dry_run" in input && input.dry_run === true) {
+    return false
+  }
   return typeof operation !== "string" || !reads.includes(operation)
 }
 

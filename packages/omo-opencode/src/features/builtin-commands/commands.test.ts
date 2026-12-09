@@ -17,17 +17,22 @@ afterEach(() => {
 })
 
 describe("loadBuiltinCommands", () => {
-  test("#given Atomic is disabled or active #when built-ins load #then rewind exists only while it is active", () => {
+  test("#given Atomic is disabled or active #when built-ins load #then rewind and atomic-review exist only while it is active", () => {
     //#given
     const disabled = loadBuiltinCommands()
     const active = loadBuiltinCommands(undefined, { atomicEnabled: true })
-    const optedOut = loadBuiltinCommands(["rewind"], { atomicEnabled: true })
+    const optedOutRewind = loadBuiltinCommands(["rewind"], { atomicEnabled: true })
+    const optedOutReview = loadBuiltinCommands(["atomic-review"], { atomicEnabled: true })
 
     //#when
-    const names = [disabled, active, optedOut].map((commands) => Object.keys(commands).includes("rewind"))
+    const rewindNames = [disabled, active, optedOutRewind].map((commands) => Object.keys(commands).includes("rewind"))
+    const reviewNames = [disabled, active, optedOutReview].map((commands) =>
+      Object.keys(commands).includes("atomic-review"),
+    )
 
     //#then
-    expect(names).toEqual([false, true, false])
+    expect(rewindNames).toEqual([false, true, false])
+    expect(reviewNames).toEqual([false, true, false])
   })
 
   test("should include handoff command in loaded commands", () => {

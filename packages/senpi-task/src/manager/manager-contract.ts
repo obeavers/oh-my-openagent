@@ -1,3 +1,4 @@
+import type { RunPromotionResult } from "@oh-my-opencode/atomic-core"
 import type { DagTaskOwner, DagTaskOwnerKey, DagTaskOwnerScope, OwnedStartResult } from "../dag/owner"
 import type { DagPromotion } from "../dag/types"
 import type { ResumeCredential } from "../pause/admission-barrier"
@@ -51,6 +52,12 @@ export type TaskManager = {
     readonly workspaces: readonly string[]
     readonly kind?: "tasks" | "teams"
   }): Promise<DagPromotion>
+  finishAtomicRunDetailed?(run: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly workspaces: readonly string[]
+    readonly kind?: "tasks" | "teams"
+  }): Promise<RunPromotionResult>
   recoverAtomicCompletion?(record: TaskRecord): Promise<TaskRecord>
   atomicTeamIsolation?(sessionId: string): Promise<boolean>
   endTeamWorkspace?(taskId: string): Promise<void>

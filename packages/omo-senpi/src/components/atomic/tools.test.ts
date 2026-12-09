@@ -10,6 +10,9 @@ import {
   type AtomicReadyProbe,
 } from "@oh-my-opencode/atomic-core"
 import { OmoAtomicSettingsSchema } from "@oh-my-opencode/omo-config-core"
+import { atomicAllocationOwner } from "@oh-my-opencode/senpi-task"
+import { readFixture } from "../../../../atomic-core/src/__fixtures__/replay-spawn"
+import { workspaceFixture } from "../../../../atomic-core/src/workspace-test-fixture"
 import { removeTree } from "../../../../../test-support/remove-tree"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentContext } from "../../extension/types"
@@ -373,5 +376,369 @@ describe("registerAtomicTools error preservation, schema, and slow status hint",
     expect(resolved.intent).toBe("urn:atomic:intent:started")
     expect(commands).toContain("view list")
     expect(commands).not.toContain("status")
+  })
+
+  test("#given atomic_vcs review and atomic_intent publish_review schemas #when validating v0.23 parameters #then valid inputs pass and unknown operations fail", () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    registerAtomicTools(pi, {
+      resolve: async () => {
+        throw new Error("unused")
+      },
+      saveAssignment: () => {},
+    })
+    const vcsSchema = getRegisteredTool(pi, "atomic_vcs").parameters as Parameters<typeof Value.Check>[0]
+    const intentSchema = getRegisteredTool(pi, "atomic_intent").parameters as Parameters<typeof Value.Check>[0]
+
+    // when / then
+    expect(
+      Value.Check(vcsSchema, {
+        operation: "review",
+        from: "feature",
+        to: "dev",
+        risk_profile: "strict",
+        details: true,
+        html: false,
+      }),
+    ).toBe(true)
+    expect(
+      Value.Check(intentSchema, {
+        operation: "publish_review",
+        intent_id: "urn:atomic:intent:1",
+        change: "ABC123",
+        findings: "/tmp/findings.json",
+        dry_run: true,
+      }),
+    ).toBe(true)
+    expect(Value.Check(vcsSchema, { operation: "unknown_op" })).toBe(false)
+  })
+
+  test("#given atomic_vcs status returning slow_status_hint #when status exceeds threshold #then duplicate hint is not attached and fallback stays suppressed", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    let call = 0
+    registerAtomicTools(pi, {
+      slowStatusThresholdMs: 10,
+      resolve: async () => ({
+        scope: { cwd: "/repo", repository: "/repo", view: "main", state: "clean", clean: true, needsReindex: false },
+        ownedSandbox: false,
+        operations: {
+          assignedIntent: () => undefined,
+          execute: async () => {
+            call += 1
+            await Bun.sleep(20)
+            return call === 1
+              ? { view: "main", clean: true, slow_status_hint: "Add build artifacts to .atomicignore." }
+              : { view: "main", clean: true }
+          },
+        } as unknown as Parameters<typeof registerAtomicTools>[1]["resolve"] extends (
+          ...args: never[]
+        ) => Promise<{ readonly operations: infer O }>
+          ? O
+          : never,
+      }),
+      saveAssignment: () => {},
+    })
+    const vcsTool = getRegisteredTool(pi, "atomic_vcs")
+
+    // when
+    const first = await vcsTool.execute("s1", { operation: "status" }, undefined, undefined, {})
+    const second = await vcsTool.execute("s2", { operation: "status" }, undefined, undefined, {})
+
+    // then
+    const firstDetails = first.details as Record<string, unknown>
+    const secondDetails = second.details as Record<string, unknown>
+    expect(firstDetails["slow_status_hint"]).toBe("Add build artifacts to .atomicignore.")
+    expect(firstDetails["hint"]).toBeUndefined()
+    expect(secondDetails["hint"]).toBeUndefined()
+  })
+
+  test("#given mutationRefusal is set #when calling atomic_workspace #then read-only list and inspect bypass refusal while promote is blocked", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const calls: string[] = []
+    registerAtomicTools(pi, {
+      mutationRefusal: "identity_missing",
+      resolve: async () => {
+        throw new Error("unused")
+      },
+      saveAssignment: () => {},
+      workspaceOperation: (async (input: unknown) => {
+        const op = String((input as { operation?: string }).operation)
+        calls.push(op)
+        const details = { workspaces: [] }
+        return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details }
+      }) as Parameters<typeof registerAtomicTools>[1]["workspaceOperation"],
+    })
+    const wsTool = getRegisteredTool(pi, "atomic_workspace")
+
+    // when
+    const listed = await wsTool.execute("w1", { operation: "list" }, undefined, undefined, {})
+    const inspected = await wsTool.execute(
+      "w2",
+      { operation: "inspect", workspace_id: "atomic-0123456789abcdef0123456789abcdef" },
+      undefined,
+      undefined,
+      {},
+    )
+    const promoted = await wsTool.execute(
+      "w3",
+      { operation: "promote", workspace_id: "atomic-0123456789abcdef0123456789abcdef" },
+      undefined,
+      undefined,
+      {},
+    )
+
+    // then
+    expect(listed.isError).toBeUndefined()
+    expect(inspected.isError).toBeUndefined()
+    expect(promoted.isError).toBe(true)
+    expect(calls).toEqual(["list", "inspect"])
+  })
+
+  test("#given owned and foreign workspaces #when atomic_workspace list and finish_run run #then list filters by owner and run_id and finish_run surfaces audit_blocked summary", async () => {
+    // given
+    const baseIsolation = OmoAtomicSettingsSchema.parse({ enabled: true }).isolation
+    const atomic = await workspaceFixture({
+      version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+      isolation: {
+        ...baseIsolation,
+        promotion: "manual",
+        audit: { enabled: true, block_on: "medium" },
+      },
+    })
+    onTestFinished(() => atomic.dispose())
+    atomic.faults.reviewReport = JSON.parse(readFixture("review-from-to-json.txt", "0.23"))
+    const pi = new FakeExtensionAPI()
+    pi.cwd = atomic.repository
+    const ctx = {
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      config: { getFlag: () => false },
+    } as unknown as ComponentContext
+    const authorization = {
+      status: "ready",
+      client: atomic.client,
+      repositoryRoot: atomic.repository,
+      currentView: "dev",
+      identity: "present",
+      hookInstalledAgents: [],
+      capabilities: { mutations: true, query: true, context: true, recording: true },
+    } as unknown as AtomicReadyProbe
+    const workspaces = await registerAtomicWorkspaces(pi, ctx, {
+      cwd: atomic.repository,
+      port: {
+        record: async () => "queued" as const,
+        flush: async () => ({
+          started: true,
+          pending: 0,
+          blocked: false,
+          ended: true,
+          turnOpen: false,
+          correlation: "complete",
+          ackedVerbs: [],
+        }),
+        close: async () => {},
+      },
+      settings: {
+        ...baseIsolation,
+        promotion: "manual",
+        audit: { enabled: true, block_on: "medium" },
+      },
+      timeoutMs: 2000,
+      resolveOwner: () => "omo",
+      service: {
+        authorization,
+        home: atomic.home,
+        isolation: {
+          ...baseIsolation,
+          promotion: "manual",
+          audit: { enabled: true, block_on: "medium" },
+        },
+        recorderHealthy: () => true,
+        invalidateContext: () => {},
+        warn: () => {},
+      },
+    })
+    const leadId = "lead-list-1"
+    const sessionCtx = {
+      cwd: atomic.repository,
+      agentDir: atomic.home,
+      sessionManager: { getSessionId: () => leadId, getEntries: () => [], getBranch: () => [] },
+    }
+    await workspaces.service.createRun({
+      cwd: atomic.repository,
+      runId: "run-audit",
+      sessionId: leadId,
+      workItem: atomic.intent,
+      promotion: "manual",
+    })
+    const childA = await workspaces.service.prepare({
+      cwd: atomic.repository,
+      sessionId: atomicAllocationOwner(leadId),
+      recorderSessionId: leadId,
+      runId: "run-audit",
+      executor: "pi",
+      workItem: atomic.intent,
+      leaseSeconds: 60,
+    })
+    const childB = await workspaces.service.prepare({
+      cwd: atomic.repository,
+      sessionId: atomicAllocationOwner("other-lead"),
+      recorderSessionId: "other-lead",
+      executor: "pi",
+      workItem: atomic.intent,
+      leaseSeconds: 60,
+    })
+    await atomic.writeChange(childA.descriptor.workspace_id)
+    await workspaces.service.stop(childA.descriptor.workspace_id, async () => undefined)
+    await workspaces.service.integrate(childA.descriptor.workspace_id)
+
+    // when: list all owned workspaces and filtered by run_id
+    const listedAll = await workspaces.workspaceOperation?.({ operation: "list" }, sessionCtx)
+    const listedOtherRun = await workspaces.workspaceOperation?.({ operation: "list", run_id: "run-none" }, sessionCtx)
+    // when: finish_run hits audit_blocked on 0.23
+    const finished = await workspaces.workspaceOperation?.(
+      { operation: "finish_run", run_id: "run-audit", workspace_ids: [childA.descriptor.workspace_id] },
+      sessionCtx,
+    )
+
+    // then
+    expect(listedAll?.isError).toBeUndefined()
+    const allItems = (listedAll?.details as { workspaces: Array<{ workspace_id: string }> }).workspaces
+    expect(allItems.map((item) => item.workspace_id)).toEqual([childA.descriptor.workspace_id])
+    expect(allItems.some((item) => item.workspace_id === childB.descriptor.workspace_id)).toBe(false)
+    expect((listedOtherRun?.details as { workspaces: unknown[] }).workspaces).toEqual([])
+
+    expect(finished?.isError).toBeUndefined()
+    expect(finished?.details).toMatchObject({
+      run_id: "run-audit",
+      outcome: "review_required",
+      reason: "audit_blocked",
+      auditSummary: {
+        blocked: true,
+        blockOn: "medium",
+        totalFindings: 1,
+      },
+    })
+  })
+
+  test("#given resolveSource with intent_policy auto_kickoff #when no intent is assigned #then kickoffIntent is called and the returned intent is resolved", async () => {
+    // given
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "atomic-auto-kickoff-")))
+    onTestFinished(() => removeTree(root))
+    const repo = join(root, "repo")
+    const home = join(root, "home")
+    mkdirSync(join(repo, ".atomic"), { recursive: true })
+    mkdirSync(home, { recursive: true })
+    const kickoffs: Array<{ readonly sessionId: string; readonly title: string }> = []
+    const activeIntents: Array<{
+      readonly id: string
+      readonly status: string
+      readonly title: string
+      readonly attested: string
+      readonly kind: string
+      readonly verifies: string
+    }> = []
+    const pi = new FakeExtensionAPI()
+    pi.cwd = repo
+    const ctx = {
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      config: { getFlag: () => false },
+    } as unknown as ComponentContext
+    const client = createAtomicClient({
+      executable: "atomic",
+      environment: {},
+      version: { major: 0, minor: 23, patch: 0, text: "0.23.0" },
+      spawn: async ({ args }) => {
+        if (args[0] === "view" && args[1] === "list") {
+          return {
+            kind: "exited",
+            exitCode: 0,
+            stdout: JSON.stringify({
+              schema_version: 1,
+              repository_root: repo,
+              source: "local",
+              remote: "",
+              current_view: "main",
+              views: [
+                {
+                  name: "main",
+                  scope: "main",
+                  parent: null,
+                  current: true,
+                  change_count: 0,
+                  own_change_count: 0,
+                  inherited_change_count: 0,
+                  state: "S1",
+                  set_id: "SET1",
+                },
+              ],
+            }),
+            stderr: "",
+          }
+        }
+        if (args[0] === "intent" && args[1] === "list") {
+          return { kind: "exited", exitCode: 0, stdout: JSON.stringify(activeIntents), stderr: "" }
+        }
+        return { kind: "exited", exitCode: 0, stdout: "[]", stderr: "" }
+      },
+    })
+    const authorization = {
+      status: "ready",
+      client,
+      repositoryRoot: repo,
+      currentView: "main",
+      identity: "present",
+      hookInstalledAgents: [],
+      capabilities: { mutations: true, query: true, context: true, recording: true },
+    } as unknown as AtomicReadyProbe
+    const workspaces = await registerAtomicWorkspaces(pi, ctx, {
+      cwd: repo,
+      port: {
+        record: async () => "queued" as const,
+        flush: async () => ({
+          started: true,
+          pending: 0,
+          blocked: false,
+          ended: true,
+          turnOpen: false,
+          correlation: "complete",
+          ackedVerbs: [],
+        }),
+        close: async () => {},
+      },
+      settings: OmoAtomicSettingsSchema.parse({
+        enabled: true,
+        isolation: { sandbox_root: join(root, "sandboxes"), intent_policy: "auto_kickoff" },
+      }).isolation,
+      kickoffIntent: async (sessionId, title) => {
+        kickoffs.push({ sessionId, title })
+        activeIntents.push({
+          id: "urn:atomic:intent:auto-1",
+          status: "in_progress",
+          title,
+          attested: "yes",
+          kind: "feature",
+          verifies: "none",
+        })
+        return "urn:atomic:intent:auto-1"
+      },
+      timeoutMs: 1000,
+      resolveOwner: () => "omo",
+      service: {
+        authorization,
+        home,
+        recorderHealthy: () => true,
+        invalidateContext: () => {},
+        warn: () => {},
+      },
+    })
+
+    // when
+    const resolved = await workspaces.resolveSource(repo, "lead-auto")
+
+    // then
+    expect(kickoffs).toEqual([{ sessionId: "lead-auto", title: "Isolated subagent work" }])
+    expect(resolved.intent).toBe("urn:atomic:intent:auto-1")
   })
 })

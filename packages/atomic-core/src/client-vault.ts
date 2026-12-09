@@ -206,6 +206,7 @@ export function createVaultOperations(run: AtomicRunner, contracts: AtomicContra
           operation: "memory validate",
           args: ["memory", "validate", "--json", "--", call.id],
           mutation: false,
+          acceptedExitCodes: [0, 2],
           acceptsReport: (exitCode, stdout, stderr) => {
             if (exitCode !== 2 || parseAtomicCliDiagnostic(stderr)?.form === "usage") return false
             const report = contracts.parseConformance(stdout)

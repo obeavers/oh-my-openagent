@@ -138,4 +138,19 @@ describe("createGitDisplacementGate", () => {
     expect(decision).toEqual({ active: false, reason: "identity_missing" })
     expect(requests).toHaveLength(0)
   })
+
+  test("#given a cached decision with state #when state changes on the same view #then the shim is verified again", async () => {
+    // given
+    const { decide, requests } = gate(verified())
+    const base = { settings: settings(true, true), repository, view: "main" }
+    await decide({ ...base, state: "STATE_A" })
+    await decide({ ...base, state: "STATE_A" })
+
+    // when
+    const afterCommit = await decide({ ...base, state: "STATE_B" })
+
+    // then
+    expect(afterCommit).toEqual({ active: true, view: "main" })
+    expect(requests).toHaveLength(2)
+  })
 })
