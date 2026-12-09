@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { loadLibatomic, locateLibatomic, type LibatomicHost } from "./libatomic-loader"
+import { loadLibatomic, locateLibatomic, resolvePreflightRuntime, type LibatomicHost } from "./libatomic-loader"
 
 const HOST: LibatomicHost = { platform: "darwin", arch: "arm64", nodeApiVersion: 9 }
 const LIBRARY = Buffer.from("not a native library")
@@ -183,5 +183,59 @@ describe("libatomic load", () => {
     // then
     expect(dlopenCalls).toBe(0)
     expect(loaded).toMatchObject({ kind: "unavailable", reason: expect.stringContaining("SIGSEGV") })
+  })
+})
+
+describe("libatomic preflight runtime", () => {
+  test("#given a compiled Bun executable matching process.execPath #when resolved #then it is accepted with BUN_BE_BUN=1", () => {
+    // given
+    const compiled = "/Users/dev/.omo/binary-runtime/0.0.0-omob.abc/omo"
+
+    // when
+    const resolved = resolvePreflightRuntime(compiled, {
+      currentExecPath: compiled,
+      versions: { bun: "1.4.5" },
+      env: { PATH: "/usr/bin" },
+    })
+
+    // then
+    expect(resolved).toEqual({
+      ok: true,
+      execPath: compiled,
+      env: { PATH: "/usr/bin", BUN_BE_BUN: "1" },
+    })
+  })
+
+  test("#given an unrelated executable under Bun #when resolved #then it is rejected", () => {
+    // when
+    const resolved = resolvePreflightRuntime("/usr/bin/python3", {
+      currentExecPath: "/Users/dev/.omo/binary-runtime/0.0.0-omob.abc/omo",
+      versions: { bun: "1.4.5" },
+      env: {},
+    })
+
+    // then
+    expect(resolved).toEqual({
+      ok: false,
+      reason: "libatomic failed to load: preflight requires a Node or Bun runtime executable (got python3)",
+    })
+  })
+
+  test("#given a non-Bun executable with a non-JS basename #when resolved #then it is rejected", () => {
+    // given
+    const custom = "/opt/bin/custom-host"
+
+    // when
+    const resolved = resolvePreflightRuntime(custom, {
+      currentExecPath: custom,
+      versions: { node: "24.0.0" },
+      env: {},
+    })
+
+    // then
+    expect(resolved).toEqual({
+      ok: false,
+      reason: "libatomic failed to load: preflight requires a Node or Bun runtime executable (got custom-host)",
+    })
   })
 })
